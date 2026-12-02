@@ -25,6 +25,7 @@ glacier-core = { path = "../glacier-core" }
 tauri-plugin-window-state = "2.4.1"
 tauri-plugin-clipboard-manager = "2.4.1"
 fs2 = "0.4.3"
+log = { version = "0.4", features = ["std"] }
 
 
 [target.'cfg(unix)'.dependencies]

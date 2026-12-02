@@ -522,6 +522,7 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            diagnostics::forward_core_logs(app.handle());
             // Replace the OS titlebar with the themed one in index.html.
             #[cfg(not(mobile))]
             {

@@ -36,7 +36,7 @@ export interface DiagnosticContext {
   transport: string | null;
 }
 
-const DIAGNOSTIC_EVENT_LIMIT = 1_000;
+const DIAGNOSTIC_EVENT_LIMIT = 3_000;
 
 /** Mirrors the desktop `sanitize_message` cap (diagnostics.rs). */
 const MAX_DIAGNOSTIC_MESSAGE_CHARS = 2_000;

@@ -108,7 +108,7 @@ pub struct DiagnosticsStore {
 impl Default for DiagnosticsStore {
     fn default() -> Self {
         Self {
-            events: VecDeque::with_capacity(500),
+            events: VecDeque::with_capacity(3000),
         }
     }
 }
@@ -128,7 +128,7 @@ impl DiagnosticsStore {
     /// Updates the in-memory ring buffer only. Log-file I/O happens in
     /// [`append_to_log`], outside the store lock.
     pub fn push(&mut self, event: DiagnosticEvent) {
-        if self.events.len() >= 500 {
+        if self.events.len() >= 3000 {
             self.events.pop_front();
         }
         self.events.push_back(event);
@@ -251,6 +251,44 @@ pub fn record(
     tauri::async_runtime::spawn_blocking(move || append_to_log(&log_app, &log_event));
     use tauri::Emitter;
     let _ = app.emit("diagnostic-event", event);
+}
+
+/// Forwards glacier-core `log` records (decoded EQ reads and writes, protocol
+/// findings) into diagnostics, so testers' reports carry them.
+struct CoreLogger(tauri::AppHandle);
+
+impl log::Log for CoreLogger {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= log::Level::Info && metadata.target().starts_with("glacier_core")
+    }
+
+    fn log(&self, entry: &log::Record) {
+        if !self.enabled(entry.metadata()) {
+            return;
+        }
+        use tauri::Manager;
+        let level = match entry.level() {
+            log::Level::Error => LogLevel::Error,
+            log::Level::Warn => LogLevel::Warn,
+            _ => LogLevel::Info,
+        };
+        let store = self.0.state::<Mutex<DiagnosticsStore>>();
+        record(
+            &self.0,
+            &store,
+            level,
+            LogSource::Device,
+            entry.args().to_string(),
+        );
+    }
+
+    fn flush(&self) {}
+}
+
+pub fn forward_core_logs(app: &tauri::AppHandle) {
+    if log::set_boxed_logger(Box::new(CoreLogger(app.clone()))).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
 }
 
 // --- Commands ---

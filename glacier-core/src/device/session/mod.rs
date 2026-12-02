@@ -613,10 +613,12 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
             self.io.sleep_ms(timing.flood_delay_ms).await;
         }
         self.progress("Read complete", 100.0);
-        Ok(PEQData {
+        let peq = PEQData {
             filters,
             global_gain,
-        })
+        };
+        log::info!("{} read: {}", self.profile.name, describe_peq(&peq));
+        Ok(peq)
     }
 
     async fn read_filter(&mut self, index: u8) -> Result<Filter, Fault> {
@@ -885,6 +887,7 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
     }
 
     async fn write_to_ram(&mut self, peq: &PEQData) -> Result<(), String> {
+        log::info!("{} write: {}", self.profile.name, describe_peq(peq));
         self.progress("Preparing EQ write…", 10.0);
         self.init().await?;
         let protocol = self.protocol();
@@ -1021,6 +1024,27 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
     }
 }
 
+/// One-line EQ summary for diagnostics and mismatch errors.
+fn describe_peq(peq: &PEQData) -> String {
+    let bands: Vec<String> = peq
+        .filters
+        .iter()
+        .map(|filter| format!("{}: {}", filter.index + 1, describe_filter(filter)))
+        .collect();
+    format!("preamp {:+.1} dB; {}", peq.global_gain, bands.join("; "))
+}
+
+fn describe_filter(filter: &Filter) -> String {
+    format!(
+        "{} {} Hz {:+.2} dB Q {:.2}{}",
+        filter.filter_type.editor_name(),
+        filter.freq,
+        filter.gain,
+        filter.q,
+        if filter.enabled { "" } else { " (off)" }
+    )
+}
+
 fn compare_peq(
     actual: &PEQData,
     expected: &PEQData,
@@ -1049,7 +1073,12 @@ fn compare_peq(
             || metadata_mismatch
             || (caps.supports_per_band_enable && actual.enabled != expected.enabled)
         {
-            return Err(format!("Band {} mismatch", expected.index + 1));
+            return Err(format!(
+                "Band {} mismatch: wrote {}, read {}",
+                expected.index + 1,
+                describe_filter(expected),
+                describe_filter(actual)
+            ));
         }
     }
     Ok(())
