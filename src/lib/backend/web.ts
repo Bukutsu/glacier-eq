@@ -829,6 +829,8 @@ const WEBHID_TRANSPORT_COMMANDS = new Set([
   "live_apply_eq_state",
   "get_dac_utility_state",
   "ja11_control",
+  "cayin_control",
+  "cayin_reset",
   "melody_control",
   "melody_name",
   "set_user_eq_bank",
@@ -892,7 +894,8 @@ function parseSupportedDeviceInfo(value: unknown): SupportedDeviceInfo | null {
       value.controls === "walkplay" ||
       value.controls === "dawn_pro" ||
       value.controls === "ja11" ||
-      value.controls === "melody"
+      value.controls === "melody" ||
+      value.controls === "cayin"
     ) ||
     !(
       spec === null ||
@@ -1458,6 +1461,24 @@ async function invokeWeb<T = unknown>(cmd: string, args?: unknown): Promise<T> {
       }
       const { path: _path, ...request } = args;
       return await runDeviceOperation<T>(cmd, request);
+    }
+    case "cayin_control": {
+      if (
+        !isRecord(args) ||
+        !activeDevice ||
+        activeProfile?.controls !== "cayin" ||
+        args.path !== webHidPath(activeDevice)
+      ) {
+        throw new Error("These controls require the displayed Cayin RU3");
+      }
+      const { path: _path, ...request } = args;
+      return await runDeviceOperation<T>(cmd, request);
+    }
+    case "cayin_reset": {
+      if (!activeDevice || activeProfile?.controls !== "cayin") {
+        throw new Error("These resets require the displayed Cayin RU3");
+      }
+      return await runDeviceOperation<T>(cmd, args);
     }
     case "set_user_eq_bank": {
       if (

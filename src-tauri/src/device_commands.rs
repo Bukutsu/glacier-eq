@@ -1052,6 +1052,43 @@ pub async fn ja11_control(
 }
 
 #[tauri::command]
+pub async fn cayin_control(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Mutex<DeviceState>>,
+    path: String,
+    control: glacier_core::device::families::cayin::Ru3Control,
+    value: Option<i16>,
+) -> Result<Option<i16>, String> {
+    with_session_at(&app, &state, &path, move |session| {
+        glacier_core::device::block_on(async {
+            match value {
+                Some(value) => session.set_cayin_control(control, value).await,
+                None => session.cayin_control(control).await.map(Some),
+            }
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cayin_reset(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Mutex<DeviceState>>,
+    factory: bool,
+) -> Result<(), String> {
+    with_session(&app, &state, move |session| {
+        glacier_core::device::block_on(async {
+            if factory {
+                session.cayin_factory_reset().await
+            } else {
+                session.cayin_reset_controls().await
+            }
+        })
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn melody_control(
     app: tauri::AppHandle,
     state: tauri::State<'_, Mutex<DeviceState>>,

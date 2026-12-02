@@ -562,6 +562,8 @@ pub fn run() {
             device_commands::get_dac_utility_state,
             device_commands::get_dawn_pro_state,
             device_commands::ja11_control,
+            device_commands::cayin_control,
+            device_commands::cayin_reset,
             device_commands::melody_control,
             device_commands::set_user_eq_bank,
             device_commands::melody_name,
