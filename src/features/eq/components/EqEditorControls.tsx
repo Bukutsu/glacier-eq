@@ -22,18 +22,21 @@ export function EqEditorControls({
   snapToIso: boolean;
 }) {
   const { t } = useTranslation("shell");
-  const preamp = (
-    <Preamp
-      value={editor.peq.global_gain}
-      resetValue={committedPeq?.global_gain}
-      range={capabilities.global_gain_range}
-      integerMode={capabilities.integer_preamp}
-      onStartChange={editor.handlePreampStartChange}
-      onEndChange={editor.handleEndChange}
-      onChange={editor.handlePreampChange}
-      disabled={disabled}
-    />
-  );
+  // A DAC without a preamp declares a fixed 0 dB range; a slider would do nothing.
+  const [preampMin, preampMax] = capabilities.global_gain_range;
+  const preamp =
+    preampMin === preampMax ? null : (
+      <Preamp
+        value={editor.peq.global_gain}
+        resetValue={committedPeq?.global_gain}
+        range={capabilities.global_gain_range}
+        integerMode={capabilities.integer_preamp}
+        onStartChange={editor.handlePreampStartChange}
+        onEndChange={editor.handleEndChange}
+        onChange={editor.handlePreampChange}
+        disabled={disabled}
+      />
+    );
   const bands = (
     <Bands
       peq={editor.peq}
@@ -49,6 +52,7 @@ export function EqEditorControls({
       isMobile={mobile}
     />
   );
+  if (!preamp) return bands;
   return mobile ? (
     <>
       {bands}
