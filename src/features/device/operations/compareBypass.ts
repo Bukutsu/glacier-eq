@@ -42,6 +42,7 @@ export function createBypassCompare(context: BypassCompareContext) {
   let queue: Promise<void> = Promise.resolve();
   let restore: {
     peq: PEQData;
+    bypassed: PEQData;
     capabilities: DeviceCapabilities;
     release: () => void;
   } | null = null;
@@ -72,8 +73,20 @@ export function createBypassCompare(context: BypassCompareContext) {
       if (restore || busy) return queue;
       const reservation = reserve();
       if (!reservation) return queue;
-      restore = { peq: playing, capabilities, release: reservation.release };
-      return send(bypassPeq(playing), capabilities, reservation.ready);
+      const bypassed = bypassPeq(playing);
+      restore = {
+        peq: playing,
+        bypassed,
+        capabilities,
+        release: reservation.release,
+      };
+      return send(bypassed, capabilities, reservation.ready);
+    },
+    /** The EQ a running hold bypassed and what it sent instead, or null. */
+    held(): { playing: PEQData; bypassed: PEQData } | null {
+      return restore
+        ? { playing: restore.peq, bypassed: restore.bypassed }
+        : null;
     },
     end(): Promise<void> {
       if (!restore) return queue;

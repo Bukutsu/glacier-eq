@@ -531,8 +531,11 @@ function App() {
     mobile: isMobile,
     disabled: isBusy || eqOperationInFlightRef.current,
     capabilities,
-    peq,
-    committedPeq: lastPushedPeq,
+    // While A/B is held the graph shows what the DAC plays, with the EQ
+    // it bypassed drawn as the dashed reference.
+    peq: bypassCompare.held?.bypassed ?? peq,
+    committedPeq: bypassCompare.held?.playing ?? lastPushedPeq,
+    bypassed: bypassCompare.held !== null,
     selectedMeasurementId,
     measurements,
     targets: activeTargets,

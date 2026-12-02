@@ -124,9 +124,12 @@ export const EqGraph = memo(function EqGraph({
   bandCurves = "all",
   onBandTap,
   legendOpen,
+  bypassed = false,
 }: {
   peq: PEQData;
   committedPeq?: PEQData | null;
+  /** A/B is held: `peq` is the DAC without filters, `committedPeq` the EQ. */
+  bypassed?: boolean;
   selectedMeasurementId?: string | null;
   measurements: MeasurementTrace[];
   targets: TargetTrace[];
@@ -781,7 +784,9 @@ export const EqGraph = memo(function EqGraph({
                 </svg>
               </span>
               <span>
-                {selectedMeasurement
+                {bypassed
+                  ? t("graph.withEq")
+                  : selectedMeasurement
                   ? t("graph.lastWrittenMeasurement", {
                       name: selectedMeasurement.name,
                     })
@@ -882,7 +887,9 @@ export const EqGraph = memo(function EqGraph({
                   />
                 </svg>
               </span>
-              <span>{t("graph.eqCurve")}</span>
+              <span>
+                {bypassed ? t("graph.withoutEq") : t("graph.eqCurve")}
+              </span>
             </div>
           )}
         </div>

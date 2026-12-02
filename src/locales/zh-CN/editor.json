@@ -88,6 +88,8 @@
     "description": "均衡器频率响应图，显示实时参数滤波曲线、测量曲线与目标曲线",
     "lastWritten": "上次写入",
     "eqCurve": "EQ 曲线",
+    "withEq": "有 EQ",
+    "withoutEq": "无 EQ",
     "lastWrittenMeasurement": "上次写入 + {{name}}",
     "bandHelp": "频段 {{number}}：{{value}}。拖动或使用方向键调整频率与增益。按住 Shift 并上下拖动可调整 Q。使用鼠标滚轮调整增益，或按住 Shift 并滚动滚轮调整 Q。",
     "bandTooltip": "频段 {{number}}：{{value}} · 拖动：频率/增益 · Shift+上下拖动：Q · 滚轮：增益 · Shift+滚轮：Q",

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DeviceCapabilities, PEQData } from "@/types";
 import type { ReportStatus } from "@/features/diagnostics/types";
@@ -22,6 +22,11 @@ interface CompareOptions {
 
 export function useDacCompare(options: CompareOptions) {
   const { t } = useTranslation("shell");
+  // What a running hold plays, so the graph can show it.
+  const [held, setHeld] = useState<{
+    playing: PEQData;
+    bypassed: PEQData;
+  } | null>(null);
   const state = useRef({ ...options, t });
   state.current = { ...options, t };
   const compare = useMemo(() => {
@@ -63,6 +68,7 @@ export function useDacCompare(options: CompareOptions) {
         mounted = true;
         return () => {
           mounted = false;
+          setHeld(null);
           void controller.end();
         };
       },
@@ -70,5 +76,16 @@ export function useDacCompare(options: CompareOptions) {
   }, [options.scopeKey, options.live, options.busyRef, options.path]);
 
   useEffect(compare.mount, [compare]);
-  return compare.controller;
+  return {
+    held,
+    start: () => {
+      const done = compare.controller.start();
+      setHeld(compare.controller.held());
+      return done;
+    },
+    end: () => {
+      setHeld(null);
+      return compare.controller.end();
+    },
+  };
 }

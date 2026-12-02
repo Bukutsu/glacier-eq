@@ -8,6 +8,7 @@ export type WorkspaceGraphProps = Pick<
   | "capabilities"
   | "peq"
   | "committedPeq"
+  | "bypassed"
   | "selectedMeasurementId"
   | "measurements"
   | "targets"

@@ -90,6 +90,8 @@
     "description": "Frequenzgang des Equalizers mit aktuellen parametrischen Filterkurven, Messungen und Zielkurven",
     "lastWritten": "Zuletzt geschrieben",
     "eqCurve": "EQ-Kurve",
+    "withEq": "Mit EQ",
+    "withoutEq": "Ohne EQ",
     "lastWrittenMeasurement": "Zuletzt geschrieben + {{name}}",
     "bandHelp": "Band {{number}}: {{value}}. Ziehen oder Pfeiltasten verwenden, um Frequenz und Verstärkung anzupassen. Shift gedrückt halten und nach oben oder unten ziehen, um Q anzupassen. Mausrad für Verstärkung oder Shift plus Mausrad für Q verwenden.",
     "bandTooltip": "Band {{number}}: {{value}} · Ziehen: Frequenz/Verstärkung · Shift+Ziehen hoch/runter: Q · Mausrad: Verstärkung · Shift+Mausrad: Q",

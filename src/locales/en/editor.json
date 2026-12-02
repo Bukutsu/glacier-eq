@@ -90,6 +90,8 @@
     "description": "Equalizer frequency response graph displaying live parametric filter curves, measurements, and targets",
     "lastWritten": "Last written",
     "eqCurve": "EQ curve",
+    "withEq": "With EQ",
+    "withoutEq": "Without EQ",
     "lastWrittenMeasurement": "Last written + {{name}}",
     "bandHelp": "Band {{number}}: {{value}}. Drag or use arrow keys to adjust frequency and gain. Hold Shift and drag up or down to adjust Q. Use the mouse wheel for gain or Shift plus mouse wheel for Q.",
     "bandTooltip": "Band {{number}}: {{value}} · Drag: frequency/gain · Shift+drag up/down: Q · Wheel: gain · Shift+wheel: Q",

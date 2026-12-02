@@ -92,6 +92,8 @@
     "description": "Gráfico de resposta em frequência do equalizador com curvas de filtros paramétricos em tempo real, medições e alvos",
     "lastWritten": "Última gravação",
     "eqCurve": "Curva de EQ",
+    "withEq": "Com EQ",
+    "withoutEq": "Sem EQ",
     "lastWrittenMeasurement": "Última gravação + {{name}}",
     "bandHelp": "Banda {{number}}: {{value}}. Arraste ou use as teclas de seta para ajustar frequência e ganho. Segure Shift e arraste para cima ou para baixo para ajustar Q. Use a roda do mouse para ganho ou Shift com a roda do mouse para Q.",
     "bandTooltip": "Banda {{number}}: {{value}} · Arrastar: frequência/ganho · Shift+arrastar para cima/baixo: Q · Roda: ganho · Shift+roda: Q",

@@ -92,6 +92,8 @@
     "description": "Graphique de réponse en fréquence de l’égaliseur affichant en direct les courbes des filtres paramétriques, les mesures et les cibles",
     "lastWritten": "Dernière écriture",
     "eqCurve": "Courbe d’égalisation",
+    "withEq": "Avec égalisation",
+    "withoutEq": "Sans égalisation",
     "lastWrittenMeasurement": "Dernière écriture + {{name}}",
     "bandHelp": "Bande {{number}} : {{value}}. Faites glisser ou utilisez les touches fléchées pour régler la fréquence et le gain. Maintenez Shift et faites glisser vers le haut ou le bas pour régler Q. Utilisez la molette pour le gain ou Shift et la molette pour Q.",
     "bandTooltip": "Bande {{number}} : {{value}} · Glisser : fréquence/gain · Shift+glisser haut/bas : Q · Molette : gain · Shift+molette : Q",
