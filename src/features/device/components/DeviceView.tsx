@@ -9,6 +9,7 @@ import { confirmDialog } from "@/components/ui/ConfirmDialog";
 import { FilterResponse } from "./DacFilterVisual";
 import { DawnProControls } from "./DawnProControls";
 import { Ja11Controls } from "./Ja11Controls";
+import { CayinControls } from "./CayinControls";
 import { MelodyControls } from "./MelodyControls";
 import { Icon } from "@/components/ui/Icon";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -127,6 +128,13 @@ export const DeviceView = memo(function DeviceView({
     deviceInfo?.controls === "melody"
       ? deviceInfo
       : null;
+  const cayinDevice =
+    (!isSimulated || isDevDummyDevice(deviceInfo?.path ?? "")) &&
+    deviceInfo?.controls === "cayin"
+      ? deviceInfo
+      : null;
+  // Remounts the Cayin controls after a reset so they read the new values.
+  const [cayinReset, setCayinReset] = useState(0);
   const [utility, setUtility] = useState<DeviceUtilityState | null>(null);
   const utilityRef = useRef<DeviceUtilityState | null>(null);
   const confirmedUtilityRef = useRef<DeviceUtilityState | null>(null);
@@ -143,7 +151,8 @@ export const DeviceView = memo(function DeviceView({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchState = async (isActive = () => true, silent = false) => {
-    if (!connected || dawnDevice || ja11Device || melodyDevice) return;
+    if (!connected || dawnDevice || ja11Device || melodyDevice || cayinDevice)
+      return;
     if (!silent) {
       setLoading(true);
       setLoadError(null);
@@ -182,7 +191,7 @@ export const DeviceView = memo(function DeviceView({
     utilityRef.current = null;
     confirmedUtilityRef.current = null;
     fieldRevisionsRef.current = {};
-    if (!connected || dawnDevice || ja11Device || melodyDevice) {
+    if (!connected || dawnDevice || ja11Device || melodyDevice || cayinDevice) {
       setLoading(false);
       return;
     }
@@ -220,7 +229,14 @@ export const DeviceView = memo(function DeviceView({
       scheduleUtilityTask.invalidate();
       if (unlisten) unlisten();
     };
-  }, [connected, deviceInfo?.path, !!dawnDevice, !!ja11Device, !!melodyDevice]);
+  }, [
+    connected,
+    deviceInfo?.path,
+    !!dawnDevice,
+    !!ja11Device,
+    !!melodyDevice,
+    !!cayinDevice,
+  ]);
 
   const setUtilityField = async <K extends keyof DeviceUtilityState>(
     field: K,
@@ -313,9 +329,15 @@ export const DeviceView = memo(function DeviceView({
           title: factory
             ? t("deviceView.factoryResetTitle")
             : t("deviceView.resetControlsTitle"),
-          message: factory
-            ? t("deviceView.factoryResetConfirmation")
-            : t("deviceView.resetControlsConfirmation"),
+          message: cayinDevice
+            ? t(
+                factory
+                  ? "cayinControls.factoryResetConfirmation"
+                  : "cayinControls.resetControlsConfirmation",
+              )
+            : factory
+              ? t("deviceView.factoryResetConfirmation")
+              : t("deviceView.resetControlsConfirmation"),
           confirmLabel: factory
             ? t("deviceView.factoryReset")
             : t("deviceView.reset"),
@@ -332,17 +354,23 @@ export const DeviceView = memo(function DeviceView({
           // A reset queued behind a control write may outlive its connection.
           if (!isCurrent()) return;
           try {
-            const resetState = await invoke<DeviceUtilityState | undefined>(
-              factory ? "execute_factory_reset" : "reset_device_controls",
-            );
-            if (!isCurrent()) return;
-            const data =
-              resetState ??
-              (await invoke<DeviceUtilityState>("get_dac_utility_state"));
-            if (!isCurrent()) return;
-            utilityRef.current = data;
-            confirmedUtilityRef.current = data;
-            setUtility(data);
+            if (cayinDevice) {
+              await invoke("cayin_reset", { factory });
+              if (!isCurrent()) return;
+              setCayinReset((count) => count + 1);
+            } else {
+              const resetState = await invoke<DeviceUtilityState | undefined>(
+                factory ? "execute_factory_reset" : "reset_device_controls",
+              );
+              if (!isCurrent()) return;
+              const data =
+                resetState ??
+                (await invoke<DeviceUtilityState>("get_dac_utility_state"));
+              if (!isCurrent()) return;
+              utilityRef.current = data;
+              confirmedUtilityRef.current = data;
+              setUtility(data);
+            }
             if (factory) {
               readAfterReset = active;
             } else {
@@ -457,7 +485,9 @@ export const DeviceView = memo(function DeviceView({
     >
       <div className="leg:flex leg:flex-col leg:gap-[6px] leg:m-[10px_0_14px] cmp:[.configuration-layout_&]:min-w-[0] cmp:[.configuration-layout_&]:m-[0] cmp:[.configuration-layout_&]:gap-[var(--space-1)]">
         <div className="cmp:flex cmp:items-center cmp:flex-wrap cmp:gap-[var(--space-2)_var(--space-3)]">
-          <h2 className="leg:[.device-summary_&]:text-[length:20px] leg:[.device-summary_&]:font-semibold leg:[.device-summary_&]:[overflow-wrap:anywhere] leg:m-[0] leg:text-[length:clamp(18px,_3.5vw,_20px)] leg:font-bold leg:text-[color:var(--text)] leg:tracking-[-0.01em] cmp:[.configuration-layout_&]:text-[length:var(--type-body)] cmp:[.configuration-layout_&]:font-semibold cmp:[.configuration-layout_&]:m-[0]">{deviceTitle}</h2>
+          <h2 className="leg:[.device-summary_&]:text-[length:20px] leg:[.device-summary_&]:font-semibold leg:[.device-summary_&]:[overflow-wrap:anywhere] leg:m-[0] leg:text-[length:clamp(18px,_3.5vw,_20px)] leg:font-bold leg:text-[color:var(--text)] leg:tracking-[-0.01em] cmp:[.configuration-layout_&]:text-[length:var(--type-body)] cmp:[.configuration-layout_&]:font-semibold cmp:[.configuration-layout_&]:m-[0]">
+            {deviceTitle}
+          </h2>
           <Badge className="gap-1.5">
             <span
               className={`size-1.5 shrink-0 rounded-full ${connected ? (isSimulated ? "bg-[var(--yellow)]" : "bg-[var(--green)]") : "bg-muted-foreground"}`}
@@ -498,7 +528,9 @@ export const DeviceView = memo(function DeviceView({
               {connectionActions}
             </details>
           ) : (
-            <div className="leg:flex leg:items-center leg:gap-[8px]">{connectionActions}</div>
+            <div className="leg:flex leg:items-center leg:gap-[8px]">
+              {connectionActions}
+            </div>
           )
         ) : (
           <>
@@ -542,18 +574,20 @@ export const DeviceView = memo(function DeviceView({
               }),
         controls: ja11Device
           ? t("deviceView.microphoneUsbAudioVolume")
-          : melodyDevice
-            ? t("deviceView.eqPresetSummary")
-            : dawnDevice
-              ? t("deviceView.volumeGainFilterLed")
-              : utility?.supported
-                ? t(
-                    utility.high_gain_mode
-                      ? "deviceView.highGainSummary"
-                      : "deviceView.lowGainSummary",
-                    { mode: utility.filter_mode },
-                  )
-                : undefined,
+          : cayinDevice
+            ? t("deviceView.cayinSummary")
+            : melodyDevice
+              ? t("deviceView.eqPresetSummary")
+              : dawnDevice
+                ? t("deviceView.volumeGainFilterLed")
+                : utility?.supported
+                  ? t(
+                      utility.high_gain_mode
+                        ? "deviceView.highGainSummary"
+                        : "deviceView.lowGainSummary",
+                      { mode: utility.filter_mode },
+                    )
+                  : undefined,
       }}
     >
       <StackHeader title={sectionTitle} />
@@ -573,7 +607,7 @@ export const DeviceView = memo(function DeviceView({
       {activeSection === "controls" &&
         connected &&
         isSimulated &&
-        (ja11Device || melodyDevice) && (
+        (ja11Device || melodyDevice || cayinDevice) && (
           <p className="cmp:m-[0_0_var(--space-5)] cmp:text-[color:var(--muted-foreground)] cmp:text-[length:var(--type-small)] cmp:leading-[1.5]">
             {t("deviceView.simulatedControlsDescription")}
           </p>
@@ -693,6 +727,15 @@ export const DeviceView = memo(function DeviceView({
               <Ja11Controls
                 key={ja11Device.path}
                 path={ja11Device.path}
+                isBusy={isBusy}
+                setStatus={setStatus}
+                onExpectedDisconnect={onExpectedDisconnect}
+                onReadFailure={onReadFailure}
+              />
+            ) : cayinDevice ? (
+              <CayinControls
+                key={`${cayinDevice.path}-${cayinReset}`}
+                path={cayinDevice.path}
                 isBusy={isBusy}
                 setStatus={setStatus}
                 onExpectedDisconnect={onExpectedDisconnect}
@@ -925,7 +968,26 @@ export const DeviceView = memo(function DeviceView({
                   />
                 )}
 
-                {/* Control and factory resets use Walkplay commands only. */}
+                {cayinDevice && (
+                  <>
+                    <ActionRow
+                      title={t("deviceView.resetDeviceControls")}
+                      desc={t("cayinControls.resetControlsDescription")}
+                      actionLabel={t("deviceView.resetControls")}
+                      disabled={isBusy || !runMaintenance}
+                      onAction={() => handleUtilityReset(false)}
+                    />
+                    <ActionRow
+                      title={t("deviceView.factoryReset")}
+                      desc={t("cayinControls.factoryResetDescription")}
+                      actionLabel={t("deviceView.factoryReset")}
+                      danger
+                      disabled={isBusy || !runMaintenance}
+                      onAction={() => handleUtilityReset(true)}
+                    />
+                  </>
+                )}
+                {/* Walkplay control and factory resets. */}
                 {utility?.supported && (
                   <>
                     <ActionRow

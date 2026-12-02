@@ -107,8 +107,37 @@ type DawnState = {
   volume_raw: number;
 };
 type Ja11State = { microphone: number; uac: number; volume: number };
+// Register ranges mirror glacier-core/src/device/families/cayin/controls.rs.
+const CAYIN_RANGES = {
+  eq_mode: [0, 9],
+  volume: [0, 100],
+  work_mode: [0, 1],
+  output_mode: [0, 1],
+  gain: [0, 1],
+  balance: [-10, 10],
+  filter: [0, 7],
+  brightness: [1, 9],
+  auto_off: [0, 6],
+  theme: [0, 2],
+  uac: [0, 1],
+} as const;
+type CayinState = Record<keyof typeof CAYIN_RANGES, number>;
+const CAYIN_DEFAULTS: CayinState = {
+  eq_mode: 9,
+  volume: 50,
+  work_mode: 0,
+  output_mode: 0,
+  gain: 0,
+  balance: 0,
+  filter: 0,
+  brightness: 5,
+  auto_off: 2,
+  theme: 0,
+  uac: 1,
+};
 type Preview = {
   ja11: Ja11State;
+  cayin: CayinState;
   melody: {
     preset: number;
     names: Record<number, string>;
@@ -146,6 +175,7 @@ function newPreview(device: DeviceInfo): Preview {
     },
     // Synthetic preview defaults, not values read from hardware.
     ja11: { microphone: 1, uac: 1, volume: 30 },
+    cayin: { ...CAYIN_DEFAULTS },
     melody: {
       preset: device.user_eq_slots[0] ?? 160,
       names: { 160: "USER1", 161: "USER2", 162: "USER3" },
@@ -318,6 +348,38 @@ export function invokeDevDummy<T>(
           control === "volume" ? 60 : 1,
         );
       return preview.ja11[control] as T;
+    }
+    case "cayin_control": {
+      if (preview.device.controls !== "cayin")
+        throw new Error("These controls require a Cayin RU3 preview");
+      const control = args.control as keyof typeof CAYIN_RANGES;
+      const range = CAYIN_RANGES[control];
+      if (!range) throw new Error("Unknown Cayin control");
+      if (args.value === undefined) {
+        // The real DAC cannot report its amp mode.
+        if (control === "work_mode")
+          throw new Error("Cayin RU3 work_mode cannot be read back");
+        return preview.cayin[control] as T;
+      }
+      const value = integer(args.value, range[0], range[1]);
+      if (control === "theme" && value === 1)
+        throw new Error("Cayin RU3 theme must be 0 or 2");
+      preview.cayin[control] = value;
+      // Like the real DAC, amp mode and UAC writes cannot be confirmed.
+      return (control === "work_mode" || control === "uac" ? null : value) as T;
+    }
+    case "cayin_reset": {
+      if (preview.device.controls !== "cayin")
+        throw new Error("These resets require a Cayin RU3 preview");
+      if (boolean(args.factory)) invokeDevDummy(path, "reset_device_eq");
+      // Volume, screen, theme and UAC are untouched by the DAC's restore.
+      Object.assign(preview.cayin, {
+        filter: 0,
+        work_mode: 0,
+        gain: 0,
+        balance: 0,
+      });
+      break;
     }
     case "melody_control": {
       if (preview.device.controls !== "melody")

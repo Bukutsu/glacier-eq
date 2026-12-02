@@ -83,7 +83,7 @@ export interface DeviceCapabilities {
 }
 
 /** Device controls beyond EQ; each set has its own commands and panel. */
-type DeviceControls = "walkplay" | "dawn_pro" | "ja11" | "melody";
+type DeviceControls = "walkplay" | "dawn_pro" | "ja11" | "melody" | "cayin";
 
 export interface DeviceInfo extends DeviceCapabilities {
   vendor_id: number;
