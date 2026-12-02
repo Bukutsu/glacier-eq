@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- Cayin RU3 support (USB 2d87:003a UAC 1.0 and 2d87:003b UAC 2.0): 10-band
+  EQ at ±16 dB with Q 0.1–10, preamp pinned to 0 dB, plus device controls —
+  EQ mode, volume, work mode, output mode, gain, balance, DAC filter, screen
+  (brightness, auto-off, theme), UAC mode, reset and factory reset.
+
 ### Removed
 
 - Releases no longer include macOS desktop builds. On macOS, use the web app
