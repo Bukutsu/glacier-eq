@@ -108,7 +108,7 @@ fn combine_errors(first: Fault, retry: Fault) -> Fault {
 fn unreadable_bands_warning(indices: &[u8]) -> Option<String> {
     let bands: Vec<String> = indices
         .iter()
-        .map(|index| (index + 1).to_string())
+        .map(|index| (u16::from(*index) + 1).to_string())
         .collect();
     match bands.len() {
         0 => None,
