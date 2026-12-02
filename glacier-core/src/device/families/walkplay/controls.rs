@@ -211,8 +211,8 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
                 .get(4)
                 .copied()
                 .ok_or_else(|| "Mic volume response was incomplete".to_string())? as i8;
-        let left = decode_attenuation(self.read_balance(0).await?);
-        let right = decode_attenuation(self.read_balance(1).await?);
+        let left = decode_attenuation(self.read_balance(0).await?)?;
+        let right = decode_attenuation(self.read_balance(1).await?)?;
         Ok(DacUtilityState {
             supported: true,
             filter_mode,
@@ -489,12 +489,13 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
     }
 }
 
-fn decode_attenuation(raw: u8) -> i8 {
-    if raw == 0 {
-        0
-    } else {
-        let val = 256i16 - (raw as i16);
-        val.clamp(-15, 15) as i8
+/// Writes only produce 0 or 241..=255 (256 - attenuation); anything else is
+/// not a balance register value.
+fn decode_attenuation(raw: u8) -> Result<i8, String> {
+    match raw {
+        0 => Ok(0),
+        241..=255 => Ok((256 - i16::from(raw)) as i8),
+        _ => Err(format!("Balance register returned invalid value {raw}")),
     }
 }
 
