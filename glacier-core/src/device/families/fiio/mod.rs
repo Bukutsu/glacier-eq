@@ -251,7 +251,10 @@ impl EqProtocol for FiioProtocol {
     }
 
     fn write_target_preset(&self) -> Option<u8> {
-        self.verify_filter_count.then_some(self.user_slot)
+        // Banks with a verified user-slot list (KA15/KA17) answer the 0x16
+        // read that set_user_eq_bank already relies on. JA11 has none, so its
+        // unverified select/read path stays untouched.
+        (self.verify_filter_count || !self.user_slots.is_empty()).then_some(self.user_slot)
     }
 
     fn user_eq_slots(&self) -> &'static [u8] {
