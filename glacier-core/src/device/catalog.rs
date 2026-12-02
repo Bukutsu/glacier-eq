@@ -4,7 +4,7 @@
 //! Static catalog of supported USB DACs.
 
 use crate::device::capabilities::{DeviceCapabilities, DESKTOP_DAC_CAPS};
-use crate::device::families::{dawn_pro, fiio, moondrop, walkplay};
+use crate::device::families::{cayin, dawn_pro, fiio, moondrop, walkplay};
 use crate::device::profile::{Controls, DacSpec, DeviceProfile};
 use crate::eq::FilterType;
 
@@ -46,6 +46,42 @@ const fn savitech_caps(supported_filter_types: &'static [FilterType]) -> DeviceC
 }
 
 const SAVITECH_10_BAND_CAPS: DeviceCapabilities = savitech_caps(WALKPLAY_FILTER_TYPES);
+
+// minhdaolesoez/cayin-protocol limits: ten bands at ±16 dB, Q 0.1-10,
+// bypass per band. Apply without a flash save is the RAM path; a tester
+// confirmed it plays live. The preamp byte the port writes had no audible
+// effect on the tester's RU3, so the preamp is pinned to 0 dB and AutoEQ
+// scales its correction to stay below 0 dB instead.
+const CAYIN_RU3_CAPS: DeviceCapabilities = DeviceCapabilities {
+    num_bands: 10,
+    global_gain_range: (0, 0),
+    band_gain_range: (-16.0, 16.0),
+    freq_range: (20, 20000),
+    q_range: (0.1, 10.0),
+    supported_filter_types: FilterType::ALL,
+    supports_per_band_enable: true,
+    supports_ram_apply: true,
+    dsp_sample_rate: cayin::DSP_SAMPLE_RATE,
+    gain_tolerance: 0.15,
+    freq_tolerance: 1,
+    q_tolerance: 0.05,
+    integer_preamp: true,
+};
+
+const CAYIN_RU3_SPEC: DacSpec = DacSpec {
+    name: "Cayin RU3",
+    chip: "ES9069Q",
+    outputs: "3.5mm SE / 4.4mm BAL",
+    max_power: Some("180mW (SE) / 560mW (BAL) @ 32Ω"),
+    decoding: Some("768k / DSD512"),
+    snr: None,
+    thd: None,
+};
+
+/// USB IDs that must never fall through to a vendor-wide profile.
+/// `0666:0888` is the Cayin RU3 firmware updater ("USB20"), which shares
+/// Savitech's vendor ID with the generic Walkplay fallback.
+const EXCLUDED_DEVICES: &[(u16, u16)] = &[(0x0666, 0x0888)];
 
 const MOONDROP_8_BAND_CAPS: DeviceCapabilities = DeviceCapabilities {
     num_bands: 8,
@@ -989,6 +1025,29 @@ pub const SUPPORTED_DEVICES: &[DeviceProfile] = &[
             thd: Some("0.00014%"),
         }),
     },
+    // 0x3B is UAC 2.0 ("Cayin RU3 (U2)"), 0x3A UAC 1.0 ("Cayin RU3 (U1)").
+    DeviceProfile {
+        name: "Cayin RU3",
+        protocol: &cayin::RU3,
+        vendor_id: 0x2D87,
+        product_id: Some(0x003A),
+        status: "Untested",
+        family: "Cayin",
+        caps: CAYIN_RU3_CAPS,
+        controls: Some(Controls::Cayin),
+        spec: Some(CAYIN_RU3_SPEC),
+    },
+    DeviceProfile {
+        name: "Cayin RU3",
+        protocol: &cayin::RU3,
+        vendor_id: 0x2D87,
+        product_id: Some(0x003B),
+        status: "Untested",
+        family: "Cayin",
+        caps: CAYIN_RU3_CAPS,
+        controls: Some(Controls::Cayin),
+        spec: Some(CAYIN_RU3_SPEC),
+    },
     DeviceProfile {
         name: "JCally JM12",
         protocol: &fiio::JA11,
@@ -1017,6 +1076,9 @@ pub fn get_supported_device(vendor_id: u16, product_id: u16) -> Option<&'static 
         .iter()
         .find(|device| device.vendor_id == vendor_id && device.product_id == Some(product_id))
         .or_else(|| {
+            if EXCLUDED_DEVICES.contains(&(vendor_id, product_id)) {
+                return None;
+            }
             SUPPORTED_DEVICES.iter().find(|device| {
                 device.vendor_id == vendor_id
                     && device.product_id.is_none()

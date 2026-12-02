@@ -30,6 +30,13 @@ pub enum DeviceCommand {
     },
     #[serde(rename = "ja11_control")]
     Ja11Control { control: String, value: Option<u8> },
+    #[serde(rename = "cayin_control")]
+    CayinControl {
+        control: crate::device::families::cayin::Ru3Control,
+        value: Option<i16>,
+    },
+    #[serde(rename = "cayin_reset")]
+    CayinReset { factory: bool },
     #[serde(rename = "melody_control")]
     MelodyControl { value: Option<u8> },
     #[serde(rename = "melody_name")]
@@ -97,6 +104,7 @@ pub enum DeviceOutcome {
     Write(EqWriteOutcome),
     Firmware(Option<String>),
     Control(Option<u8>),
+    Setting(Option<i16>),
     Name(String),
     /// Whether the DAC restarts after the command (see `reset_eq`).
     Restarts(bool),
@@ -155,6 +163,18 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
                 Some(value) => self.set_ja11_control(&control, value).await?,
                 None => Some(self.ja11_control(&control).await?),
             }),
+            CayinControl { control, value } => DeviceOutcome::Setting(match value {
+                Some(value) => self.set_cayin_control(control, value).await?,
+                None => Some(self.cayin_control(control).await?),
+            }),
+            CayinReset { factory } => {
+                if factory {
+                    self.cayin_factory_reset().await?;
+                } else {
+                    self.cayin_reset_controls().await?;
+                }
+                DeviceOutcome::Unit
+            }
             // Unsolicited preset replies can be stale even when the id is valid.
             MelodyControl { value } => {
                 self.require_melody()?;

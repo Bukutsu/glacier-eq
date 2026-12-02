@@ -3,6 +3,7 @@
 
 //! One asynchronous read/write/verify flow for native HID and WebHID transports.
 
+mod cayin;
 mod command;
 mod io;
 mod ja11;

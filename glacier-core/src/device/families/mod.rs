@@ -3,6 +3,7 @@
 
 //! One module per DAC protocol family.
 
+pub mod cayin;
 pub mod dawn_pro;
 pub mod fiio;
 pub mod moondrop;

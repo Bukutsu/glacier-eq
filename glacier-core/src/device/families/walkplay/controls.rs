@@ -133,6 +133,7 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
         match self.profile.controls {
             Some(Controls::Walkplay) => {}
             Some(Controls::Melody) => return self.melody_firmware().await,
+            Some(Controls::Cayin) => return self.cayin_firmware().await,
             _ => return Ok(None),
         }
         let mut last_err = "Firmware version read timeout".to_string();

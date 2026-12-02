@@ -20,6 +20,9 @@ pub enum Controls {
     Ja11,
     /// SNOWSKY Melody active EQ preset and firmware version (FiiO Control Web).
     Melody,
+    /// Cayin RU3 settings: EQ mode, volume, amp and output mode, gain,
+    /// balance, DAC filter, screen and UAC (minhdaolesoez/cayin-protocol).
+    Cayin,
 }
 
 /// Official published specs for display only, never protocol capabilities.
