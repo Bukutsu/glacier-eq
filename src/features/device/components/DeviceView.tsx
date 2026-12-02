@@ -375,6 +375,8 @@ export const DeviceView = memo(function DeviceView({
               readAfterReset = active;
             } else {
               setStatus(t("deviceView.controlsReset"), "success");
+              // Cayin resets change DAC registers; re-read controls and EQ.
+              if (cayinDevice) readAfterReset = active;
             }
           } catch (err) {
             if (!isCurrent()) return;
@@ -399,7 +401,9 @@ export const DeviceView = memo(function DeviceView({
         setStatus(
           pulled === false
             ? t("deviceView.factoryResetReadbackFailed")
-            : t("deviceView.factoryResetComplete"),
+            : factory
+              ? t("deviceView.factoryResetComplete")
+              : t("deviceView.controlsReset"),
           pulled === false ? "error" : "success",
         );
       } catch (error) {
