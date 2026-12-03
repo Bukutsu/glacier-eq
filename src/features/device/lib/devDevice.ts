@@ -371,14 +371,11 @@ export function invokeDevDummy<T>(
     case "cayin_reset": {
       if (preview.device.controls !== "cayin")
         throw new Error("These resets require a Cayin RU3 preview");
-      if (boolean(args.factory)) invokeDevDummy(path, "reset_device_eq");
-      // Volume, screen, theme and UAC are untouched by the DAC's restore.
-      Object.assign(preview.cayin, {
-        filter: 0,
-        work_mode: 0,
-        gain: 0,
-        balance: 0,
-      });
+      if (boolean(args.factory)) {
+        invokeDevDummy(path, "execute_factory_reset");
+      } else {
+        invokeDevDummy(path, "reset_device_controls");
+      }
       break;
     }
     case "melody_control": {
@@ -504,11 +501,21 @@ export function invokeDevDummy<T>(
       break;
     }
     case "reset_device_controls": {
-      const defaults = newPreview(preview.device);
-      preview.utility = defaults.utility;
-      preview.dawn = defaults.dawn;
-      preview.ja11 = defaults.ja11;
-      preview.melody = defaults.melody;
+      if (preview.device.controls === "cayin") {
+        // Volume, screen, theme and UAC are untouched by the DAC's restore.
+        Object.assign(preview.cayin, {
+          filter: 0,
+          work_mode: 0,
+          gain: 0,
+          balance: 0,
+        });
+      } else {
+        const defaults = newPreview(preview.device);
+        preview.utility = defaults.utility;
+        preview.dawn = defaults.dawn;
+        preview.ja11 = defaults.ja11;
+        preview.melody = defaults.melody;
+      }
       break;
     }
     case "execute_factory_reset": {

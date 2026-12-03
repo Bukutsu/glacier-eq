@@ -354,14 +354,22 @@ export const DeviceView = memo(function DeviceView({
           // A reset queued behind a control write may outlive its connection.
           if (!isCurrent()) return;
           try {
-            if (cayinDevice) {
-              await invoke("cayin_reset", { factory });
+            if (factory) {
+              await invoke("execute_factory_reset");
               if (!isCurrent()) return;
+            } else if (cayinDevice) {
+              await invoke("cayin_reset", { factory: false });
+              if (!isCurrent()) return;
+            }
+
+            if (cayinDevice) {
               setCayinReset((count) => count + 1);
             } else {
-              const resetState = await invoke<DeviceUtilityState | undefined>(
-                factory ? "execute_factory_reset" : "reset_device_controls",
-              );
+              const resetState = factory
+                ? undefined
+                : await invoke<DeviceUtilityState | undefined>(
+                    "reset_device_controls",
+                  );
               if (!isCurrent()) return;
               const data =
                 resetState ??
@@ -371,12 +379,11 @@ export const DeviceView = memo(function DeviceView({
               confirmedUtilityRef.current = data;
               setUtility(data);
             }
+
             if (factory) {
               readAfterReset = active;
             } else {
               setStatus(t("deviceView.controlsReset"), "success");
-              // Cayin resets change DAC registers; re-read controls and EQ.
-              if (cayinDevice) readAfterReset = active;
             }
           } catch (err) {
             if (!isCurrent()) return;
@@ -972,18 +979,26 @@ export const DeviceView = memo(function DeviceView({
                   />
                 )}
 
-                {cayinDevice && (
+                {(cayinDevice || utility?.supported) && (
                   <>
                     <ActionRow
                       title={t("deviceView.resetDeviceControls")}
-                      desc={t("cayinControls.resetControlsDescription")}
+                      desc={t(
+                        cayinDevice
+                          ? "cayinControls.resetControlsDescription"
+                          : "deviceView.resetControlsDescription",
+                      )}
                       actionLabel={t("deviceView.resetControls")}
                       disabled={isBusy || !runMaintenance}
                       onAction={() => handleUtilityReset(false)}
                     />
                     <ActionRow
                       title={t("deviceView.factoryReset")}
-                      desc={t("cayinControls.factoryResetDescription")}
+                      desc={t(
+                        cayinDevice
+                          ? "cayinControls.factoryResetDescription"
+                          : "deviceView.factoryResetDescription",
+                      )}
                       actionLabel={t("deviceView.factoryReset")}
                       danger
                       disabled={isBusy || !runMaintenance}
@@ -991,32 +1006,13 @@ export const DeviceView = memo(function DeviceView({
                     />
                   </>
                 )}
-                {/* Walkplay control and factory resets. */}
-                {utility?.supported && (
-                  <>
-                    <ActionRow
-                      title={t("deviceView.resetDeviceControls")}
-                      desc={t("deviceView.resetControlsDescription")}
-                      actionLabel={t("deviceView.resetControls")}
-                      disabled={isBusy || !runMaintenance}
-                      onAction={() => handleUtilityReset(false)}
-                    />
-
-                    <ActionRow
-                      title={t("deviceView.factoryReset")}
-                      desc={t("deviceView.factoryResetDescription")}
-                      actionLabel={t("deviceView.factoryReset")}
-                      danger
-                      disabled={isBusy || !runMaintenance}
-                      onAction={() => handleUtilityReset(true)}
-                    />
-                  </>
-                )}
-                {deviceInfo?.hardware_eq === false && !utility?.supported && (
-                  <p className="cmp:m-[0_0_var(--space-5)] cmp:text-[color:var(--muted-foreground)] cmp:text-[length:var(--type-small)] cmp:leading-[1.5]">
-                    {t("deviceView.noMaintenanceActions")}
-                  </p>
-                )}
+                {deviceInfo?.hardware_eq === false &&
+                  !utility?.supported &&
+                  !cayinDevice && (
+                    <p className="cmp:m-[0_0_var(--space-5)] cmp:text-[color:var(--muted-foreground)] cmp:text-[length:var(--type-small)] cmp:leading-[1.5]">
+                      {t("deviceView.noMaintenanceActions")}
+                    </p>
+                  )}
               </div>
             )}
           </>
