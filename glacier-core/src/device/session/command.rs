@@ -169,7 +169,7 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
             }),
             CayinReset { factory } => {
                 if factory {
-                    self.cayin_factory_reset().await?;
+                    self.factory_reset().await?;
                 } else {
                     self.cayin_reset_controls().await?;
                 }

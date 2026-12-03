@@ -81,30 +81,24 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
         Ok((actual == value).then_some(actual))
     }
 
-    /// Restores the DAC filter, amp mode and balance with `01 17 00`, which
-    /// leaves gain alone, so gain is set to low as well. Balance and gain
-    /// are read back; the filter default is not known, so it is only logged.
+    /// Writes default audio controls directly (`01 17 00` is ignored by RU3
+    /// firmware) and commits them to flash.
     pub async fn cayin_reset_controls(&mut self) -> Result<(), String> {
         self.require_cayin()?;
-        self.send(&cayin::restore_defaults_packet()).await?;
+        for (control, name) in [
+            (Ru3Control::Filter, "filter"),
+            (Ru3Control::Gain, "gain"),
+            (Ru3Control::Balance, "balance"),
+        ] {
+            if self.set_cayin_control(control, 0).await? != Some(0) {
+                return Err(format!("Reset: {name} did not read back as default"));
+            }
+        }
+        // Work mode is write-only on RU3 firmware.
+        self.set_cayin_control(Ru3Control::WorkMode, 0).await?;
+        self.send(&cayin::save_to_flash_packet()).await?;
         self.io.sleep_ms(RESTORE_SETTLE_MS).await;
-        if self.set_cayin_control(Ru3Control::Gain, 0).await? != Some(0) {
-            return Err("Reset: gain did not read back as low".into());
-        }
-        let balance = self.cayin_control(Ru3Control::Balance).await?;
-        let filter = self.cayin_control(Ru3Control::Filter).await?;
-        log::info!("Cayin RU3 reset: balance {balance}, DAC filter {filter}");
-        if balance != 0 {
-            return Err(format!("Reset: balance reads {balance}, expected 0"));
-        }
         Ok(())
-    }
-
-    /// A flat EQ saved to the DAC, then the controls reset.
-    pub async fn cayin_factory_reset(&mut self) -> Result<(), String> {
-        self.require_cayin()?;
-        self.reset_eq().await?;
-        self.cayin_reset_controls().await
     }
 
     pub(crate) async fn cayin_firmware(&mut self) -> Result<Option<String>, String> {

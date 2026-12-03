@@ -576,6 +576,25 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         Ok(self.save_restarts_device())
     }
 
+    /// Restores a flat EQ and resets hardware controls to factory defaults.
+    pub async fn factory_reset(&mut self) -> Result<(), String> {
+        self.require_open_transaction()?;
+        match self.profile.controls {
+            Some(super::profile::Controls::Walkplay) => {
+                self.reset_eq().await?;
+                self.walkplay_factory_reset_controls().await
+            }
+            Some(super::profile::Controls::Cayin) => {
+                self.reset_eq().await?;
+                self.cayin_reset_controls().await
+            }
+            _ => Err(format!(
+                "{} does not support factory reset",
+                self.profile.name
+            )),
+        }
+    }
+
     fn normalize(&self, peq: PEQData) -> Result<(PEQData, Vec<String>), String> {
         normalize_peq_for_profile(peq, self.profile)
     }

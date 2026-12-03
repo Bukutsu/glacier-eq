@@ -31,7 +31,7 @@ use crate::eq::{Filter, FilterType, PEQData};
 mod controls;
 
 pub use controls::Ru3Control;
-pub(crate) use controls::{firmware_request, parse_firmware, restore_defaults_packet};
+pub(crate) use controls::{firmware_request, parse_firmware, save_to_flash_packet};
 
 pub static RU3: Protocol = Protocol {
     id: "Cayin RU3",

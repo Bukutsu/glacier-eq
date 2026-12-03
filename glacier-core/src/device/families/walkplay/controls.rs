@@ -370,12 +370,11 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
         Ok(actual)
     }
 
-    /// The official app's RESET: a flat EQ, then `01 17 00`, which restores
-    /// the filter, amp mode and balance to the DAC's defaults. That command
-    /// leaves gain mode and mic volume alone, so those are written too.
-    pub async fn factory_reset(&mut self) -> Result<(), String> {
+    /// The official app's RESET control step: `01 17 00` restores filter, amp
+    /// mode and balance to the DAC's defaults. That command leaves gain mode
+    /// and mic volume alone, so those are written too.
+    pub(crate) async fn walkplay_factory_reset_controls(&mut self) -> Result<(), String> {
         self.require_walkplay()?;
-        self.reset_eq().await?;
         self.stage(WalkplayProtocol::build_restore_defaults_packet())
             .await?;
         self.io.sleep_ms(FLASH_SETTLE_MS).await;

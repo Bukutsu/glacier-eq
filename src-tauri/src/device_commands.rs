@@ -1079,7 +1079,7 @@ pub async fn cayin_reset(
     with_session(&app, &state, move |session| {
         glacier_core::device::block_on(async {
             if factory {
-                session.cayin_factory_reset().await
+                session.factory_reset().await
             } else {
                 session.cayin_reset_controls().await
             }

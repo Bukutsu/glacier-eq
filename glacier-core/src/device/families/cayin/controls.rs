@@ -115,9 +115,9 @@ impl Ru3Control {
     }
 }
 
-/// `01 17 00`: restores the DAC filter, amp mode and channel balance.
-pub(crate) fn restore_defaults_packet() -> Packet {
-    command(WRITE, 0x17, &[])
+/// `01 01 00`: commits staged EQ and control state to non-volatile flash.
+pub(crate) fn save_to_flash_packet() -> Packet {
+    command(WRITE, super::CMD_SAVE_EQ_TO_FLASH, &[])
 }
 
 pub(crate) fn firmware_request() -> Packet {
