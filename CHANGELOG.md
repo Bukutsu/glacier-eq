@@ -16,6 +16,10 @@
   audio mode, firmware version, controls reset and factory reset. The RU3's
   own restore command does nothing, so resets write the defaults directly.
   The RU3 firmware updater (0666:0888) is never treated as a Walkplay DAC.
+  Thanks to [@minhdaolesoez](https://github.com/minhdaolesoez) for testing it
+  on a real RU3 and for the open
+  [cayin-protocol](https://github.com/minhdaolesoez/cayin-protocol)
+  documentation this support is built on.
 - Diagnostics reports now include decoded EQ reads and writes, and
   glacier-core log messages. A failed write verification names the band and
   both the written and the read values. The log keeps the last 3,000 events.
