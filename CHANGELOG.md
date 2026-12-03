@@ -2,12 +2,42 @@
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-03
+
 ### Added
 
-- Cayin RU3 support (USB 2d87:003a UAC 1.0 and 2d87:003b UAC 2.0): 10-band
-  EQ at ±16 dB with Q 0.1–10, preamp pinned to 0 dB, plus device controls —
-  EQ mode, volume, work mode, output mode, gain, balance, DAC filter, screen
-  (brightness, auto-off, theme), UAC mode, reset and factory reset.
+- Cayin RU3 support (USB 2d87:003a UAC 1.0 and 2d87:003b UAC 2.0), listed as
+  Untested; a community tester confirmed EQ reads, writes and live apply.
+  The 10-band EQ covers ±16 dB, Q 0.1–10 and all five filter types, with
+  per-band bypass. The RU3 has no working preamp, so the preamp is fixed at
+  0 dB and the preamp slider is hidden for DACs like it. The Device page adds
+  EQ mode, volume, amp mode (STD/HYP), output (PO/LO), gain, channel
+  balance, the eight DAC filters, screen brightness, timeout and theme, USB
+  audio mode, firmware version, controls reset and factory reset. The RU3's
+  own restore command does nothing, so resets write the defaults directly.
+  The RU3 firmware updater (0666:0888) is never treated as a Walkplay DAC.
+- Diagnostics reports now include decoded EQ reads and writes, and
+  glacier-core log messages. A failed write verification names the band and
+  both the written and the read values. The log keeps the last 3,000 events.
+- Holding A/B draws the EQ-off response on the graph, with the EQ as the
+  dashed reference, labelled With EQ and Without EQ.
+- The dev simulator covers the Cayin RU3 controls, and a unit test fails when
+  a control set or device command is missing from it.
+
+### Changed
+
+- Factory reset is one operation for Walkplay and Cayin DACs, and the EQ is
+  re-read from the DAC afterwards.
+
+### Fixed
+
+- Rolling back a failed FiiO write now snapshots the user bank being
+  overwritten, not the one that was playing.
+- Naming an unreadable band no longer overflows when the band index is 256.
+- A Walkplay balance register value outside what a write can produce is
+  reported as an error instead of being clamped.
+- Filter band chips scroll sideways with the mouse wheel, and their
+  scrollbar is wider and sits below the chips.
 
 ### Removed
 
