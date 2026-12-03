@@ -6,113 +6,69 @@
 
 ### Added
 
-- Cayin RU3 support (USB 2d87:003a UAC 1.0 and 2d87:003b UAC 2.0), listed as
-  Untested; a community tester confirmed EQ reads, writes and live apply.
-  The 10-band EQ covers ±16 dB, Q 0.1–10 and all five filter types, with
-  per-band bypass. The RU3 has no working preamp, so the preamp is fixed at
-  0 dB and the preamp slider is hidden for DACs like it. The Device page adds
-  EQ mode, volume, amp mode (STD/HYP), output (PO/LO), gain, channel
-  balance, the eight DAC filters, screen brightness, timeout and theme, USB
-  audio mode, firmware version, controls reset and factory reset. The RU3's
-  own restore command does nothing, so resets write the defaults directly.
-  The RU3 firmware updater (0666:0888) is never treated as a Walkplay DAC.
-  Thanks to [@minhdaolesoez](https://github.com/minhdaolesoez) for testing it
-  on a real RU3 and for the open
-  [cayin-protocol](https://github.com/minhdaolesoez/cayin-protocol)
-  documentation this support is built on.
-- Diagnostics reports now include decoded EQ reads and writes, and
-  glacier-core log messages. A failed write verification names the band and
-  both the written and the read values. The log keeps the last 3,000 events.
-- Holding A/B draws the EQ-off response on the graph, with the EQ as the
-  dashed reference, labelled With EQ and Without EQ.
-- The dev simulator covers the Cayin RU3 controls, and a unit test fails when
-  a control set or device command is missing from it.
+- Cayin RU3 support (USB 2d87:003a for UAC 1.0, 2d87:003b for UAC 2.0). It's listed as Untested, but a community tester confirmed that EQ reads, writes and live apply work. The 10-band EQ goes ±16 dB with Q 0.1–10, all five filter types and per-band bypass. The RU3 has no working preamp, so Glacier keeps it at 0 dB and hides the preamp slider for DACs like it.
+- The Device page has the RU3's settings: EQ mode, volume, amp mode (STD/HYP), output (PO/LO), gain, channel balance, the eight DAC filters, screen brightness, timeout and theme, USB audio mode and firmware version. It also has controls reset and factory reset. The RU3's own restore command does nothing, so a reset writes the defaults directly.
+- The RU3 firmware updater (0666:0888) is no longer treated as a Walkplay DAC.
+- Thanks to [@minhdaolesoez](https://github.com/minhdaolesoez) for testing on a real RU3 and for the open [cayin-protocol](https://github.com/minhdaolesoez/cayin-protocol) documentation this support is built on.
+- Diagnostics reports include decoded EQ reads and writes and glacier-core log messages. When a write fails verification, the error names the band and shows the value written and the value read back. The log keeps the last 3,000 events.
+- Holding A/B now draws the response without the EQ on the graph, with your EQ as the dashed line. The two are labelled With EQ and Without EQ.
+- The dev simulator covers the Cayin RU3 controls, and a unit test fails if a control set or device command is missing from it.
 
 ### Changed
 
-- Factory reset is one operation for Walkplay and Cayin DACs, and the EQ is
-  re-read from the DAC afterwards.
+- Factory reset is now one operation for Walkplay and Cayin DACs, and Glacier re-reads the EQ from the DAC afterwards.
 
 ### Fixed
 
-- Rolling back a failed FiiO write now snapshots the user bank being
-  overwritten, not the one that was playing.
+- Rolling back a failed FiiO write snapshots the user bank being overwritten, not the one that was playing.
 - Naming an unreadable band no longer overflows when the band index is 256.
-- A Walkplay balance register value outside what a write can produce is
-  reported as an error instead of being clamped.
-- Filter band chips scroll sideways with the mouse wheel, and their
-  scrollbar is wider and sits below the chips.
+- A Walkplay balance value that a write could never produce is reported as an error instead of being clamped.
+- Filter band chips scroll sideways with the mouse wheel, and their scrollbar is wider and sits below the chips.
 
 ### Removed
 
-- Releases no longer include macOS desktop builds. On macOS, use the web app
-  in Chrome or Edge.
-- Releases now offer one download per platform: the Windows installer, the
-  Linux AppImage and the Android APK. The .deb, .rpm, portable Windows zip,
-  AppImage .zsync and signature files are gone; installed apps still update
-  in-app.
+- Releases no longer include macOS desktop builds. On macOS, use the web app in Chrome or Edge.
+- Releases now have one download per platform: the Windows installer, the Linux AppImage and the Android APK. The .deb, .rpm, portable Windows zip, AppImage .zsync and signature files are gone. Installed apps still update in-app.
 
 ## [0.19.0] - 2026-11-24
 
 ### Added
 
-- Online measurements of the same model are ranked by how well they agree
-  with each other, and the search list shows each curve's rank. A top pick is
-  marked when a model has at least five distinct curves.
+- Online measurements of the same model are ranked by how closely they agree with each other, and the search list shows each curve's rank. A top pick is marked when a model has at least five distinct curves.
 
 ### Changed
 
-- The web app loads much faster: the first screen is prerendered, the
-  hosted build ships Preact and a smaller WASM module, translations and
-  secondary views load on demand, and the offline cache no longer downloads
-  the app twice. On Fast 3G the EQ screen appears in about 0.9 s instead of
-  2.7 s.
-- Modal dialogs close on a backdrop click, and scrolling over the backdrop no
-  longer scrolls the page underneath.
+- The web app loads much faster. The first screen is prerendered, the hosted build ships Preact and a smaller WASM module, translations and secondary views load on demand, and the offline cache no longer downloads the app twice. On Fast 3G the EQ screen appears in about 0.9 s instead of 2.7 s.
+- Modal dialogs close when you click the backdrop, and scrolling over the backdrop no longer scrolls the page underneath.
 
 ### Fixed
 
-- Read from DAC no longer fails when the DAC returns a band it cannot
-  describe, such as a factory-blank slot on Walkplay DACs (fixes #48). The
-  band is shown flat and the read reports which bands were affected. Values
-  outside the device's limits are clamped with a warning instead of failing
-  the read, and writing an EQ is no longer blocked by such bands. The
-  readback that verifies a write stays strict.
-- The graph legend and header no longer wrap onto a second row at 851–960 px
-  window widths.
+- Read from DAC no longer fails when the DAC returns a band it can't describe, such as a factory-blank slot on Walkplay DACs (fixes #48). The band shows as flat and the read reports which bands were affected. Values outside the device's limits are clamped with a warning instead of failing the read, and bands like these no longer block writing an EQ. The readback that verifies a write is still strict.
+- The graph legend and header no longer wrap onto a second row at 851–960 px window widths.
 - The in-dialog toast stays in view on WebKit (Linux desktop).
 
 ## [0.18.2] - 2026-11-12
 
 ### Changed
 
-- The offline measurement database is downloaded once more after this update,
-  because its stored device list was replaced.
+- The offline measurement database is downloaded once more after this update, because its stored device list was replaced.
 
 ### Fixed
 
-- Fixed the online measurement database download, which failed on every build
-  with "the online database is incomplete". The searchable device list now
-  comes from the measured curves, so every listed measurement loads and
-  devices measured since the last upstream device list are listed right away.
+- The online measurement database download no longer fails on every build with "the online database is incomplete". The searchable device list now comes from the measured curves, so every listed measurement loads, and devices measured since the last upstream device list show up right away.
 
 ## [0.18.1] - 2026-11-12
 
 ### Changed
 
-- Refined the Tokyo Night and Tokyo Night Day themes, including clearer
-  contrast and more consistent selection and control states.
-- Improved mobile EQ editing with a more compact graph, band strip, controls,
-  and navigation layout.
-- Polished desktop and compact-window layouts, dialogs, device actions, and
-  graph controls.
+- Tokyo Night and Tokyo Night Day have clearer contrast and more consistent selection and control states.
+- Mobile EQ editing has a more compact graph, band strip, controls and navigation layout.
+- Adjusted the desktop and compact-window layouts, dialogs, device actions and graph controls.
 
 ### Fixed
 
-- Hardened the desktop security boundary and clarified device connection state
-  transitions.
-- Fixed mobile scrolling, overlay navigation, profile naming, and stale device
-  labels.
+- Tightened the desktop security boundary and made device connection state transitions clearer.
+- Fixed mobile scrolling, overlay navigation, profile naming and stale device labels.
 
 ## [0.18.0] - 2026-11-03
 
@@ -123,9 +79,9 @@
 
 ### Changed
 
-- AutoEQ boosts are capped at +5 dB above the vocal range, and the preamp sets the loudest frequency to 0 dB. The fit weights 20 Hz–10 kHz fully, prefers the fewest bands, and smooths treble from 8 kHz.
+- AutoEQ boosts are capped at +5 dB above the vocal range, and the preamp puts the loudest frequency at 0 dB. The fit weights 20 Hz–10 kHz fully, prefers the fewest bands, and smooths treble from 8 kHz.
 - AutoEQ fits band layouts in parallel on desktop and Android.
-- Copy report in Diagnostics copies only the events you have filtered.
+- Copy report in Diagnostics copies only the events you've filtered.
 
 ## [0.17.0] - 2026-10-26
 
@@ -133,108 +89,102 @@ Reissued with Windows titlebar and profile-lock fixes. If you already installed 
 
 ### Added
 
-- AutoEQ can now match a measurement against another headphone measurement, not just a target curve. The searchable reference picker includes saved measurements, and online measurements can be filtered by owner.
-- A Glacier-themed desktop title bar, with platform-aware window controls on Windows, macOS, and Linux.
+- AutoEQ can match a measurement against another headphone measurement, not just a target curve. The searchable reference picker includes saved measurements, and online measurements can be filtered by owner.
+- A Glacier-themed desktop title bar, with window controls that match the platform on Windows, macOS and Linux.
 
 ### Changed
 
-- Replacing the current EQ with an import, profile, or generated result now offers an Undo action.
-- Refreshed the dark theme palette and toast feedback, including a pausable countdown.
+- Replacing the current EQ with an import, a profile or a generated result now offers Undo.
+- Refreshed the dark theme palette and the toasts, which now have a countdown you can pause.
 
 ### Fixed
 
-- Improved device reconnect and offline behavior, Android USB attachment handling, and Walkplay control reset verification.
-- Fixed several editor and import interaction issues found in browser testing.
-- Windows titlebar buttons now use SVG icons and render correctly even when the release security policy blocks the plugin's injected styles.
-- Overlapping profile operations on Windows now wait for the file lock instead of failing immediately with error 33.
+- Better device reconnect and offline behavior, Android USB attachment handling, and Walkplay control reset verification.
+- Fixed several editor and import problems found in browser testing.
+- Windows titlebar buttons use SVG icons, so they render correctly even when the release security policy blocks the plugin's injected styles.
+- Overlapping profile operations on Windows wait for the file lock instead of failing right away with error 33.
 
 ## [0.16.0] - 2026-10-24
 
 ### Added
 
-- Searchable device catalog at `#/supported-devices`, backed by the device registry in each web build. It groups USB variants, shows test status and EQ capability, filters by status, and keeps search terms in shareable URLs. The wiki links to the catalog instead of maintaining a separate device inventory.
-
-- Thirty additional FiiO, SNOWSKY, JadeAudio, and Nano HID model profiles, reviewed against FiiO Control Web. New profiles check the reported band count and select their User 1 destination before the rollback snapshot. Tiny A also has names and playback/destination controls. KA15, KA17, and Melody expose high-pass and low-pass filters. All new profiles remain Untested, with temporary/live apply disabled. The vendor-wide KA fallback is removed. Serial-only desktop models and unconfirmed USB modes are not treated as supported. See `docs/fiio-support.md` for the model list and limits.
-
-- SNOWSKY Melody (`2972:0126`) has its own profile instead of the generic FiiO KA fallback. EQ uses User 1–3 (ids 160–162) and whole-dB preamp, avoiding the -9.9 → -9.0 dB verification failure in the supplied capture. Device controls offer playback presets, stored User-slot names, and a confirmed reset-to-flat for the chosen slot. Saving EQ offers a named User-bank picker. Stale preset replies are not shown as confirmed state; writes and rollback target the same slot. Based on FiiO Control Web and Contour's published hardware findings, with shared desktop/WebHID code. The user confirmed the standard persistent EQ workflow on hardware; experimental RAM-only live preview, persistence after reconnect, and bank isolation need separate validation.
-- In-app updates (Settings > About > Software updates). Glacier EQ checks the latest GitHub release once at launch, shows a toast when a newer one exists, and downloads it with a progress bar; you choose when to restart. Downloads are verified against Glacier EQ's update signing key before they install. Works on the AppImage, Windows installer (NSIS and MSI), and macOS builds. Distro `.deb`/`.rpm` packages, the Windows portable zip, Arch/PKGBUILD and development builds, and Android show the card greyed out with the reason; the web app does not show it.
-- Opt-in live apply for Walkplay DACs (Settings > General): each EQ edit goes to the DAC's RAM about 100 ms after you make it, and is saved once you pause, so the Write to DAC button is hidden. This is the same temp-apply the official EPZ web app uses to audition an EQ. The vendor's own web tools use the same packets across Walkplay schemes. Confirmed on hardware on the EPZ TP35 Pro only; the Fosi / iBasso entry is left off because nothing confirms it uses this protocol.
+- A searchable device catalog at `#/supported-devices`, built from the device registry in each web build. It groups USB variants, shows test status and EQ capability, filters by status, and keeps search terms in shareable URLs. The wiki links to the catalog instead of keeping its own device list.
+- 30 more FiiO, SNOWSKY, JadeAudio and Nano HID model profiles, reviewed against FiiO Control Web. New profiles check the reported band count and select their User 1 destination before the rollback snapshot. Tiny A also has names and playback/destination controls, and KA15, KA17 and Melody expose high-pass and low-pass filters. All new profiles stay Untested with temporary/live apply off. The vendor-wide KA fallback is gone, and serial-only desktop models and unconfirmed USB modes aren't treated as supported. See `docs/fiio-support.md` for the model list and limits.
+- SNOWSKY Melody (`2972:0126`) has its own profile instead of the generic FiiO KA fallback. EQ uses User 1–3 (ids 160–162) and whole-dB preamp, which avoids the -9.9 → -9.0 dB verification failure in the supplied capture. Device controls offer playback presets, stored User-slot names, and a confirmed reset-to-flat for the chosen slot. Saving EQ offers a User-bank picker with names, and writes and rollback target the same slot. Preset replies that may be stale aren't shown as confirmed. It's based on FiiO Control Web and Contour's published hardware findings, and desktop and WebHID share the code. The user confirmed the standard persistent EQ workflow on hardware. Experimental RAM-only live preview, persistence after reconnect and bank isolation still need testing.
+- In-app updates (Settings > About > Software updates). Glacier EQ checks the latest GitHub release once at launch, shows a toast when a newer one exists, and downloads it with a progress bar. You choose when to restart. Downloads are verified against Glacier EQ's update signing key before they install. It works on the AppImage, the Windows installer (NSIS and MSI) and macOS builds. The card is greyed out, with the reason, on distro `.deb`/`.rpm` packages, the Windows portable zip, Arch/PKGBUILD and development builds, and Android. The web app doesn't show it.
+- Opt-in live apply for Walkplay DACs (Settings > General). Each EQ edit goes to the DAC's RAM about 100 ms later and is saved once you pause, so the Write to DAC button is hidden. It's the same temporary apply the official EPZ web app uses to audition an EQ, and the vendor's own web tools use the same packets across Walkplay schemes. Confirmed on hardware on the EPZ TP35 Pro only. The Fosi / iBasso entry stays off because nothing confirms it uses this protocol.
 - `glacier-eq-cli hardware live FILE...` applies one or more EQ files to the DAC's RAM in order, without a backup read or a flash save.
-- Android, opt-in (Settings > General > **Open when a DAC is plugged in**, off by default): plugging in a supported DAC offers to open Glacier EQ, which then has permission for that DAC and connects. Ticking **Always** in Android's prompt skips the prompt next time. An approved attachment also resumes connection after a manual disconnect when the app is already running; it never switches away from an active DAC. The device list comes from the catalog (`glacier-eq-cli android-usb-filter`).
-- A/B button in the graph toolbar on DACs that take temporary EQ: hold it to hear the DAC without its filters, release to hear the EQ again. Flash is never written.
+- Android, opt-in (Settings > General > **Open when a DAC is plugged in**, off by default): plugging in a supported DAC offers to open Glacier EQ, which then has permission for that DAC and connects. Ticking **Always** in Android's prompt skips the prompt next time. An approved attachment also resumes the connection after a manual disconnect when the app is already running, and never switches away from an active DAC. The device list comes from the catalog (`glacier-eq-cli android-usb-filter`).
+- A/B button in the graph toolbar on DACs that take temporary EQ. Hold it to hear the DAC without its filters, release to hear the EQ again. It never writes flash.
 - Profiles: **Save to DAC…** on a saved profile loads it into the editor and opens the DAC save confirmation.
-- Mobile: when the DAC does not have the editor's EQ, a bar above the tab bar says so and offers **Save to DAC** on the Tuning, Profiles and Settings tabs.
+- Mobile: when the DAC doesn't have the editor's EQ, a bar above the tab bar says so and offers **Save to DAC** on the Tuning, Profiles and Settings tabs.
 - Mobile: tap near a dot on the graph to edit that band. The band being edited has a ringed dot and is the only single-band curve drawn.
 
 ### Changed
 
-- Profiles pins Melody User 1–3 above local profiles, with explicit bank activation/read and save-before-switch. Hardware-test builds can enable experimental Melody live editing with `GLACIER_EXPERIMENTAL_MELODY_LIVE=1`: previews omit SAVE, then verified persistence runs after a three-second pause. Normal builds keep it off; the Melody profile's Tested status covers only the standard persistent EQ workflow.
-- Profiles now offers **Save to DAC…** and **Read from DAC** on desktop and mobile. Melody and Tiny A saves open a User 1–3 bank picker with stored names; only **Save and activate** writes EQ and switches playback. Local profiles remain separate from hardware banks. Device controls retain playback, bank rename, and reset.
-- Clicking a filter dot on the graph now only selects that band. The filter moves (and the change is written to a DAC with live apply) only after the pointer travels a few pixels, so a slightly shaky click no longer nudges the band or adds an undo step.
-- SNOWSKY Melody reply parsing handles the full 16-bit device counter, fixing reads, writes, and reconnects that failed after reply 255. Firmware and stored-name parsing also handle the layouts in the supplied `sakana2.txt` and `sakana3.txt` captures, including the stale byte after a name reply that made every name read time out. Failed reads distinguish silence from rejected packets and include a bounded reply excerpt in diagnostics.
-- Unplugging and replugging a DAC while the app is open no longer blocks the window or shows an error. The sidebar and header say it is reconnecting, the editor keeps that DAC's limits, and on return unsaved edits are kept without asking. On Linux, a brief permission gap right after replug no longer triggers a password prompt.
-- **Connect DAC** now scans and connects directly when one DAC is present, without opening the device picker first. The picker remains available when several DACs are present or connection fails. Disconnect and Change device are tucked under **Connection options** in the device summary.
-- The Linux AppImage works better with AppImage managers such as Gear Lever and Shelly. It now carries its version (`X-AppImage-Version`) and a `Music` menu category in its desktop entry, embeds GitHub update information and AppStream metadata, and each release ships a matching `.AppImage.zsync` file so these tools can tell when a newer release exists.
-- Adding a band on a 5- or 8-band DAC now starts it at a frequency spread across the audible range (for example 63 Hz to 12.5 kHz on 5 bands) instead of the 10-band bass-heavy list. A band you have already tuned keeps its settings.
-- A frequency typed into the band's number box is kept exactly. ISO snapping now applies only to dragging and the arrow steps, so typing 3500 no longer becomes 3150.
-- The Tuning tab's graph now follows its AutoEQ dropdowns: choosing a measurement or target makes it the only curve shown, so switching inputs leaves the measurement and target pair instead of piling up curves. The graph's Curves menu still turns any other curve back on.
-- The frequency box steps by ratio (1/12 octave, or 1/3 octave for large steps) instead of a fixed 50/500 Hz, so steps are usable at both 20 Hz and 10 kHz.
-- The Profiles tab is quieter and shows more: every saved profile has its own rename and delete buttons (and apply-to-DAC when connected), so you no longer load a profile first to manage it. The editor card shows Save, Discard, Export, and Copy directly instead of behind a menu.
-- The empty EQ editor now says how many bands the current DAC has and which filter types it supports.
+- Profiles pins Melody User 1–3 above local profiles, with explicit bank activation and read, and save-before-switch. Hardware-test builds can turn on experimental Melody live editing with `GLACIER_EXPERIMENTAL_MELODY_LIVE=1`: previews skip SAVE, then a verified save runs after a three-second pause. Normal builds keep it off, and the Melody profile's Tested status covers only the standard persistent EQ workflow.
+- Profiles has **Save to DAC…** and **Read from DAC** on desktop and mobile. Melody and Tiny A saves open a User 1–3 bank picker with the stored names, and only **Save and activate** writes the EQ and switches playback. Local profiles stay separate from hardware banks. Device controls keep playback, bank rename and reset.
+- Clicking a filter dot on the graph only selects that band. The filter moves (and a DAC with live apply gets the change) only after the pointer travels a few pixels, so a slightly shaky click no longer nudges the band or adds an undo step.
+- SNOWSKY Melody reply parsing handles the full 16-bit device counter, which fixes reads, writes and reconnects that failed after reply 255. Firmware and stored-name parsing also handle the layouts in the supplied `sakana2.txt` and `sakana3.txt` captures, including the stale byte after a name reply that made every name read time out. Failed reads tell silence from rejected packets and put a short excerpt of the reply in diagnostics.
+- Unplugging and replugging a DAC while the app is open no longer blocks the window or shows an error. The sidebar and header say it's reconnecting, the editor keeps that DAC's limits, and on return your unsaved edits are kept without asking. On Linux, a brief permission gap right after replug no longer triggers a password prompt.
+- **Connect DAC** scans and connects directly when exactly one DAC is present, without opening the device picker first. The picker is still there when several DACs are present or the connection fails. Disconnect and Change device are under **Connection options** in the device summary.
+- The Linux AppImage works better with AppImage managers such as Gear Lever and Shelly. It carries its version (`X-AppImage-Version`) and a `Music` menu category in its desktop entry, embeds GitHub update information and AppStream metadata, and each release ships a matching `.AppImage.zsync` file so these tools can tell when a newer release exists.
+- Adding a band on a 5- or 8-band DAC starts it at a frequency spread across the audible range (for example 63 Hz to 12.5 kHz on 5 bands) instead of the bass-heavy 10-band list. A band you've already tuned keeps its settings.
+- A frequency typed into the band's number box is kept exactly. ISO snapping applies only to dragging and the arrow steps, so typing 3500 no longer becomes 3150.
+- The Tuning tab's graph follows its AutoEQ dropdowns. Choosing a measurement or target makes it the only curve shown, so switching inputs leaves the measurement and target pair instead of piling up curves. The graph's Curves menu can still turn any other curve back on.
+- The frequency box steps by ratio (1/12 octave, or 1/3 octave for large steps) instead of a fixed 50/500 Hz, so the steps work at both 20 Hz and 10 kHz.
+- The Profiles tab is quieter and shows more. Every saved profile has its own rename and delete buttons (and apply-to-DAC when connected), so you no longer load a profile first to manage it. The editor card shows Save, Discard, Export and Copy directly instead of behind a menu.
+- The empty EQ editor says how many bands the current DAC has and which filter types it supports.
 - FiiO JA11 is now listed as tested (both USB audio mode IDs), from community tester reports on JA11 firmware. JM12 and the KA series stay untested.
-- Mobile band editor: Gain, Frequency and Q are always shown; the filter type is chosen beside the band number. "More band settings" is gone. The graph and band chips stay pinned on tall screens while the controls scroll.
+- Mobile band editor: Gain, Frequency and Q are always shown, and the filter type is chosen beside the band number. "More band settings" is gone. The graph and band chips stay pinned on tall screens while the controls scroll.
 - Mobile: the band chips use short frequencies (4.4k), and the Add chip disappears once every band is in use.
-- Mobile: the Device tab is now the top of the Settings tab, leaving four tabs.
+- Mobile: the Device tab is now the top of the Settings tab, which leaves four tabs.
 - Mobile: an unfinished EQ from the last session is restored automatically, with a notice to keep or discard it. An unreadable draft still asks first.
 - Mobile: the graph's legend button moved from the plot into the graph toolbar, and band dots are drawn above the dB labels so a label never hides a band.
 - The header title no longer changes to "Default EQ" when the app regains focus while a generated, imported, recovered or DAC-read EQ is open. A saved profile or Default EQ with changes is marked **Edited** on mobile.
-- Dragging a gain slider lands on 0.1 dB steps; the number box still takes exact values.
+- Dragging a gain slider lands on 0.1 dB steps. The number box still takes exact values.
 - The Tuning tab draws the target shown in its dropdown even when no target was active, and scrolls to the result after **Generate EQ**.
-- Scanning in Connect DAC connects at once when it finds exactly one DAC.
 - Android: Settings > About links to the latest APK instead of showing a disabled update button.
-- The Walkplay temporary apply now sends only the RAM load. It used to send the flash save as well, so Walkplay was kept off the temporary-apply list. Every Walkplay DAC except the Fosi / iBasso entry is now on it, so Profiles can apply temporarily there too.
+- The Walkplay temporary apply now sends only the RAM load. It used to send the flash save too, so Walkplay was kept off the temporary-apply list. Every Walkplay DAC except the Fosi / iBasso entry is now on it, so Profiles can apply temporarily there too.
 
 ## [0.15.0] - 2026-10-18
 
 ### Thanks
 
-A huge thank-you to **AkariYui** for sticking with us through repeated JA11
-and Dawn Pro tests. The time spent trying builds, reporting problems, and
-checking the next fix has helped us work through issues we could not verify
-on our own hardware. Thank you for keeping at it with us!
+A huge thank-you to **AkariYui** for sticking with us through repeated JA11 and Dawn Pro tests. The time spent trying builds, reporting problems, and checking the next fix has helped us work through issues we could not verify on our own hardware. Thank you for keeping at it with us!
 
 ### Added
 
-- JA11 microphone, USB audio mode, and hardware-volume controls, with readback and confirmation for large volume changes.
-- Session-tagged HID diagnostics and timestamped CLI HID tracing through `GLACIER_TRACE`.
-- A warning for AutoEQ fits with five or fewer bands, while keeping generation available.
-- A read-only Default EQ card with direct load/restore actions and a temporary DAC apply action where supported.
-- A rebuilt mobile Profiles screen with shared shadcn-style controls, a current-EQ card, searchable library, collapsed preview, and touch-sized load, save, import, and management actions.
+- JA11 microphone, USB audio mode and hardware-volume controls, with readback and a confirmation for large volume changes.
+- Session-tagged HID diagnostics, and timestamped CLI HID tracing with `GLACIER_TRACE`.
+- A warning for AutoEQ fits with five or fewer bands. Generating one is still allowed.
+- A read-only Default EQ card to load or restore it directly, and to apply it temporarily on DACs that support that.
+- A rebuilt mobile Profiles screen with shared shadcn-style controls, a current-EQ card, a searchable library, a collapsed preview, and touch-sized load, save, import and management actions.
 - A compact device connection card with a shared status badge and quieter connection actions.
-- Direct Restore and Discard actions in the mobile draft-recovery notice, without forcing the full header open.
-- A pinned EQ graph while More band settings is expanded on taller mobile screens. The graph releases for the on-screen keyboard, and mobile filter dots remain display-only.
-- A visible explanation when a connected DAC has no hardware EQ, with clearer original Dawn Pro sound-control support and a reason for the missing EQ Read/Write actions.
+- Restore and Discard buttons right in the mobile draft-recovery notice, so you don't have to open the full header.
+- On taller mobile screens the EQ graph stays pinned while More band settings is open. It lets go for the on-screen keyboard, and mobile filter dots stay display-only.
+- A message when a connected DAC has no hardware EQ, explaining why EQ Read and Write aren't offered, and clearer sound-control support for the original Dawn Pro.
 
 ### Changed
 
-- Organized the frontend by feature, with workspace composition in `src/app/`, shared UI controls, and directly tested device-operation factories.
-- AutoEQ searches filter layouts for one to five bands; devices with six or more bands keep the previous fitting path.
-- JA11 saves verify RAM before the final Save report, then wait for restart and reopen the connection. Background read recovery stays quiet and never replays writes.
+- The frontend is organized by feature, with workspace composition in `src/app/`, shared UI controls, and device-operation factories that have their own tests.
+- AutoEQ searches filter layouts for one to five bands. Devices with six or more bands keep the previous fitting path.
+- JA11 saves verify RAM before the final Save report, then wait for the restart and reopen the connection. Background read recovery stays quiet and never replays writes.
 - Walkplay writes use a 16 ms interval. Control changes stage their register writes before one flash commit and a 250 ms settling wait. These timings were checked on EPZ TP35 Pro hardware.
-- Walkplay EQ verification rewrites once on a value mismatch before rollback. Resent global-gain reads require an agreeing independent read.
-- Mobile EQ sections use flat, full-width panels. Graph controls group Curves and add on the left, with show/hide on the right.
-- Toasts and the Linux permissions badge use quieter styling. Verification settings explain that required safety checks always run.
+- Walkplay EQ verification rewrites once on a value mismatch before rolling back. A resent global-gain read needs an independent read that agrees.
+- Mobile EQ sections use flat, full-width panels. Graph controls put Curves and add on the left and show/hide on the right.
+- Toasts and the Linux permissions badge are quieter. The verification settings now say that required safety checks always run.
 
 ### Fixed
 
-- Corrected JA11 signed preamp encoding and support for its two USB audio mode product IDs.
-- Recognized additional Windows disconnection errors and retired old handles after an expected JA11 restart.
-- Walkplay control reset no longer commits between individual register writes, which caused later writes to be dropped during flash settling.
-- Replaced the DAC filter-response canvas with SVG to avoid a blank graph after closing and reopening its disclosure in WebKit.
+- Fixed JA11 signed preamp encoding, and support for its two USB audio mode product IDs.
+- Recognized more Windows disconnection errors, and retired old handles after an expected JA11 restart.
+- Walkplay control reset no longer commits between individual register writes, which made the DAC drop later writes while its flash settled.
+- Replaced the DAC filter-response canvas with SVG, so the graph isn't blank after closing and reopening its disclosure in WebKit.
 - An unmodified DAC read is no longer saved as an unfinished editor draft.
-- Walkplay control reset and final factory-reset control writes now verify every setting before reporting success. Control rollback verifies the captured state before claiming it was restored.
+- Walkplay control reset and the final factory-reset control writes verify every setting before reporting success. Control rollback verifies the captured state before claiming it was restored.
 - Restore default uses ordinary profile loading after one confirmation and adopts the loaded EQ as its clean baseline.
-- Control and factory resets reserve the shared operation slot before confirmation and cancel queued work when its device session is replaced.
+- Control and factory resets reserve the shared operation slot before confirmation, and cancel queued work when their device session is replaced.
 
 ### Known limitations
 
@@ -243,8 +193,7 @@ on our own hardware. Thank you for keeping at it with us!
 - Windows/macOS device behavior and Android USB/lifecycle behavior still need physical-device checks.
 - Local Linux builds do not establish compatibility with older distributions.
 
-See [Release readiness](docs/release-readiness.md) for validation results and
-the remaining hardware and platform limits.
+See [Release readiness](docs/release-readiness.md) for validation results and the remaining hardware and platform limits.
 
 ## [0.14.0] - 2026-10-12
 
