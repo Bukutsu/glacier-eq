@@ -250,6 +250,10 @@
 .gain-cell .control-slider { flex: 1; }
 .bands-empty p { margin: 0; }
 
+/* Keep the scrollbar below the chips and large enough to grab. */
+.band-picker-scroll { padding-bottom: 4px; }
+.band-picker-scroll::-webkit-scrollbar { height: 12px; }
+
 .band-picker button {
   flex: 0 0 auto;
   min-width: 52px;

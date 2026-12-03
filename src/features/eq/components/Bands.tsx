@@ -191,6 +191,18 @@ export const Bands = memo(function Bands({
     return () => observer.disconnect();
   }, [selectedFilter !== undefined]);
   useEffect(updateMoreBands, [visibleFilters.length]);
+  // Mouse wheel scrolls the chips sideways; the thin scrollbar is hard to grab.
+  useEffect(() => {
+    const picker = bandPickerRef.current;
+    if (!picker) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaX !== 0 || picker.scrollWidth <= picker.clientWidth) return;
+      picker.scrollLeft += event.deltaY;
+      event.preventDefault();
+    };
+    picker.addEventListener("wheel", onWheel, { passive: false });
+    return () => picker.removeEventListener("wheel", onWheel);
+  }, [selectedFilter !== undefined]);
 
   useEffect(() => {
     if (!selectedFilter) return;
@@ -294,7 +306,7 @@ export const Bands = memo(function Bands({
             aria-label={t("bands.title")}
           >
             <div
-              className={`band-picker-scroll leg:relative leg:flex leg:min-w-[0] leg:gap-[var(--space-1)] leg:overflow-x-auto leg:[scrollbar-width:thin] leg:[--fade-start:0px] leg:[--fade-end:0px] leg:[mask-image:linear-gradient(to_right,_transparent,_#000_var(--fade-start),_#000_calc(100%_-_var(--fade-end)),_transparent)] leg:[&.more-start]:[--fade-start:24px] leg:[&.more-end]:[--fade-end:24px] leg:compact:[scrollbar-width:none] leg:compact:[-webkit-overflow-scrolling:touch] leg:compact:[touch-action:pan-x] cmp:compact:[touch-action:auto] ${moreBands.start ? " more-start" : ""}${moreBands.end ? " more-end" : ""}`}
+              className={`band-picker-scroll leg:relative leg:flex leg:min-w-[0] leg:gap-[var(--space-1)] leg:overflow-x-auto leg:[scrollbar-width:auto] leg:[--fade-start:0px] leg:[--fade-end:0px] leg:[mask-image:linear-gradient(to_right,_transparent,_#000_var(--fade-start),_#000_calc(100%_-_var(--fade-end)),_transparent)] leg:[&.more-start]:[--fade-start:24px] leg:[&.more-end]:[--fade-end:24px] leg:compact:[scrollbar-width:none] leg:compact:[-webkit-overflow-scrolling:touch] leg:compact:[touch-action:pan-x] cmp:compact:[touch-action:auto] ${moreBands.start ? " more-start" : ""}${moreBands.end ? " more-end" : ""}`}
               ref={bandPickerRef}
               onScroll={updateMoreBands}
             >
