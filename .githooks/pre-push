@@ -7,5 +7,8 @@ cargo fmt --all -- --check
 echo "pre-push: cargo check -p glacier-core --locked"
 cargo check -p glacier-core --locked
 
+echo "pre-push: npm run test:unit"
+npm run test:unit
+
 echo "pre-push: npm run build"
 npm run build

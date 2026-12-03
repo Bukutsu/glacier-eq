@@ -17,7 +17,7 @@ export default defineConfig({
       // The hosted build swaps React for Preact, so check the real bundle too.
       // The simulated DAC is dev-only, so device tests stay on the dev server.
       name: "web-build",
-      testIgnore: /device-connection/,
+      testIgnore: /device-/,
       use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${buildPort}` },
     },
   ],
