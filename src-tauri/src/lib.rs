@@ -523,16 +523,14 @@ pub fn run() {
     builder
         .setup(|app| {
             diagnostics::forward_core_logs(app.handle());
-            // Replace the OS titlebar with the themed one in index.html.
-            #[cfg(not(mobile))]
+            // Keep the native macOS controls aligned with the themed titlebar.
+            #[cfg(target_os = "macos")]
             {
                 use tauri_plugin_decorum::WebviewWindowExt;
                 let window = app
                     .get_webview_window("main")
                     .ok_or("main window missing")?;
-                window.create_overlay_titlebar()?;
                 // Buttons centre at (14 + y) / 2 = 16px, mid-titlebar.
-                #[cfg(target_os = "macos")]
                 window.set_traffic_lights_inset(14.0, 18.0)?;
             }
             // Clear temp files a crash left between creation and rename:

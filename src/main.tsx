@@ -5,7 +5,7 @@ import { useLocation } from "@/lib/router";
 import App from "@/app/App";
 import { ErrorBoundary } from "@/components/feedback/ErrorBoundary";
 import { isAndroidDevice, isLinux, isTauri } from "@/lib/platform";
-import { enableTouchDrag, labelDecorumControls, wireTitlebarControls } from "@/lib/titlebar";
+import { enableTouchDrag, wireTitlebarControls } from "@/lib/titlebar";
 import { runWhenDocumentLoaded } from "@/lib/runWhenDocumentLoaded";
 import "@/styles/index.css";
 
@@ -20,13 +20,14 @@ if (isAndroidDevice()) {
 } else if (isTauri()) {
   document.documentElement.classList.add("native-titlebar");
   enableTouchDrag();
-  labelDecorumControls();
-  if (/Macintosh/.test(navigator.userAgent)) {
+  const windows = /Windows/.test(navigator.userAgent);
+  if (windows || isLinux()) {
+    document.documentElement.classList.add(windows ? "windows" : "linux");
+    void wireTitlebarControls(windows).catch((error) => {
+      console.error("Failed to wire window controls:", error);
+    });
+  } else if (/Macintosh/.test(navigator.userAgent)) {
     document.documentElement.classList.add("macos");
-  }
-  if (isLinux()) {
-    document.documentElement.classList.add("linux");
-    wireTitlebarControls();
   }
 }
 

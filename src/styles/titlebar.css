@@ -1,7 +1,6 @@
 /* Themed window titlebar for desktop Tauri builds.
    Markup lives in index.html; main.tsx sets html.native-titlebar.
-   Linux uses our own buttons (.titlebar-controls); Windows uses the
-   controls tauri-plugin-decorum appends (.decorum-tb-btn). */
+   Windows and Linux share the buttons; macOS keeps its native controls. */
 
 html.native-titlebar { --titlebar-h: 32px; }
 
@@ -39,15 +38,14 @@ html.native-titlebar .titlebar {
   }
 }
 
-/* Linux: quiet round buttons in the theme's own colours. */
 .titlebar-controls { display: none; }
+
+/* Linux: quiet round buttons in the theme's own colours. */
 html.linux .titlebar-controls {
   display: flex;
   gap: var(--space-2);
   padding-right: var(--space-3);
 }
-html.linux .titlebar .decorum-tb-actions { display: none !important; }
-
 .titlebar-controls button {
   width: 22px;
   height: 22px;
@@ -75,53 +73,19 @@ html.linux .titlebar .decorum-tb-actions { display: none !important; }
   color: var(--destructive-foreground);
 }
 
-/* Windows: keep decorum's handlers, but own all rendering. Its injected
-   stylesheet can be blocked by the release CSP. When allowed, its unlayered
-   rules beat our layered rules unless they are !important.
-   Use the plugin's marker so its fallback titlebar is styled too. */
-[data-tauri-decorum-tb] > .decorum-tb-btn {
-  width: 46px !important;
-  height: var(--titlebar-h) !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  flex-shrink: 0;
-  appearance: none;
-  cursor: default;
-  color: var(--muted-foreground) !important;
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  padding: 0 !important;
-  box-shadow: none !important;
-  /* Keep decorum's handlers, not its private-use icon-font glyphs. */
-  font-size: 0 !important;
+/* Windows: full-height caption buttons with a red close hover. */
+html.windows .titlebar-controls { display: flex; }
+html.windows .titlebar-controls button {
+  width: 46px;
+  height: var(--titlebar-h);
+  border-radius: 0;
 }
-[data-tauri-decorum-tb] > .decorum-tb-btn::before {
-  content: "";
-  display: block;
-  flex-shrink: 0;
-  width: 12px;
-  height: 12px;
-  background: currentColor;
-  mask: var(--window-icon) center / contain no-repeat;
+html.windows .titlebar-controls svg { width: 16px; height: 16px; }
+html.windows .titlebar-controls [data-window-action="close"]:hover {
+  background: #c42b1c;
+  color: #fff;
 }
-[data-tauri-decorum-tb] > #decorum-tb-minimize {
-  --window-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1 6h10' stroke='black'/%3E%3C/svg%3E");
-}
-[data-tauri-decorum-tb] > #decorum-tb-maximize {
-  --window-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='1.5' y='1.5' width='9' height='9' fill='none' stroke='black'/%3E%3C/svg%3E");
-}
-[data-tauri-decorum-tb] > #decorum-tb-maximize[aria-label="Restore"] {
-  --window-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3.5 3V1.5h7v7H9M1.5 3.5h7v7h-7z' fill='none' stroke='black'/%3E%3C/svg%3E");
-}
-[data-tauri-decorum-tb] > #decorum-tb-close {
-  --window-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m1.5 1.5 9 9m0-9-9 9' stroke='black'/%3E%3C/svg%3E");
-}
-[data-tauri-decorum-tb] > .decorum-tb-btn:hover {
-  background: var(--control-hover) !important;
-  color: var(--foreground) !important;
-}
-[data-tauri-decorum-tb] > #decorum-tb-close:hover { background: #c42b1c !important; color: #fff !important; }
-
-[data-tauri-decorum-tb] button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.titlebar-restore-icon { display: none; }
+.titlebar-controls [aria-label="Restore"] rect { display: none; }
+.titlebar-controls [aria-label="Restore"] .titlebar-restore-icon { display: block; }
+.titlebar-controls button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
