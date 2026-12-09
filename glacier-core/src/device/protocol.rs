@@ -134,6 +134,23 @@ pub trait EqProtocol: Sync {
     }
     fn is_default_state(&self, peq: &PEQData) -> bool;
     fn init_packets(&self) -> Vec<Packet>;
+    /// Optional, read-only band-zero/slot probe before the numbered EQ reads.
+    fn eq_read_preamble(&self) -> Option<Packet> {
+        None
+    }
+    fn matches_eq_read_preamble(&self, _data: &[u8]) -> bool {
+        false
+    }
+    fn read_gain_after_filters(&self) -> bool {
+        false
+    }
+    fn filter_read_attempts(&self) -> Option<usize> {
+        None
+    }
+    /// Drain late replies before repeating a band query with a fixed wire ID.
+    fn drain_before_filter_retry(&self) -> bool {
+        false
+    }
     /// Some source-reviewed models must confirm their fixed bank size before
     /// a snapshot or write. A different firmware must fail, not truncate a bank.
     /// A fixed user bank must be selected before taking the rollback snapshot.

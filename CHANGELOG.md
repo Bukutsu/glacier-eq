@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Android uses a model-specific USB HID read sequence and report framing for
+  the TRN Black Pearl. A silent EQ read has bounded retries and can reopen the
+  USB session once. Persistent Black Pearl saves also save the preamp register.
+- Android USB open and detach cleanup run off the UI thread. Diagnostic reports
+  identify the actual USB output transfer and include native reader failures.
+- A save that fails while reading the existing EQ identifies the backup phase
+  and indicates that the app sent no EQ changes.
+
 ## [0.20.0] - 2026-12-03
 
 ### Added

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { parseDeviceDisconnectedPayload } from "../src/lib/asyncContext.ts";
 
 import {
   INITIAL_CONNECTION,
@@ -13,6 +14,26 @@ import {
 
 const run = (events: ConnectionEvent[], from: Connection = INITIAL_CONNECTION) =>
   events.reduce(transition, from);
+
+test("Android read faults keep their reason and the USB session identity", () => {
+  assert.deepEqual(
+    parseDeviceDisconnectedPayload(
+      {
+        path: "usb/1",
+        name: "TRN Black Pearl",
+        session_id: 7,
+        reason: "interrupt-IN reader failed",
+      },
+      "usb/1",
+    ),
+    {
+      path: "usb/1",
+      name: "TRN Black Pearl",
+      sessionId: 7,
+      reason: "interrupt-IN reader failed",
+    },
+  );
+});
 
 test("linkUp sets path and session atomically and bumps generation", () => {
   const s = run([{ type: "linkUp", path: "a", sessionId: 7 }]);

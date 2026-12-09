@@ -31,7 +31,10 @@ import { noteSavedToDac } from "@/lib/starPrompt";
 import type { PEQData } from "@/types";
 import { type StatusReporter } from "@/stores/toastStore";
 
-import { reportOperationFailure } from "@/features/device/lib/deviceOperations";
+import {
+  eqBackupError,
+  reportOperationFailure,
+} from "@/features/device/lib/deviceOperations";
 import type { DeviceState } from "@/features/device/hooks/useDeviceState";
 import type { EqEditor } from "@/features/eq/hooks/useEqEditor";
 import type { ReportStatus } from "@/features/diagnostics/types";
@@ -358,7 +361,19 @@ export function createPushEq(context: PushEqContext) {
       if (restarts) await handleExpectedDisconnect(true);
     } catch (error) {
       if (!isCurrentOperation()) return;
-      if (await recoverDeviceRead(selectedDevice, error)) return;
+      const backupFailure = eqBackupError(error);
+      if (await recoverDeviceRead(selectedDevice, error)) {
+        if (backupFailure !== null && !quiet) {
+          reportStatus({
+            level: "Warn",
+            source: "UI",
+            message: i18n.t("device:pushEq.backupFailed", { error: backupFailure }),
+            statusText: i18n.t("device:deviceOperations.reconnecting"),
+            toastType: "info",
+          });
+        }
+        return;
+      }
       if (!isCurrentOperation()) return;
       reportOperationFailure(
         !manualDisconnectRef.current &&
@@ -373,7 +388,9 @@ export function createPushEq(context: PushEqContext) {
         },
         reportStatus,
         i18n.t("device:pushEq.writeDisconnected", { error }),
-        i18n.t("device:pushEq.writeFailed", { error }),
+        backupFailure === null
+          ? i18n.t("device:pushEq.writeFailed", { error })
+          : i18n.t("device:pushEq.backupFailed", { error: backupFailure }),
       );
     } finally {
       if (releaseEqOperation(eqLock, operationId)) {

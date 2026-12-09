@@ -95,6 +95,19 @@ impl<R: Runtime> Hid<R> {
     }
 
     pub fn write(&self, path: &str, data: &[u8]) -> crate::Result<()> {
+        #[cfg(target_os = "android")]
+        let result = self.write_with_details(path, data).map(|_| ());
+        #[cfg(not(target_os = "android"))]
+        let result = self.write_report(path, data);
+        result
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn write_with_details(&self, path: &str, data: &[u8]) -> crate::Result<WriteResult> {
+        self.write_report(path, data)
+    }
+
+    fn write_report<T: DeserializeOwned>(&self, path: &str, data: &[u8]) -> crate::Result<T> {
         // HIDAPI includes the report ID as the first byte. Keep it separate so
         // Android can frame control and interrupt transfers correctly.
         let (report_id, payload) = split_report(data);

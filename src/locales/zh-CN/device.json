@@ -427,6 +427,7 @@
     "saveAction": "保存至 DAC",
     "writingBand": "正在写入频段 1/{{num_bands}}…",
     "savedRestarting": "已将 EQ 保存至 DAC；预计会重启，正在等待重新连接",
+    "backupFailed": "无法读取当前均衡器设置。未向 DAC 发送任何均衡器更改。{{error}}",
     "writeFailed": "无法写入 DAC：{{error}}",
     "writeDisconnected": "无法写入 DAC（已断开）：{{error}}",
     "confirmWriteToMelodyBank_one": "将 {{count}} 段和 {{preamp}} 前级保存到 User {{bank}}？此 DAC 槽位将被覆盖。",

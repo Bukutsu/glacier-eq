@@ -439,6 +439,7 @@
     "saveAction": "Enregistrer sur le DAC",
     "writingBand": "Écriture de la bande 1/{{num_bands}}…",
     "savedRestarting": "Égalisation enregistrée sur le DAC ; redémarrage prévu, en attente de reconnexion",
+    "backupFailed": "Impossible de lire l’égalisation actuelle. Aucune modification de l’égalisation n’a été envoyée au DAC. {{error}}",
     "writeFailed": "Impossible d’écrire sur le DAC : {{error}}",
     "writeDisconnected": "Impossible d’écrire sur le DAC (déconnecté) : {{error}}",
     "confirmWriteToMelodyBank_one": "Enregistrer {{count}} bande et le préampli {{preamp}} dans User {{bank}} ? Cette banque sera remplacée.",

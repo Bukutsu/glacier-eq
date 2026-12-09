@@ -712,6 +712,9 @@ pub const SUPPORTED_DEVICES: &[DeviceProfile] = &[
     },
     DeviceProfile {
         name: "TRN Black Pearl",
+        #[cfg(target_os = "android")]
+        protocol: &walkplay::BLACK_PEARL_ANDROID_PROTOCOL,
+        #[cfg(not(target_os = "android"))]
         protocol: &walkplay::PROTOCOL,
         vendor_id: 0x3302,
         product_id: Some(0x43E8),

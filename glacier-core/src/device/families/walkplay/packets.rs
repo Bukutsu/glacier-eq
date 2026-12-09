@@ -12,6 +12,7 @@ pub const REPORT_ID: u8 = 0x4B;
 
 pub const CMD_FLASH_EQ: u8 = 0x01;
 pub const CMD_GLOBAL_GAIN: u8 = 0x03;
+pub(super) const CMD_FLASH_GAIN: u8 = 0x04;
 pub const CMD_PEQ_VALUES: u8 = 0x09;
 pub const CMD_TEMP_WRITE: u8 = 0x0A;
 pub const CMD_VERSION: u8 = 0x0C;

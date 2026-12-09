@@ -8,6 +8,7 @@ import { isDisconnectionError } from "@/lib/errors";
 import {
   markDeviceLost,
   isJa11ReadTimeout,
+  isSilentAndroidEqRead,
   claimReadRecovery,
 } from "@/features/device/lib/deviceOperations";
 import type { DeviceState } from "@/features/device/hooks/useDeviceState";
@@ -30,6 +31,7 @@ export type ReadRecoveryContext = Pick<
 > & {
   reportStatus: ReportStatus;
   reportLoss: ReportStatus;
+  isAndroid: boolean;
 };
 
 export function createReadRecovery(context: ReadRecoveryContext) {
@@ -47,6 +49,7 @@ export function createReadRecovery(context: ReadRecoveryContext) {
     setLastPushedPeq,
     reportStatus,
     reportLoss,
+    isAndroid,
   } = context;
   return async (path: string, error: unknown): Promise<boolean> => {
     if (
@@ -57,7 +60,9 @@ export function createReadRecovery(context: ReadRecoveryContext) {
     )
       return false;
     const disconnected = isDisconnectionError(error);
-    const silent = quietReconnectRef.current && isJa11ReadTimeout(error);
+    const silent =
+      (quietReconnectRef.current && isJa11ReadTimeout(error)) ||
+      (isAndroid && isSilentAndroidEqRead(error));
     const sessionId = connectedSessionIdRef.current;
     if (sessionId === null) return false;
     const claim = claimReadRecovery(

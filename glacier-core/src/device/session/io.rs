@@ -82,7 +82,12 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
                 self.profile.protocol.id, attempts - received, bytes.len()
             ));
         }
-        Err(Fault::new(FaultKind::ReadTimeout, message))
+        let kind = if received == 0 {
+            FaultKind::SilentReadTimeout
+        } else {
+            FaultKind::ReadTimeout
+        };
+        Err(Fault::new(kind, message))
     }
 
     pub(crate) async fn drain(&mut self) {

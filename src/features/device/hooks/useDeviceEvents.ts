@@ -100,6 +100,20 @@ export function useDeviceEvents(
         payload !== null &&
         connectingPathRef.current === payload.path &&
         (pendingSessionId === null || payload.sessionId === pendingSessionId);
+      if (
+        payload?.reason &&
+        (isPendingConnection ||
+          (activePath === payload.path &&
+            connectedSessionIdRef.current === payload.sessionId &&
+            handledDisconnectGenerationRef.current !== connectionGeneration))
+      ) {
+        reportStatus({
+          level: "Info",
+          source: "HID",
+          message: `session=${payload.sessionId} ${payload.reason}`,
+          toastType: null,
+        });
+      }
       if (isPendingConnection) {
         // Android can fail its reader before connect_device resolves. Fence
         // that pending attempt instead of dropping the event merely because

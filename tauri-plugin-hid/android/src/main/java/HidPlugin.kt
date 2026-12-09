@@ -35,6 +35,15 @@ import java.util.UUID
 private const val TAG = "HidPlugin"
 private const val MAX_QUEUED_READS = 64
 private const val READ_POLL_SLICE_MS = 100L
+private const val WALKPLAY_REPORT_BYTES = 64
+
+data class HidWriteDetails(
+    val transport: String,
+    val interfaceId: Int,
+    val endpoint: Int,
+    val bytes: Int,
+    val inputEndpoint: Int?,
+)
 
 private fun sameUsbDevice(left: UsbDevice, right: UsbDevice): Boolean =
     left.deviceName == right.deviceName
@@ -73,6 +82,8 @@ class HidDevice(
     private var readThread: Thread? = null
     @Volatile
     private var activeReadRequest: UsbRequest? = null
+    @Volatile
+    private var readerFailure: String? = null
 
     val path: String
         get() = usbDevice.deviceName
@@ -82,6 +93,9 @@ class HidDevice(
 
     val displayName: String
         get() = usbDevice.productName ?: usbDevice.deviceName
+
+    val readFailureReason: String?
+        get() = readerFailure
 
     fun matchesDevice(device: UsbDevice): Boolean = sameUsbDevice(usbDevice, device)
     
@@ -218,6 +232,7 @@ class HidDevice(
                         if (failureCount > 5) {
                             Log.w(TAG, "Read thread: persistent queue failure (device disconnected), stopping loop")
                             readFailed = true
+                            readerFailure = "could not queue an interrupt-IN request"
                             break
                         }
                         Thread.sleep(100)
@@ -246,6 +261,7 @@ class HidDevice(
                         if (failureCount > 5) {
                             Log.w(TAG, "Read thread: repeated requestWait failure, stopping loop")
                             readFailed = true
+                            readerFailure = "Android did not complete the interrupt-IN request"
                             break
                         }
                         Thread.sleep(10)
@@ -256,6 +272,7 @@ class HidDevice(
                         failureCount++
                         if (failureCount > 5) {
                             readFailed = true
+                            readerFailure = "unexpected interrupt-IN completion"
                             break
                         }
                         continue
@@ -283,9 +300,11 @@ class HidDevice(
                 }
             } catch (e: InterruptedException) {
                 readFailed = !closed
+                if (readFailed) readerFailure = "interrupt-IN reader was interrupted"
                 Log.i(TAG, "Read thread interrupted")
             } catch (e: Exception) {
                 readFailed = !closed
+                if (readFailed) readerFailure = "interrupt-IN reader failed: ${e.message}"
                 Log.e(TAG, "Read thread exception: ${e.message}", e)
             } finally {
                 try {
@@ -362,10 +381,14 @@ class HidDevice(
                     return@synchronized HidResult.Success(data)
                 }
             }
-            HidResult.Success(ByteArray(0))
+            when {
+                readerFailure != null -> HidResult.Error("Device disconnected: ${readerFailure}")
+                closed -> HidResult.Error("Device is closed")
+                else -> HidResult.Success(ByteArray(0))
+            }
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
-            HidResult.Success(ByteArray(0))
+            HidResult.Error("USB read interrupted", e)
         } catch (e: Exception) {
             HidResult.Error("Read error: ${e.message}", e)
         }
@@ -373,7 +396,7 @@ class HidDevice(
     
     // Write an HID report. The report ID is kept separate because it belongs in
     // SET_REPORT's wValue, while interrupt transfers only include it when non-zero.
-    fun write(reportId: Int, data: ByteArray): HidResult<Unit> {
+    fun write(reportId: Int, data: ByteArray): HidResult<HidWriteDetails> {
         if (reportId !in 0..0xFF) {
             return HidResult.Error("Report ID is out of range: $reportId")
         }
@@ -383,54 +406,51 @@ class HidDevice(
                 if (closed) {
                     HidResult.Error("Cannot write: device is closed")
                 } else {
+                    val outEndpoint = usbOutEndpoint
+                    if (usbDevice.vendorId == 0x3302 && usbDevice.productId == 0x43E8 && reportId == 0x4B) {
+                        if (data.size >= WALKPLAY_REPORT_BYTES) {
+                            return HidResult.Error("Black Pearl report exceeds $WALKPLAY_REPORT_BYTES bytes")
+                        }
+                        val payload = data.copyOf(WALKPLAY_REPORT_BYTES - 1)
+                        return if (outEndpoint != null) {
+                            writeInterrupt(outEndpoint, reportId, payload)
+                        } else {
+                            writeViaControlTransfer(reportId, payload)
+                        }
+                    }
                     // Many USB HID DACs only process commands sent through SET_REPORT.
                     val controlResult = writeViaControlTransfer(reportId, data)
-                    if (controlResult is HidResult.Success) {
+                    if (controlResult is HidResult.Success || outEndpoint == null) {
                         controlResult
                     } else {
-                        val outEndpoint = usbOutEndpoint
-                        if (outEndpoint == null) {
-                            HidResult.Error("Failed to write: OUT endpoint is not available and SET_REPORT failed")
-                        } else {
-                            val interruptData = if (reportId == 0) {
-                                data
-                            } else {
-                                byteArrayOf(reportId.toByte()) + data
-                            }
-                            if (interruptData.size > outEndpoint.maxPacketSize) {
-                                HidResult.Error(
-                                    "Interrupt OUT report is ${interruptData.size} bytes, " +
-                                        "but the endpoint accepts ${outEndpoint.maxPacketSize}"
-                                )
-                            } else try {
-                                val bytesWritten = deviceConnection.bulkTransfer(
-                                    outEndpoint,
-                                    interruptData,
-                                    interruptData.size,
-                                    1000
-                                )
-                                Log.i(TAG, "write (bulkTransfer): wrote $bytesWritten/${interruptData.size} bytes")
-                                if (bytesWritten == interruptData.size) {
-                                    HidResult.Success(Unit)
-                                } else {
-                                    HidResult.Error(
-                                        "Failed to write via SET_REPORT or interrupt OUT endpoint. " +
-                                            "Last result=$bytesWritten"
-                                    )
-                                }
-                            } catch (e: Exception) {
-                                HidResult.Error("Interrupt OUT transfer failed: ${e.message}", e)
-                            }
-                        }
+                        writeInterrupt(outEndpoint, reportId, data)
                     }
                 }
             }
         }
     }
 
+    private fun writeInterrupt(endpoint: UsbEndpoint, reportId: Int, data: ByteArray): HidResult<HidWriteDetails> {
+        val ifaceId = usbInterface?.id ?: return HidResult.Error("Cannot write: interface is not available")
+        val report = if (reportId == 0) data else byteArrayOf(reportId.toByte()) + data
+        if (report.size > endpoint.maxPacketSize) {
+            return HidResult.Error("Interrupt OUT report is ${report.size} bytes, endpoint maximum is ${endpoint.maxPacketSize}")
+        }
+        return try {
+            val written = deviceConnection.bulkTransfer(endpoint, report, report.size, 1000)
+            if (written == report.size) {
+                HidResult.Success(HidWriteDetails("interrupt OUT", ifaceId, endpoint.address, written, usbInEndpoint?.address))
+            } else {
+                HidResult.Error("Interrupt OUT failed: interface=$ifaceId endpoint=${endpoint.address} result=$written expected=${report.size}")
+            }
+        } catch (e: Exception) {
+            HidResult.Error("Interrupt OUT failed: interface=$ifaceId endpoint=${endpoint.address}: ${e.message}", e)
+        }
+    }
+
     // SET_REPORT receives the report ID for numbered reports. Unnumbered HID
     // reports omit the zero ID byte from the control-transfer payload.
-    private fun writeViaControlTransfer(reportId: Int, data: ByteArray): HidResult<Unit> {
+    private fun writeViaControlTransfer(reportId: Int, data: ByteArray): HidResult<HidWriteDetails> {
         val ifaceId = usbInterface?.id
             ?: return HidResult.Error("Cannot write: interface is not available")
         val wValue = 0x0200 or reportId
@@ -455,9 +475,9 @@ class HidDevice(
 
             Log.i(TAG, "write (controlTransfer): result=$result")
             if (result == controlData.size) {
-                HidResult.Success(Unit)
+                HidResult.Success(HidWriteDetails("SET_REPORT", ifaceId, 0, result, usbInEndpoint?.address))
             } else {
-                HidResult.Error("SET_REPORT failed: result=$result, expected=${controlData.size}")
+                HidResult.Error("SET_REPORT failed: interface=$ifaceId result=$result expected=${controlData.size}")
             }
         } catch (e: Exception) {
             HidResult.Error("SET_REPORT failed: ${e.message}", e)
@@ -522,9 +542,14 @@ class HidDevice(
             usbInterface?.let {
                 deviceConnection.releaseInterface(it)
             }
-            deviceConnection.close()
         } catch (e: Exception) {
-            Log.e(TAG, "Error closing connection: ${e.message}")
+            Log.e(TAG, "Error releasing USB interface", e)
+        } finally {
+            try {
+                deviceConnection.close()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error closing USB connection", e)
+            }
         }
     }
 }
@@ -634,10 +659,11 @@ class HidPlugin(private val activity: Activity): Plugin(activity) {
         }
     }
 
-    private fun disconnectedPayload(path: String, name: String, sessionId: Long): JSObject = JSObject().apply {
+    private fun disconnectedPayload(path: String, name: String, sessionId: Long, reason: String): JSObject = JSObject().apply {
         put("path", path)
         put("name", name)
         put("session_id", sessionId)
+        put("reason", reason)
     }
 
     private fun emitDisconnected(payload: JSObject) {
@@ -664,7 +690,6 @@ class HidPlugin(private val activity: Activity): Plugin(activity) {
                     device?.let {
                         val detached = connectedDevices[it.deviceName]
                             ?.takeIf { current -> current.matchesDevice(it) }
-                            ?.also { current -> connectedDevices.remove(it.deviceName, current) }
                         val pending = synchronized(this@HidPlugin) {
                             if (pendingUsbDevice?.let { pending -> sameUsbDevice(pending, it) } == true) {
                                 val waitingInvoke = pendingInvoke
@@ -682,13 +707,27 @@ class HidPlugin(private val activity: Activity): Plugin(activity) {
 
                         Log.i(TAG, "Device detached: ${it.deviceName}")
                         if (detached != null) {
-                            detached.closeConnection()
-                            val payload = disconnectedPayload(
-                                it.deviceName,
-                                it.productName ?: it.deviceName,
-                                detached.connectionSessionId
-                            )
-                            emitDisconnected(payload)
+                            val result = goAsync()
+                            try {
+                                ioExecutor.execute {
+                                    try {
+                                        detached.closeConnection()
+                                        if (connectedDevices.remove(it.deviceName, detached)) {
+                                            emitDisconnected(disconnectedPayload(
+                                                it.deviceName,
+                                                detached.displayName,
+                                                detached.connectionSessionId,
+                                                "USB device detached"
+                                            ))
+                                        }
+                                    } finally {
+                                        result.finish()
+                                    }
+                                }
+                            } catch (error: java.util.concurrent.RejectedExecutionException) {
+                                result.finish()
+                                Log.w(TAG, "USB detach received during plugin shutdown", error)
+                            }
                         }
                     }
                 }
@@ -752,7 +791,7 @@ class HidPlugin(private val activity: Activity): Plugin(activity) {
                         return
                     }
 
-                    if (expectedDevice == null || expectedPath == null || device.deviceName != expectedDevice.deviceName) {
+                    if (expectedDevice == null || expectedPath == null || !sameUsbDevice(device, expectedDevice)) {
                         Log.w(
                             TAG,
                             "USB permission for unexpected device ${device.deviceName} " +
@@ -787,7 +826,8 @@ class HidPlugin(private val activity: Activity): Plugin(activity) {
         val payload = disconnectedPayload(
             failedDevice.path,
             failedDevice.displayName,
-            failedDevice.connectionSessionId
+            failedDevice.connectionSessionId,
+            failedDevice.readFailureReason ?: "USB interrupt-IN reader stopped"
         )
         emitDisconnected(payload)
     }
@@ -847,21 +887,27 @@ class HidPlugin(private val activity: Activity): Plugin(activity) {
         sessionId: Long,
         invoke: Invoke
     ) {
-        if (destroyed) {
-            invoke.reject("HID plugin is no longer active")
+        enqueueIo(invoke) { openDevice(usbDevice, path, sessionId, invoke) }
+    }
+
+    private fun openDevice(usbDevice: UsbDevice, path: String, sessionId: Long, invoke: Invoke) {
+        if (destroyed) return
+        val current = usbManager.deviceList[path]
+        if (current == null || !sameUsbDevice(current, usbDevice)) {
+            finishIo(invoke) { invoke.reject("USB device detached before it could be opened") }
             return
         }
 
         // Open device connection
-        val connection = usbManager.openDevice(usbDevice)
+        val connection = usbManager.openDevice(current)
         if (connection == null) {
             Log.e(TAG, "Failed to open connection to device: ${usbDevice.deviceName}")
-            invoke.reject("Failed to open connection to device")
+            finishIo(invoke) { invoke.reject("Failed to open connection to device") }
             return
         }
 
         // Create new HidDevice
-        val hidDevice = HidDevice(usbDevice, connection, sessionId) { failedDevice ->
+        val hidDevice = HidDevice(current, connection, sessionId) { failedDevice ->
             handleDeviceFailure(path, failedDevice)
         }
 
@@ -874,26 +920,25 @@ class HidPlugin(private val activity: Activity): Plugin(activity) {
                 }
                 if (installed == null) {
                     hidDevice.closeConnection()
-                    invoke.reject("HID plugin is no longer active")
                     return
                 }
                 if (installed) {
                     when (val reading = hidDevice.startReading()) {
-                        is HidResult.Success -> invoke.resolve()
+                        is HidResult.Success -> finishIo(invoke) { invoke.resolve() }
                         is HidResult.Error -> {
                             connectedDevices.remove(path, hidDevice)
                             hidDevice.closeConnection()
-                            invoke.reject("Failed to start HID reader: ${reading.message}", TAG)
+                            finishIo(invoke) { invoke.reject("Failed to start HID reader: ${reading.message}", TAG) }
                         }
                     }
                 } else {
                     hidDevice.closeConnection()
-                    invoke.reject("HID device is already connected")
+                    finishIo(invoke) { invoke.reject("HID device is already connected") }
                 }
             }
             is HidResult.Error -> {
                 hidDevice.closeConnection()
-                invoke.reject("Failed to create HidDevice: ${result.message}", TAG)
+                finishIo(invoke) { invoke.reject("Failed to create HidDevice: ${result.message}", TAG) }
             }
         }
     }
@@ -920,7 +965,6 @@ class HidPlugin(private val activity: Activity): Plugin(activity) {
         }
         pending?.reject("USB permission request cancelled")
         pendingIo.forEach { it.reject("HID plugin destroyed") }
-        ioExecutor.shutdownNow()
 
         permissionReceiver?.let {
             try {
@@ -941,7 +985,10 @@ class HidPlugin(private val activity: Activity): Plugin(activity) {
 
         val devices = connectedDevices.values.toList()
         connectedDevices.clear()
-        devices.forEach { it.closeConnection() }
+        if (devices.isNotEmpty()) {
+            ioExecutor.execute { devices.forEach { it.closeConnection() } }
+        }
+        ioExecutor.shutdown()
     }
 
     // The host manifest declares this alias, disabled, holding the
@@ -1095,7 +1142,7 @@ class HidPlugin(private val activity: Activity): Plugin(activity) {
                         invoke.resolve()
                     }
                 }) {
-                device.closeConnection()
+                Thread({ device.closeConnection() }, "HidPlugin-Close").start()
             }
         } else {
             invoke.resolve()
@@ -1151,7 +1198,14 @@ class HidPlugin(private val activity: Activity): Plugin(activity) {
         enqueueIo(invoke) {
             when (val result = device.write(args.reportId, args.data!!)) {
                 is HidResult.Success -> {
-                    finishIo(invoke) { invoke.resolve() }
+                    val details = JSObject().apply {
+                        put("transport", result.data.transport)
+                        put("interfaceId", result.data.interfaceId)
+                        put("endpoint", result.data.endpoint)
+                        put("bytes", result.data.bytes)
+                        put("inputEndpoint", result.data.inputEndpoint)
+                    }
+                    finishIo(invoke) { invoke.resolve(details) }
                 }
                 is HidResult.Error -> {
                     finishIo(invoke) {
