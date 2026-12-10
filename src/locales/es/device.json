@@ -437,7 +437,6 @@
     "saveAction": "Guardar en el DAC",
     "writingBand": "Escribiendo banda 1/{{num_bands}}…",
     "savedRestarting": "EQ guardada en el DAC; se espera un reinicio, esperando para reconectar",
-    "backupFailed": "No se pudo leer el EQ actual. No se enviaron cambios de EQ al DAC. {{error}}",
     "writeFailed": "No se ha podido escribir en el DAC: {{error}}",
     "writeDisconnected": "No se ha podido escribir en el DAC (desconectado): {{error}}",
     "confirmWrite_many": "¿Escribir {{count}} bandas y una preamplificación de {{preamp}} en el DAC? Esto guarda la EQ en el dispositivo.",

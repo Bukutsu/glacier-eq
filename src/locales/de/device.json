@@ -433,7 +433,6 @@
     "saveAction": "Auf DAC speichern",
     "writingBand": "Band 1/{{num_bands}} wird geschrieben…",
     "savedRestarting": "EQ auf DAC gespeichert; Neustart erwartet, auf Wiederverbindung wird gewartet",
-    "backupFailed": "Die aktuelle EQ-Einstellung konnte nicht gelesen werden. Es wurden keine EQ-Änderungen an den DAC gesendet. {{error}}",
     "writeFailed": "Schreiben auf DAC fehlgeschlagen: {{error}}",
     "writeDisconnected": "Schreiben auf DAC fehlgeschlagen (getrennt): {{error}}",
     "confirmWriteToMelodyBank_one": "{{count}} Band und {{preamp}} Preamp in User {{bank}} speichern? Dieser DAC-Speicherplatz wird überschrieben.",

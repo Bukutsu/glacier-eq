@@ -41,7 +41,7 @@ export function useDeviceSession(
   editor: EqEditor,
   options: DeviceSessionOptions,
 ) {
-  const { settings, isAndroid, isMobile, reportStatus, reportLoss, setStatus } = options;
+  const { settings, isMobile, reportStatus, reportLoss, setStatus } = options;
   const {
     setIsBusy,
     devPreviewDeviceRef,
@@ -170,9 +170,8 @@ export function useDeviceSession(
         setLastPushedPeq,
         reportStatus,
         reportLoss,
-        isAndroid,
       }),
-    [reportStatus, reportLoss, linkDown, isAndroid],
+    [reportStatus, reportLoss, linkDown],
   );
 
   const pullEq = useMemo(

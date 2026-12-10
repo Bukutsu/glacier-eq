@@ -57,17 +57,6 @@ pub struct WriteArgs {
     pub data: Vec<i8>, // report payload, excluding the report ID
 }
 
-#[cfg(target_os = "android")]
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WriteResult {
-    pub transport: String,
-    pub interface_id: u8,
-    pub endpoint: u8,
-    pub bytes: usize,
-    pub input_endpoint: Option<u8>,
-}
-
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenOnAttach {

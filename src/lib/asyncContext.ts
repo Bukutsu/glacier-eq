@@ -25,7 +25,6 @@ export interface DeviceDisconnectedPayload {
   path: string;
   name: string;
   sessionId?: number;
-  reason?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -45,7 +44,7 @@ export function parseDeviceDisconnectedPayload(
   expectedPath: string | null,
 ): DeviceDisconnectedPayload | null {
   if (isRecord(value)) {
-    const { path, name, session_id: sessionId, reason } = value;
+    const { path, name, session_id: sessionId } = value;
     if (
       typeof path !== "string" ||
       path.length === 0 ||
@@ -61,7 +60,6 @@ export function parseDeviceDisconnectedPayload(
       path,
       name: name || path,
       ...(typeof sessionId === "number" ? { sessionId } : {}),
-      ...(typeof reason === "string" && reason ? { reason } : {}),
     };
   }
 

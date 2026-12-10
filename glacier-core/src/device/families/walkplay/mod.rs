@@ -19,18 +19,11 @@ use crate::eq::{Filter, PEQData};
 
 pub static PROTOCOL: Protocol = Protocol {
     id: "Walkplay",
-    eq: Some(&WalkplayProtocol { black_pearl: false }),
+    eq: Some(&WalkplayProtocol),
 };
 
-#[cfg(any(target_os = "android", test))]
-pub(in crate::device) static BLACK_PEARL_ANDROID_PROTOCOL: Protocol = Protocol {
-    id: "Walkplay",
-    eq: Some(&WalkplayProtocol { black_pearl: true }),
-};
-
-pub struct WalkplayProtocol {
-    black_pearl: bool,
-}
+/// Walkplay protocol — all methods are associated functions, no instance state.
+pub struct WalkplayProtocol;
 
 impl WalkplayProtocol {
     pub fn report_id() -> u8 {
@@ -285,11 +278,7 @@ impl EqProtocol for WalkplayProtocol {
     }
 
     fn write_timing(&self) -> WriteTiming {
-        let mut timing = Self::write_timing();
-        if self.black_pearl {
-            timing.flood_delay_ms = 25;
-        }
-        timing
+        Self::write_timing()
     }
 
     fn resend_unanswered_after(&self) -> Option<usize> {
@@ -308,36 +297,11 @@ impl EqProtocol for WalkplayProtocol {
         Self::build_init_packets()
     }
 
-    fn eq_read_preamble(&self) -> Option<Packet> {
-        self.black_pearl
-            .then(|| Packet::new(REPORT_ID, vec![READ, CMD_PEQ_VALUES, END]))
-    }
-
-    fn matches_eq_read_preamble(&self, data: &[u8]) -> bool {
-        // The short bulk request returns the slot at offset 35. Its filter
-        // index is not used to identify the separately queried bands.
-        self.black_pearl && data.len() > 35 && data.starts_with(&[READ, CMD_PEQ_VALUES])
-    }
-
-    fn read_gain_after_filters(&self) -> bool {
-        self.black_pearl
-    }
-
-    fn filter_read_attempts(&self) -> Option<usize> {
-        self.black_pearl.then_some(10)
-    }
-
-    fn drain_before_filter_retry(&self) -> bool {
-        self.black_pearl
-    }
-
     fn read_filter_request(&self, index: u8, nonce: u8) -> Packet {
-        let nonce = if self.black_pearl { 0 } else { nonce };
         Packet::new(REPORT_ID, Self::build_filter_read_request(index, nonce))
     }
 
     fn matches_filter_response(&self, data: &[u8], index: u8, nonce: u8) -> bool {
-        let nonce = if self.black_pearl { 0 } else { nonce };
         Self::matches_filter_response(data, index, nonce)
     }
 
@@ -346,7 +310,7 @@ impl EqProtocol for WalkplayProtocol {
     }
 
     fn is_filter_response_valid(&self, data: &[u8], index: u8, nonce: u8) -> bool {
-        self.matches_filter_response(data, index, nonce) && valid_filter_packet(data)
+        Self::matches_filter_response(data, index, nonce) && valid_filter_packet(data)
     }
 
     fn parse_filter_response(&self, data: &[u8]) -> Option<Filter> {
@@ -386,13 +350,7 @@ impl EqProtocol for WalkplayProtocol {
     }
 
     fn commit_packets(&self) -> Vec<Packet> {
-        let mut packets = Self::build_commit_packets();
-        if self.black_pearl {
-            // Black Pearl firmware 0.6 has a separate flash command for the
-            // preamp register. Keep it out of RAM apply and live preview.
-            packets.push(Packet::new(REPORT_ID, vec![WRITE, CMD_FLASH_GAIN, END]));
-        }
-        packets
+        Self::build_commit_packets()
     }
 
     fn ram_apply_packets(&self) -> Vec<Packet> {
@@ -401,168 +359,5 @@ impl EqProtocol for WalkplayProtocol {
 
     fn report_id(&self) -> u8 {
         REPORT_ID
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::device::{block_on, get_supported_device, DeviceIo, DeviceProfile, DeviceSession};
-    use std::sync::OnceLock;
-
-    fn black_pearl() -> &'static DeviceProfile {
-        static PROFILE: OnceLock<DeviceProfile> = OnceLock::new();
-        PROFILE.get_or_init(|| {
-            let model = get_supported_device(0x3302, 0x43e8).unwrap();
-            DeviceProfile {
-                name: model.name,
-                protocol: &BLACK_PEARL_ANDROID_PROTOCOL,
-                vendor_id: model.vendor_id,
-                product_id: model.product_id,
-                status: model.status,
-                family: model.family,
-                caps: model.caps.clone(),
-                controls: model.controls,
-                spec: model.spec,
-            }
-        })
-    }
-
-    #[derive(Default)]
-    struct BlackPearlIo {
-        writes: Vec<Vec<u8>>,
-        reply: Vec<u8>,
-        silent_bands: bool,
-        wrong_band_index: bool,
-    }
-
-    impl DeviceIo for BlackPearlIo {
-        async fn write(&mut self, report: &[u8]) -> Result<(), String> {
-            self.writes.push(report.to_vec());
-            self.reply = match report {
-                [REPORT_ID, READ, CMD_VERSION, END] => {
-                    vec![REPORT_ID, READ, CMD_VERSION, END, b'0', b'.', b'6']
-                }
-                [REPORT_ID, READ, CMD_PEQ_VALUES, END] => band_reply(0),
-                [REPORT_ID, READ, CMD_PEQ_VALUES, 0, 0, index, END] => {
-                    if self.silent_bands {
-                        Vec::new()
-                    } else if self.wrong_band_index {
-                        band_reply(*index + 1)
-                    } else {
-                        band_reply(*index)
-                    }
-                }
-                [REPORT_ID, READ, CMD_GLOBAL_GAIN, 0, END] => {
-                    vec![REPORT_ID, READ, CMD_GLOBAL_GAIN, 2, 0, 250, 255]
-                }
-                _ => return Err(format!("Unexpected report {report:02x?}")),
-            };
-            Ok(())
-        }
-
-        async fn read(&mut self, _timeout_ms: i32) -> Result<Vec<u8>, String> {
-            Ok(std::mem::take(&mut self.reply))
-        }
-
-        fn reads_include_report_id(&self) -> bool {
-            true
-        }
-
-        async fn sleep_ms(&mut self, _ms: u64) {}
-    }
-
-    #[test]
-    fn unmatched_band_replies_are_reported_as_responses_not_usb_silence() {
-        let io = BlackPearlIo {
-            wrong_band_index: true,
-            ..BlackPearlIo::default()
-        };
-        let mut session = DeviceSession::from_io(io, black_pearl(), None, 21);
-        let error = block_on(session.read_eq()).unwrap_err();
-        assert!(error.contains("unmatched replies"), "{error}");
-        assert!(
-            !error.contains("DAC did not respond to EQ reads"),
-            "{error}"
-        );
-    }
-
-    fn band_reply(index: u8) -> Vec<u8> {
-        let mut frame = vec![0; 64];
-        frame[..6].copy_from_slice(&[REPORT_ID, READ, CMD_PEQ_VALUES, 0, 0, index]);
-        frame[28..30].copy_from_slice(&1000u16.to_le_bytes());
-        frame[30..32].copy_from_slice(&256u16.to_le_bytes());
-        frame[34] = 2; // Peak.
-        frame
-    }
-
-    #[test]
-    fn android_black_pearl_queries_the_slot_then_bands_then_preamp() {
-        let mut session = DeviceSession::from_io(BlackPearlIo::default(), black_pearl(), None, 21);
-        let (eq, warnings) = block_on(session.read_eq()).unwrap();
-        assert_eq!(eq.filters.len(), 10);
-        assert_eq!(eq.global_gain, -6.0);
-        assert!(warnings.is_empty());
-        let mut expected = vec![
-            vec![REPORT_ID, READ, CMD_VERSION, END],
-            vec![REPORT_ID, READ, CMD_PEQ_VALUES, END],
-        ];
-        expected
-            .extend((0..10).map(|index| vec![REPORT_ID, READ, CMD_PEQ_VALUES, 0, 0, index, END]));
-        expected.push(vec![REPORT_ID, READ, CMD_GLOBAL_GAIN, 0, END]);
-        assert_eq!(session.io.writes, expected);
-
-        let other_walkplay = PROTOCOL.eq.unwrap();
-        assert!(other_walkplay.eq_read_preamble().is_none());
-        assert!(!other_walkplay.read_gain_after_filters());
-        assert_eq!(other_walkplay.read_filter_request(0, 22).payload[2], 22);
-    }
-
-    #[test]
-    fn silent_prewrite_read_fails_after_four_band_queries_without_writing() {
-        let io = BlackPearlIo {
-            silent_bands: true,
-            ..BlackPearlIo::default()
-        };
-        let mut session = DeviceSession::from_io(io, black_pearl(), None, 21);
-        let eq = PEQData {
-            filters: Vec::new(),
-            global_gain: 0.0,
-        };
-        let error = block_on(session.persistent_push(eq)).unwrap_err();
-        assert!(
-            error.starts_with(
-                "Could not read current EQ before writing: DAC did not respond to EQ reads:"
-            ),
-            "{error}"
-        );
-        let band_request = [REPORT_ID, READ, CMD_PEQ_VALUES, 0, 0, 0, END];
-        assert_eq!(
-            session
-                .io
-                .writes
-                .iter()
-                .filter(|report| report.as_slice() == band_request)
-                .count(),
-            4
-        );
-        assert!(session.io.writes.iter().all(|report| report[1] == READ));
-    }
-
-    #[test]
-    fn black_pearl_persists_the_preamp_only_on_commit() {
-        let protocol = BLACK_PEARL_ANDROID_PROTOCOL.eq.unwrap();
-        let save_gain = [WRITE, CMD_FLASH_GAIN, END];
-        assert_eq!(protocol.commit_packets().last().unwrap().payload, save_gain);
-        assert!(protocol
-            .ram_apply_packets()
-            .iter()
-            .all(|packet| packet.payload != save_gain));
-        assert!(PROTOCOL
-            .eq
-            .unwrap()
-            .commit_packets()
-            .iter()
-            .all(|packet| packet.payload != save_gain));
     }
 }

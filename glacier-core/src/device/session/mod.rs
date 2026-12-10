@@ -30,18 +30,8 @@ pub const UNVERIFIED_PUSH_WARNING: &str =
     "pushed without reading the DAC back, so its stored EQ was not verified";
 /// JA11 failed its required preamp read; do not continue into band timeouts.
 pub const DAC_UNRESPONSIVE_ERROR: &str = "DAC is not responding. Unplug and replug the DAC";
-const EQ_READ_UNRESPONSIVE: &str = "DAC did not respond to EQ reads";
 const UNCORRELATED_GAIN_ERROR: &str =
     "Global gain read required retry; refusing uncorrelated state";
-
-fn eq_backup_error(error: String) -> String {
-    // JA11 recovery already consumes this exact status.
-    if error == DAC_UNRESPONSIVE_ERROR {
-        error
-    } else {
-        format!("Could not read current EQ before writing: {error}")
-    }
-}
 
 /// What a session failure means to the retry and rollback policy. Policy
 /// matches on the kind, never on message text, so rewording a message cannot
@@ -51,7 +41,6 @@ pub(crate) enum FaultKind {
     /// No acceptable reply arrived; the message distinguishes silence from
     /// replies rejected by the frame/command matcher.
     ReadTimeout,
-    SilentReadTimeout,
     /// A global-gain read that could not be told apart from a late reply.
     UncorrelatedGain,
     /// JA11 stayed silent on its required preamp read.
@@ -335,16 +324,6 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
                         "{first}; retry returned an unconfirmed default EQ state"
                     ))),
                     Ok(peq) => Ok(peq),
-                    Err(retry)
-                        if protocol.drain_before_filter_retry()
-                            && first.kind == FaultKind::SilentReadTimeout
-                            && retry.kind == FaultKind::SilentReadTimeout =>
-                    {
-                        Err(Fault::new(
-                            FaultKind::DacUnresponsive,
-                            format!("{EQ_READ_UNRESPONSIVE}: {first}; retry failed: {retry}"),
-                        ))
-                    }
                     Err(retry) => Err(combine_errors(first, retry)),
                 }
             }
@@ -362,7 +341,7 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         let (normalized, warnings) = self.normalize(peq)?;
         // Snapshot the destination, not whichever bank happened to be playing.
         self.prepare_write_destination().await?;
-        let backup = self.read_backup().await.map_err(eq_backup_error)?;
+        let backup = self.read_backup().await?;
         // A DAC that resets on save cannot be read back afterwards, so its
         // RAM state is verified first and the save is the last packet sent.
         // JA11 ordering follows jeromeof/devicePEQ (disconnectOnSave) and
@@ -467,7 +446,7 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         self.require_hardware_eq()?;
         let (normalized, mut warnings) = self.normalize(peq)?;
         self.prepare_write_destination().await?;
-        let backup = self.read_backup().await.map_err(eq_backup_error)?;
+        let backup = self.read_backup().await?;
         let attempt = (async {
             self.write_to_ram(&normalized).await?;
             self.commit().await
@@ -628,21 +607,21 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         self.init().await?;
         let timing = self.protocol().write_timing();
         self.check_filter_count().await?;
-        let protocol = self.protocol();
-        if let Some(request) = protocol.eq_read_preamble() {
-            self.send(&request).await?;
-            self.read_matching("EQ slot", 5, |data| protocol.matches_eq_read_preamble(data))
-                .await?;
-            self.io.sleep_ms(timing.flood_delay_ms).await;
-            self.drain().await;
-        }
-        let global_gain = if protocol.read_gain_after_filters() {
-            None
-        } else {
-            let gain = self.pull_gain(10.0).await?;
-            self.io.sleep_ms(timing.post_gain_read_ms).await;
-            Some(gain)
+        self.progress("Reading device preamp…", 10.0);
+        self.last_pull_sent_gain_request = true;
+        let global_gain = match self.read_gain().await {
+            Ok(gain) => gain,
+            // Silence on JA11 is not an unknown/zero preamp. Fail before bands.
+            Err(error) if self.save_restarts_device() && error.kind == FaultKind::ReadTimeout => {
+                return Err(Fault::new(
+                    FaultKind::DacUnresponsive,
+                    DAC_UNRESPONSIVE_ERROR,
+                ));
+            }
+            Err(error) => return Err(error),
         };
+        self.last_pull_gain_read_completed = true;
+        self.io.sleep_ms(timing.post_gain_read_ms).await;
         let count = self.profile.caps.num_bands;
         let mut filters = Vec::with_capacity(count);
         for index in 0..count {
@@ -653,10 +632,6 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
             filters.push(self.read_filter(index as u8).await?);
             self.io.sleep_ms(timing.flood_delay_ms).await;
         }
-        let global_gain = match global_gain {
-            Some(gain) => gain,
-            None => self.pull_gain(90.0).await?,
-        };
         self.progress("Read complete", 100.0);
         let peq = PEQData {
             filters,
@@ -666,40 +641,15 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         Ok(peq)
     }
 
-    async fn pull_gain(&mut self, percent: f32) -> Result<f64, Fault> {
-        self.progress("Reading device preamp…", percent);
-        self.last_pull_sent_gain_request = true;
-        let gain = self.read_gain().await.map_err(|error| {
-            if self.save_restarts_device()
-                && matches!(
-                    error.kind,
-                    FaultKind::ReadTimeout | FaultKind::SilentReadTimeout
-                )
-            {
-                Fault::new(FaultKind::DacUnresponsive, DAC_UNRESPONSIVE_ERROR)
-            } else {
-                error
-            }
-        })?;
-        self.last_pull_gain_read_completed = true;
-        Ok(gain)
-    }
-
     async fn read_filter(&mut self, index: u8) -> Result<Filter, Fault> {
         let protocol = self.protocol();
-        let attempts = protocol
-            .filter_read_attempts()
+        let per_round = protocol
+            .resend_unanswered_after()
             .unwrap_or(FILTER_READ_ATTEMPTS);
-        let per_round = protocol.resend_unanswered_after().unwrap_or(attempts);
-        let mut remaining = attempts;
+        let mut remaining = FILTER_READ_ATTEMPTS;
         let mut first_error: Option<Fault> = None;
         let mut last_error = None;
         while remaining > 0 {
-            if remaining != attempts && protocol.drain_before_filter_retry() {
-                // This model always sends a zero correlation byte. Discard
-                // late input before resending the same band number.
-                self.drain().await;
-            }
             // Use a fresh nonce for every retry where the protocol carries
             // one. A late response from an earlier attempt then cannot satisfy
             // the new request's correlation predicate.

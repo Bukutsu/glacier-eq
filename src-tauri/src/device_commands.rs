@@ -2,13 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::state::{ConnectedDevice, DeviceSessionLock, DeviceState};
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use glacier_core::device::Controls;
 use glacier_core::device::{
     get_supported_device_with_name,
     session::{EqReadOutcome, EqWriteOutcome},
-    BlockingDeviceIo as DeviceIo, DacUtilityState, DeviceInfo, DeviceProfile, DeviceSession,
-    SupportedDeviceInfo,
+    BlockingDeviceIo as DeviceIo, Controls, DacUtilityState, DeviceInfo, DeviceProfile,
+    DeviceSession, SupportedDeviceInfo,
 };
 use glacier_core::eq::PEQData;
 use std::collections::HashSet;
@@ -135,7 +133,7 @@ fn hid_read(app: &tauri::AppHandle, path: &str, timeout: i32) -> Result<Vec<u8>,
         })
 }
 
-fn hid_write(app: &tauri::AppHandle, path: &str, data: &[u8]) -> Result<Option<String>, String> {
+fn hid_write(app: &tauri::AppHandle, path: &str, data: &[u8]) -> Result<(), String> {
     ensure_connected(app)?;
     #[cfg(target_os = "linux")]
     {
@@ -153,7 +151,7 @@ fn hid_write(app: &tauri::AppHandle, path: &str, data: &[u8]) -> Result<Option<S
             } else if let Err(ref e) = res {
                 handle_disconnection(app, e);
             }
-            return res.map(|()| None);
+            return res;
         }
     }
     let hid = tauri_plugin_hid::hid(app);
@@ -168,20 +166,8 @@ fn hid_write(app: &tauri::AppHandle, path: &str, data: &[u8]) -> Result<Option<S
             hid.write(path, data)
         }
     };
-    #[cfg(not(any(target_os = "android", target_os = "windows")))]
+    #[cfg(not(target_os = "windows"))]
     let result = hid.write(path, data);
-    #[cfg(not(target_os = "android"))]
-    let result = result.map(|()| None);
-    #[cfg(target_os = "android")]
-    let result = hid.write_with_details(path, data).map(|details| {
-        let input = details
-            .input_endpoint
-            .map_or_else(|| "none".into(), |address| format!("0x{address:02x}"));
-        Some(format!(
-            "{} interface={} endpoint=0x{:02x} input={input} bytes={}",
-            details.transport, details.interface_id, details.endpoint, details.bytes
-        ))
-    });
     result.map_err(|error| {
         let error = error.to_string();
         handle_disconnection(app, &error);
@@ -396,20 +382,13 @@ impl DeviceIo for TauriDeviceIo<'_> {
         self.flush_idle_reads();
         let result = hid_write(self.app, self.path, data);
         match &result {
-            Ok(details) => {
-                let mut message = format!("TX {}", hid_hex(data));
-                if let Some(details) = details {
-                    message.push_str(" via ");
-                    message.push_str(details);
-                }
-                self.trace(LogLevel::Info, message);
-            }
+            Ok(()) => self.trace(LogLevel::Info, format!("TX {}", hid_hex(data))),
             Err(error) => self.trace(
                 LogLevel::Error,
                 format!("TX failed {}: {error}", hid_hex(data)),
             ),
         }
-        result.map(|_| ())
+        result
     }
 
     fn read(&mut self, timeout_ms: i32) -> Result<Vec<u8>, String> {
@@ -960,7 +939,7 @@ impl glacier_core::device::dawn_pro::DawnProIo for DawnProDeviceIo<'_> {
     fn write(&mut self, report: &[u8; 8]) -> Result<(), String> {
         // Original Dawn Pro uses report ID 0 and ordinary eight-byte writes.
         // The common router preserves the privileged-helper fallback.
-        hid_write(self.app, self.path, report).map(|_| ())
+        hid_write(self.app, self.path, report)
     }
     fn get_input_report(&mut self, report: &mut [u8; 9]) -> Result<usize, String> {
         let bytes = hid_dawn_pro_input_report(self.app, self.path)?;

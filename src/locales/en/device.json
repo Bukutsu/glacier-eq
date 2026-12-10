@@ -433,7 +433,6 @@
     "saveAction": "Save to DAC",
     "writingBand": "Writing band 1/{{num_bands}}…",
     "savedRestarting": "Saved EQ to DAC; restart expected, waiting to reconnect",
-    "backupFailed": "Could not read the current EQ. No EQ changes were sent to the DAC. {{error}}",
     "writeFailed": "Could not write to DAC: {{error}}",
     "writeDisconnected": "Could not write to DAC (disconnected): {{error}}",
     "confirmWriteToMelodyBank_one": "Save {{count}} band and {{preamp}} preamp to User {{bank}}? This overwrites that DAC bank.",

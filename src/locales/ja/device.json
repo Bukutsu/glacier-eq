@@ -427,7 +427,6 @@
     "saveAction": "DACに保存",
     "writingBand": "バンド1/{{num_bands}}を書き込み中…",
     "savedRestarting": "DACにEQを保存しました。再起動が予定されているため、再接続を待っています",
-    "backupFailed": "現在のEQを読み取れませんでした。DACにEQの変更は送信されていません。{{error}}",
     "writeFailed": "DACに書き込めませんでした: {{error}}",
     "writeDisconnected": "DACに書き込めませんでした（切断されました）: {{error}}",
     "confirmWriteToMelodyBank_one": "{{count}} バンドとプリアンプ {{preamp}} を User {{bank}} に保存しますか？この DAC バンクは上書きされます。",

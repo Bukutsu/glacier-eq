@@ -427,7 +427,6 @@
     "saveAction": "บันทึกลง DAC",
     "writingBand": "กำลังเขียนแบนด์ 1/{{num_bands}}…",
     "savedRestarting": "บันทึก EQ ลง DAC แล้ว คาดว่าอุปกรณ์จะเริ่มต้นใหม่ กำลังรอเชื่อมต่อใหม่",
-    "backupFailed": "อ่าน EQ ปัจจุบันไม่ได้ ไม่มีการส่งการเปลี่ยนแปลง EQ ไปยัง DAC {{error}}",
     "writeFailed": "ไม่สามารถเขียนลง DAC: {{error}}",
     "writeDisconnected": "ไม่สามารถเขียนลง DAC (ขาดการเชื่อมต่อ): {{error}}",
     "confirmWriteToMelodyBank_one": "บันทึก {{count}} แบนด์และปรีแอมป์ {{preamp}} ไปยัง User {{bank}} หรือไม่? ช่อง DAC นี้จะถูกเขียนทับ",

@@ -53,20 +53,6 @@ export function isJa11ReadTimeout(error: unknown): boolean {
   );
 }
 
-const EQ_BACKUP_ERROR_PREFIX = "Could not read current EQ before writing: ";
-
-export function eqBackupError(error: unknown): string | null {
-  const message = String(error).replace(/^Error: /, "");
-  return message.startsWith(EQ_BACKUP_ERROR_PREFIX)
-    ? message.slice(EQ_BACKUP_ERROR_PREFIX.length)
-    : null;
-}
-
-export function isSilentAndroidEqRead(error: unknown): boolean {
-  const message = eqBackupError(error) ?? String(error).replace(/^Error: /, "");
-  return message.startsWith("DAC did not respond to EQ reads:");
-}
-
 /**
  * Report a JA11 drop as routine: logged, with no error toast. The original
  * message stays in diagnostics so a real fault can still be diagnosed.
