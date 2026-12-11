@@ -383,8 +383,14 @@ class HidDevice(
                 if (closed) {
                     HidResult.Error("Cannot write: device is closed")
                 } else {
+                    val payload = if (usbDevice.vendorId == 0x3302 && usbDevice.productId == 0x43E8 &&
+                        reportId == 0x4B && data.size < 63) {
+                        data.copyOf(63) // The report ID makes the complete Black Pearl report 64 bytes.
+                    } else {
+                        data
+                    }
                     // Many USB HID DACs only process commands sent through SET_REPORT.
-                    val controlResult = writeViaControlTransfer(reportId, data)
+                    val controlResult = writeViaControlTransfer(reportId, payload)
                     if (controlResult is HidResult.Success) {
                         controlResult
                     } else {
@@ -393,9 +399,9 @@ class HidDevice(
                             HidResult.Error("Failed to write: OUT endpoint is not available and SET_REPORT failed")
                         } else {
                             val interruptData = if (reportId == 0) {
-                                data
+                                payload
                             } else {
-                                byteArrayOf(reportId.toByte()) + data
+                                byteArrayOf(reportId.toByte()) + payload
                             }
                             if (interruptData.size > outEndpoint.maxPacketSize) {
                                 HidResult.Error(
