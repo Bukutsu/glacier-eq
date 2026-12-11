@@ -363,6 +363,7 @@ export function useDeviceSession(
           }),
           source: "UI",
           statusText: i18n.t("device:useDeviceSession.ready"),
+          connection: { state: "connected", name: devName },
         });
 
         if (settings.auto_pull_on_connect && devInfo?.hardware_eq !== false) {
@@ -730,6 +731,7 @@ export function useDeviceSession(
 
   const disconnectDevice = useCallback(async () => {
     if (eqOperationInFlightRef.current) return;
+    const name = lastConnectedNameRef.current;
     operationRevisionRef.current += 1;
     setIsBusy(true);
     dispatchConnection({ type: "manualDisconnect", value: true });
@@ -752,6 +754,7 @@ export function useDeviceSession(
         toastType: null,
         source: "UI",
         statusText: i18n.t("device:useDeviceSession.disconnected"),
+        connection: isDevDummyDevice(selectedDevice) ? undefined : { state: "disconnected", name },
       });
     } catch (error) {
       // The backend releases local state even when closing the transport

@@ -43,7 +43,7 @@
 
 @media (max-width: 850px), ((max-height: 540px) and (pointer: coarse)) {
   :root {
-    --tabbar-h: 56px;
+    --tabbar-h: 68px;
   }
   .app-header {
     position: sticky;

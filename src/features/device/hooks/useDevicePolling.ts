@@ -147,7 +147,12 @@ export function useDevicePolling(
             setIsReconnecting,
             setLastPushedPeq,
             setFirmwareVersion,
-            reportStatus: reportLoss,
+            reportStatus: (report) => reportLoss({
+              ...report,
+              connection: expected
+                ? undefined
+                : { state: "disconnected", name: lastConnectedNameRef.current },
+            }),
           },
           expected
             ? i18n.t(
@@ -322,6 +327,9 @@ export function useDevicePolling(
               }),
               source: "Device",
               statusText: i18n.t("device:useDevicePolling.ready"),
+              connection: Date.now() < expectedRestartUntilRef.current
+                ? undefined
+                : { state: "connected", name: devName },
             });
             return;
           } catch (err) {

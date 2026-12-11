@@ -3,6 +3,7 @@ import { useId } from "react";
 import type { AppSettings } from "@/types";
 import type { ThemeOption } from "@/features/settings/lib/theme";
 import { Icon } from "@/components/ui/Icon";
+import { customThemeColors } from "@/features/settings/lib/customTheme";
 
 // Small samples of the UI palette, not the independently colored EQ traces.
 const THEME_PREVIEWS: Readonly<
@@ -35,24 +36,29 @@ export function ThemePicker({
   value,
   options,
   onChange,
+  customTheme,
 }: {
   value: AppSettings["theme"];
   options: readonly ThemeOption[];
   onChange: (value: AppSettings["theme"]) => void;
+  customTheme?: AppSettings["custom_theme"];
 }) {
   const { t } = useTranslation("settings");
   const name = useId();
+  const custom = customThemeColors(customTheme);
   return (
     <fieldset className={FIELDSET}>
       <legend className={LEGEND}>{t("appearance.colorTheme")}</legend>
       <div className={OPTIONS}>
         {options.map((option) => {
-          const palette =
-            option.value === "auto" || option.value === "material-you"
-              ? null
-              : THEME_PREVIEWS[option.value];
+          const palette = option.value === "custom"
+            ? [custom.background, custom.foreground, custom.accent]
+            : THEME_PREVIEWS[option.value];
           return (
-            <label key={option.value} className={OPTION}>
+            <label
+              key={option.value}
+              className={option.value === "custom" ? `${OPTION} col-span-full` : OPTION}
+            >
               <input
                 type="radio"
                 className={RADIO}

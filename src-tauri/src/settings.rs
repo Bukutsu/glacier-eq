@@ -27,6 +27,7 @@ const KNOWN_THEMES: &[&str] = &[
     "catppuccin-mocha",
     "catppuccin-latte",
     "material-you",
+    "custom",
 ];
 
 /// Retired themes map to their nearest successor instead of being carried

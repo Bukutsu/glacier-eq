@@ -3,6 +3,7 @@
 
 import { create } from "zustand";
 import type { IconName } from "@/components/ui/Icon";
+import type { ConnectionNotice } from "@/features/diagnostics/types";
 
 export interface Toast {
   id: string;
@@ -10,6 +11,8 @@ export interface Toast {
   type: "info" | "error" | "success";
   action?: { label: string; onClick: () => void };
   icon?: IconName;
+  connection?: ConnectionNotice;
+  notice?: "preamp";
   lifetime: { duration: number; remaining: number; startedAt: number | null };
 }
 
@@ -49,6 +52,7 @@ interface ToastStore {
     log?: boolean,
     action?: Toast["action"],
     icon?: IconName,
+    presentation?: Pick<Toast, "connection" | "notice">,
   ) => string | undefined;
   setStatus: StatusReporter;
   removeToast: (id: string) => void;
@@ -75,7 +79,7 @@ export const useToastStore = create<ToastStore>()((set, get) => ({
   toasts: [],
   status: "Ready",
 
-  addToast: (message, type = "info", log = true, action, icon) => {
+  addToast: (message, type = "info", log = true, action, icon, presentation) => {
     if (message === "Ready" || !message.trim()) return;
 
     const toastType = type;
@@ -91,7 +95,7 @@ export const useToastStore = create<ToastStore>()((set, get) => ({
     const id = Math.random().toString(36).substring(2, 9);
     const duration = action ? 8000 : toastDuration(toastType);
     const toast: Toast = {
-      id, message, type: toastType, action, icon,
+      id, message, type: toastType, action, icon, ...presentation,
       lifetime: { duration, remaining: duration, startedAt: Date.now() },
     };
     // Routine updates replace each other. Errors are retained independently,

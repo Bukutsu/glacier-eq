@@ -145,7 +145,8 @@ export const Header = memo(function Header({
   compact = false,
   draftRecovery,
 }: HeaderProps) {
-  const { t } = useTranslation("shell");
+  const { t } = useTranslation(["shell", "device"]);
+  const connectionState = reconnecting ? "reconnecting" : connected ? null : "offline";
   const isConfigPage = configPage !== undefined;
   const pageTitle =
     pageTitleOverride ??
@@ -173,7 +174,7 @@ export const Header = memo(function Header({
   const syncText = reconnecting
     ? t("connection.reconnecting")
     : !connected
-      ? t("header.offline")
+      ? t("device:sidebarDevice.noDacConnected")
       : isBusy
         ? progress
           ? t("header.progress", {
@@ -200,7 +201,7 @@ export const Header = memo(function Header({
   const mobileSyncText = reconnecting
     ? t("connection.reconnecting")
     : !connected
-      ? t("header.offlineEditing")
+      ? syncText
       : isBusy
         ? syncText
         : isSimulated
@@ -214,7 +215,6 @@ export const Header = memo(function Header({
                   ? t("header.saveOnPause")
                   : t("header.notSaved")
                 : t("header.readToCheck");
-
   const exportButton = (
     <Button
       type="button"
@@ -249,10 +249,14 @@ export const Header = memo(function Header({
           <div className="leg:flex leg:items-center leg:gap-[var(--space-2)] leg:min-w-[0] leg:flex-wrap leg:compact:flex-row leg:compact:items-center leg:compact:gap-[8px] cmp:compact:[.app-header_&]:mt-[0]">
             <span
               className={`leg:inline-flex leg:items-center leg:gap-[6px] leg:max-w-[100%] leg:text-[length:var(--type-small)] leg:leading-[1.4] leg:text-[color:var(--muted)] leg:[&::before]:content-[''] leg:[&::before]:w-[5px] leg:[&::before]:h-[5px] leg:[&::before]:flex-[0_0_5px] leg:[&::before]:rounded-[var(--radius-pill)] leg:[&::before]:[background:currentColor] leg:[&.ok]:text-[color:var(--sync-ok)] leg:[&&.simulation]:text-[color:var(--sync-unsaved)] leg:[&&&.working]:text-[color:var(--sync-working)] leg:[&&&&.unsaved]:text-[color:var(--sync-unsaved)] leg:compact:min-h-[24px] leg:compact:inline-flex leg:compact:items-center ${syncClass}`}
+              data-connection-state={connectionState ?? undefined}
               role="status"
               aria-live="polite"
             >
-              <span className="min-w-0 truncate">
+              {connectionState && (
+                <Icon name={connectionState === "offline" ? "link_off" : "refresh"} />
+              )}
+              <span className={mobile || connectionState ? "min-w-0 break-words" : "min-w-0 truncate"}>
                 {mobile ? mobileSyncText : syncText}
               </span>
             </span>

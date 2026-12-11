@@ -28,7 +28,8 @@
   },
   "preamp": {
     "title": "プリアンプ",
-    "gain": "プリアンプゲイン"
+    "gain": "プリアンプゲイン",
+    "roundedToWholeDb": "この DAC は 1 dB 刻みです。エディターでは {{value, number}} dB に設定されました。"
   },
   "debug": {
     "warning": "EQ自動破棄の警告",

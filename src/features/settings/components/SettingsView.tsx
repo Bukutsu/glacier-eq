@@ -24,7 +24,9 @@ import { invoke } from "@/lib/rpc";
 import { isAndroidDevice, isLinux, isTauri } from "@/lib/platform";
 import { OpenOnAttachSetting } from "./OpenOnAttachSetting";
 import { themeOptions } from "@/features/settings/lib/theme";
+import { captureCustomTheme } from "@/features/settings/lib/customTheme";
 import { ThemePicker } from "./ThemePicker";
+import { CustomThemeSettings } from "./CustomThemeSettings";
 import { UpdateSection } from "./UpdateSection";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { LinuxUdevGuide } from "@/features/device/components/LinuxUdevGuide";
@@ -321,6 +323,12 @@ export const SettingsView = memo(function SettingsView({
   ];
   const mobile = useIsMobile();
   const THEME_OPTIONS = themeOptions(isAndroidDevice());
+  function changeTheme(value: AppSettings["theme"]) {
+    if (value === "custom" && !settings.custom_theme) {
+      onSettingChange("custom_theme", captureCustomTheme());
+    }
+    onSettingChange("theme", value);
+  }
   const activeSection = section === "root" ? "general" : section;
   const sectionTitle =
     activeSection === "general"
@@ -441,11 +449,12 @@ export const SettingsView = memo(function SettingsView({
 
         {activeSection === "appearance" && (
           <div className="stack-card">
-            {mobile ? (
+            {mobile && settings.theme !== "custom" ? (
               <ThemePicker
                 value={settings.theme}
                 options={THEME_OPTIONS}
-                onChange={(value) => onSettingChange("theme", value)}
+                customTheme={settings.custom_theme}
+                onChange={changeTheme}
               />
             ) : (
               <SelectRow<AppSettings["theme"]>
@@ -454,7 +463,14 @@ export const SettingsView = memo(function SettingsView({
                 desc={t("appearance.colorThemeDescription")}
                 value={settings.theme}
                 options={THEME_OPTIONS}
-                onChange={(val) => onSettingChange("theme", val)}
+                onChange={changeTheme}
+              />
+            )}
+
+            {settings.theme === "custom" && (
+              <CustomThemeSettings
+                value={settings.custom_theme}
+                onChange={(colors) => onSettingChange("custom_theme", colors)}
               />
             )}
 

@@ -28,7 +28,8 @@
   },
   "preamp": {
     "title": "Préampli",
-    "gain": "Gain du préampli"
+    "gain": "Gain du préampli",
+    "roundedToWholeDb": "Ce DAC utilise des pas de 1 dB. Le réglage dans l’éditeur est de {{value, number}} dB."
   },
   "debug": {
     "warning": "Avertissement de suppression automatique des modifications d’égalisation",

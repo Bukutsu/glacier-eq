@@ -28,7 +28,8 @@
   },
   "preamp": {
     "title": "Preamplificación",
-    "gain": "Ganancia de preamplificación"
+    "gain": "Ganancia de preamplificación",
+    "roundedToWholeDb": "Este DAC usa pasos de 1 dB. El ajuste queda en {{value, number}} dB."
   },
   "debug": {
     "warning": "Advertencia de descarte automático de EQ",
@@ -58,7 +59,7 @@
   "bands": {
     "title": "Bandas de filtro",
     "addFilter": "Añadir filtro",
-    "empty": "Aún no hay bandas. La EQ es plana.",
+    "empty": "No hay bandas. La respuesta es plana.",
     "addBand": "Añadir banda",
     "add": "Añadir",
     "reset": "Restablecer",
@@ -69,8 +70,8 @@
     "gain": "Ganancia",
     "types": {
       "Peak": "Campana",
-      "HighShelf": "Estantería de agudos",
-      "LowShelf": "Estantería de graves",
+      "HighShelf": "Realce o corte de agudos",
+      "LowShelf": "Realce o corte de graves",
       "HighPass": "Paso alto",
       "LowPass": "Paso bajo"
     },
@@ -99,7 +100,7 @@
     "bandTooltip": "Banda {{number}}: {{value}} · Arrastrar: frecuencia/ganancia · Shift+arrastrar arriba/abajo: Q · Rueda: ganancia · Shift+rueda: Q",
     "raw": "{{name}} (sin procesar)",
     "eqApplied": "{{name}} (EQ aplicada)",
-    "invalidShelfSlope": "La Q de un filtro shelf es demasiado alta para su ganancia, así que no se puede dibujar la curva. Baja la Q o la ganancia."
+    "invalidShelfSlope": "La Q del filtro de graves o agudos es demasiado alta para su ganancia. Reduce la Q o la ganancia para dibujar la curva."
   },
   "diagnostics": {
     "copying": "Copiando…",

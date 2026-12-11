@@ -123,11 +123,27 @@ export interface OperationProgress {
   percentage: number;
 }
 
+export interface ThemeColors {
+  accent: string;
+  background: string;
+  foreground: string;
+}
+
 export interface AppSettings {
   auto_pull_on_connect: boolean;
   skip_push_verification: boolean;
   live_apply: boolean;
   theme: string;
+  custom_theme?: ThemeColors & {
+    base?: ThemeColors & {
+      panel: string;
+      field: string;
+      muted: string;
+      surface: string;
+      soft: string;
+    };
+    recent?: string[];
+  };
   snap_to_iso_frequencies: boolean;
   floating_graph_preview: boolean;
 }

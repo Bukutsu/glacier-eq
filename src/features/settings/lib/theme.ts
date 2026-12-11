@@ -48,6 +48,7 @@ export function themeOptions(isAndroid: boolean): ThemeOption[] {
       value: "catppuccin-latte",
       label: i18n.t("settings:themes.catppuccinLatteLight"),
     },
+    { value: "custom", label: i18n.t("settings:themes.custom") },
   ];
 }
 

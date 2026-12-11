@@ -1,8 +1,8 @@
 {
   "language": {
     "title": "Idioma",
-    "description": "Elige el idioma de la interfaz. Los cambios se aplican de inmediato.",
-    "system": "Usar el del sistema",
+    "description": "Cambia el idioma de la interfaz.",
+    "system": "Idioma del sistema",
     "saveFailed": "El idioma ha cambiado para esta sesión, pero no se ha podido guardar la preferencia."
   },
   "permissions": {
@@ -35,22 +35,22 @@
   },
   "general": {
     "summary": "Lectura automática {{autoRead}} · Verificación {{verification}}",
-    "autoRead": "Leer EQ al conectar",
-    "autoReadDescription": "Leer la EQ automáticamente cuando se conecte un DAC",
+    "autoRead": "Leer la EQ al conectar",
+    "autoReadDescription": "Lee la EQ del DAC al conectarlo.",
     "openOnAttach": "Abrir al conectar un DAC",
-    "openOnAttachDescription": "Android ofrece abrir Glacier EQ cuando conectas un DAC compatible, y la app obtiene acceso sin volver a preguntar. Marca «Siempre» en el aviso de Android para omitirlo la próxima vez.",
+    "openOnAttachDescription": "Android ofrece abrir Glacier EQ y darle acceso al DAC compatible. Elige «Siempre» para omitir el aviso la próxima vez.",
     "openOnAttachFailed": "No se pudo cambiar el ajuste de conexión: {{error}}",
-    "verify": "Verificar EQ tras escribir",
-    "verifyDescription": "Volver a leer los ajustes de EQ para comprobar que se hayan aplicado correctamente. Las comprobaciones de seguridad obligatorias siempre se realizan.",
-    "liveApply": "Aplicar en directo",
-    "liveApplyDescription": "Aplicar cada cambio de EQ al DAC al realizarlo y guardarlo al pausar, sin necesidad de usar Escribir en el DAC. El guardado reescribe la memoria flash del DAC tras cada pausa.",
-    "liveApplyUnavailable": "Escucha en el DAC los cambios de EQ al realizarlos. Requiere un DAC conectado compatible.",
-    "snapFrequency": "Ajustar frecuencia a pasos ISO",
-    "snapFrequencyDescription": "Ajustar los deslizadores y puntos de frecuencia a pasos ISO estándar de 1/3 de octava",
-    "floatingGraph": "Vista previa flotante del gráfico",
-    "floatingGraphDescription": "Mostrar una pequeña vista previa del gráfico al desplazarse más allá de las bandas de filtro",
-    "showGraph": "Mostrar gráfico de respuesta en frecuencia",
-    "showGraphDescription": "Mostrar el gráfico de respuesta en frecuencia sobre los controles"
+    "verify": "Verificar la EQ tras guardarla",
+    "verifyDescription": "Vuelve a leer la EQ del DAC para comprobar que se guardó. Las comprobaciones de seguridad se mantienen siempre.",
+    "liveApply": "Aplicar cambios en directo",
+    "liveApplyDescription": "Aplica cada cambio al DAC y guarda la EQ cuando haces una pausa. Cada guardado reescribe la memoria flash del DAC.",
+    "liveApplyUnavailable": "Aplica los cambios de EQ al instante. Requiere un DAC compatible conectado.",
+    "snapFrequency": "Usar frecuencias ISO",
+    "snapFrequencyDescription": "Ajusta los controles y puntos del gráfico a pasos ISO de un tercio de octava.",
+    "floatingGraph": "Vista flotante del gráfico",
+    "floatingGraphDescription": "Muestra una vista reducida del gráfico al desplazarte más allá de las bandas.",
+    "showGraph": "Mostrar gráfico de respuesta",
+    "showGraphDescription": "Muestra la respuesta en frecuencia encima de los controles."
   },
   "common": {
     "on": "activada",
@@ -83,10 +83,10 @@
   },
   "savedAutomatically": "Los ajustes se guardan automáticamente en este dispositivo.",
   "appearance": {
-    "colorTheme": "Tema de color",
+    "colorTheme": "Tema",
     "colorThemeDescription": "Selecciona los colores de la aplicación",
-    "graphMode": "Modo de visualización del gráfico",
-    "graphModeDescription": "Forma normaliza las curvas a 1 kHz. Nivel muestra la salida absoluta en dB.",
+    "graphMode": "Vista del gráfico",
+    "graphModeDescription": "«Forma» normaliza las curvas a 1 kHz. «Nivel» muestra la salida absoluta en dB.",
     "shape": "Forma",
     "level": "Nivel"
   },
@@ -126,7 +126,8 @@
     "dracula": "Dracula",
     "gruvboxDark": "Gruvbox Dark",
     "catppuccinMocha": "Catppuccin Mocha",
-    "catppuccinLatteLight": "Catppuccin Latte (claro)"
+    "catppuccinLatteLight": "Catppuccin Latte (claro)",
+    "custom": "Personalizado"
   },
   "persistence": {
     "saveFailed": "No se han podido guardar los ajustes. Los cambios podrían perderse al reiniciar: {{error}}",
@@ -161,5 +162,38 @@
     "privacy": "Glacier EQ consulta las versiones de GitHub una vez al iniciar. Las descargas se verifican con la clave de firma de Glacier EQ antes de instalarse.",
     "availableToast": "Glacier EQ {{version}} está disponible. Abre Ajustes > Acerca de para actualizar.",
     "getLatestApk": "Obtener el APK más reciente"
+  },
+  "customTheme": {
+    "accent": "Acento",
+    "accentDescription": "Color de los botones y elementos seleccionados.",
+    "background": "Fondo",
+    "backgroundDescription": "Color de fondo de la aplicación.",
+    "foreground": "Texto",
+    "foregroundDescription": "Color principal del texto.",
+    "reset": "Restablecer colores",
+    "lowContrast": "Se aclara u oscurece el tono del texto para que se pueda leer.",
+    "chooseColor": "Elegir color para {{role}}",
+    "invalidHex": "Introduce un color HEX como #5370B5.",
+    "recent": "Colores recientes",
+    "quickPalettes": "Paletas rápidas",
+    "palettes": {
+      "mauve": "Malva",
+      "violet": "Violeta",
+      "midnight": "Azul noche",
+      "plum": "Ciruela"
+    },
+    "quickColors": "Colores rápidos",
+    "currentColor": "Actual",
+    "newColor": "Nuevo",
+    "previewTitle": "Vista previa del tema",
+    "previewDescription": "Así se verá el texto sobre el fondo.",
+    "previewAction": "Botón principal",
+    "colorPlane": "Saturación y brillo",
+    "colorPlaneValues": "Saturación {{saturation}} %, brillo {{brightness}} %",
+    "colorPlaneKeys": "Usa las flechas izquierda y derecha para la saturación, y arriba y abajo para el brillo. Mantén pulsada Mayús para ajustar en pasos más grandes.",
+    "hue": "Matiz",
+    "colorFormat": "Formato de color",
+    "colorValue": "Valor del color",
+    "invalidColor": "Introduce un color válido en el formato seleccionado."
   }
 }

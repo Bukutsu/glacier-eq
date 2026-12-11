@@ -28,7 +28,8 @@
   },
   "preamp": {
     "title": "Pré-amplificação",
-    "gain": "Ganho de pré-amplificação"
+    "gain": "Ganho de pré-amplificação",
+    "roundedToWholeDb": "Este DAC usa passos de 1 dB. O ajuste no editor ficou em {{value, number}} dB."
   },
   "debug": {
     "warning": "Aviso de descarte automático de EQ",

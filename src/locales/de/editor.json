@@ -28,7 +28,8 @@
   },
   "preamp": {
     "title": "Vorverstärkung",
-    "gain": "Vorverstärkungspegel"
+    "gain": "Vorverstärkungspegel",
+    "roundedToWholeDb": "Dieser DAC verwendet Schritte von 1 dB. Im Editor sind {{value, number}} dB eingestellt."
   },
   "debug": {
     "warning": "Warnung zum automatischen Verwerfen des EQ",

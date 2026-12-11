@@ -160,7 +160,12 @@ export function useDeviceEvents(
           setIsReconnecting,
           setLastPushedPeq,
           setFirmwareVersion,
-          reportStatus: reportLoss,
+          reportStatus: (report) => reportLoss({
+            ...report,
+            connection: routine && !expected
+              ? { state: "disconnected", name: payload.name }
+              : undefined,
+          }),
         },
         expected
           ? i18n.t("device:useDeviceEvents.dacIsRestartingWaitingToReconnect")

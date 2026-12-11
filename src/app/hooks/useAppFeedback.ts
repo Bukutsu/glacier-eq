@@ -71,12 +71,18 @@ export function useAppFeedback(quietReconnectRef: RefObject<boolean>) {
       toastType = null,
       source = "UI",
       statusText = message,
+      connection,
     }: StatusReport) => {
       useToastStore.setState({ status: statusText });
       invoke("add_diagnostic_event", { level, source, message }).catch((err) =>
         console.error("Failed to log diagnostic:", err),
       );
-      if (toastType) {
+      if (connection && toastType !== "error") {
+        const feedback = useToastStore.getState();
+        if (!feedback.toasts.some((toast) => toast.action || toast.type === "error")) {
+          feedback.addToast(message, toastType ?? "info", false, undefined, undefined, { connection });
+        }
+      } else if (toastType) {
         showToast(message, toastType, false);
       }
     },
@@ -86,7 +92,7 @@ export function useAppFeedback(quietReconnectRef: RefObject<boolean>) {
   const reportLoss = useCallback(
     (status: Parameters<typeof reportStatus>[0]) => {
       reportStatus(
-        quietReconnectRef.current ? quietLossReport(status) : status,
+        quietReconnectRef.current ? quietLossReport({ ...status, connection: undefined }) : status,
       );
     },
     [reportStatus],

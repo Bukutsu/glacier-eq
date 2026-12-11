@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useRef } from "react";
 import { Slider } from "@/components/ui/Slider";
 import { NumberInput } from "@/components/ui/NumberInput";
+import { useToastStore } from "@/stores/toastStore";
 
 export function Preamp({
   value,
@@ -57,6 +58,14 @@ export function Preamp({
             onFocus={onStartChange}
             onBlur={onEndChange}
             onChange={handleValueChange}
+            onRounded={integerMode ? (rounded) => {
+              const feedback = useToastStore.getState();
+              if (feedback.toasts.some((toast) => toast.action || toast.type === "error")) return;
+              feedback.addToast(
+                t("preamp.roundedToWholeDb", { value: rounded }),
+                "info", false, undefined, "tune", { notice: "preamp" },
+              );
+            } : undefined}
             disabled={disabled}
             className="preamp-value-stepper"
             aria-label={t("preamp.gain")}

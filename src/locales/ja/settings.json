@@ -126,7 +126,8 @@
     "dracula": "Dracula",
     "gruvboxDark": "Gruvbox Dark",
     "catppuccinMocha": "Catppuccin Mocha",
-    "catppuccinLatteLight": "Catppuccin Latte（ライト）"
+    "catppuccinLatteLight": "Catppuccin Latte（ライト）",
+    "custom": "カスタム"
   },
   "persistence": {
     "saveFailed": "設定を保存できませんでした。再起動時に変更が失われる可能性があります: {{error}}",
@@ -161,5 +162,38 @@
     "privacy": "Glacier EQ は起動時に一度だけ GitHub のリリースを確認します。ダウンロードしたファイルは、インストール前に Glacier EQ の署名鍵で検証されます。",
     "availableToast": "Glacier EQ {{version}} が利用できます。設定 > このアプリについて から更新してください。",
     "getLatestApk": "最新の APK を入手"
+  },
+  "customTheme": {
+    "accent": "アクセント",
+    "accentDescription": "ボタンや選択中の項目の色です。",
+    "background": "背景",
+    "backgroundDescription": "アプリの背景色です。",
+    "foreground": "テキスト",
+    "foregroundDescription": "メインの文字色です。",
+    "reset": "色をリセット",
+    "lowContrast": "読みやすさを保つために文字色の明るさを調整します。",
+    "chooseColor": "{{role}}の色を選ぶ",
+    "invalidHex": "#5370B5 のような HEX カラーを入力してください。",
+    "recent": "最近使った色",
+    "quickPalettes": "クイックパレット",
+    "palettes": {
+      "mauve": "モーブ",
+      "violet": "バイオレット",
+      "midnight": "ミッドナイトブルー",
+      "plum": "プラム"
+    },
+    "quickColors": "クイックカラー",
+    "currentColor": "現在",
+    "newColor": "変更後",
+    "previewTitle": "テーマのプレビュー",
+    "previewDescription": "背景に対する文字の見え方を確認できます。",
+    "previewAction": "メインボタン",
+    "colorPlane": "彩度と明度",
+    "colorPlaneValues": "彩度 {{saturation}}%、明度 {{brightness}}%",
+    "colorPlaneKeys": "左右の矢印キーで彩度、上下の矢印キーで明度を調整します。Shift キーを押すと調整幅が大きくなります。",
+    "hue": "色相",
+    "colorFormat": "色の形式",
+    "colorValue": "色の値",
+    "invalidColor": "選択した形式で有効な色を入力してください。"
   }
 }

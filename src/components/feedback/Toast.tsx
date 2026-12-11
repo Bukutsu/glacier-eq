@@ -15,7 +15,7 @@ const MESSAGE =
 const COUNTDOWN =
   "absolute inset-x-0 bottom-0 h-0.5 bg-[rgb(var(--cyan-rgb)/0.1)] motion-reduce:hidden";
 const FILL =
-  "block h-full w-full origin-left bg-[var(--ring)] opacity-65 group-data-[type=error]:bg-[var(--destructive-foreground)]";
+  "block h-full w-full origin-left bg-[var(--notice-accent,var(--ring))] opacity-65 group-data-[type=error]:bg-[var(--destructive-foreground)]";
 
 function ToastCountdown({ lifetime }: { lifetime: Toast["lifetime"] }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -49,7 +49,7 @@ export function ToastContainer({
   quiet?: boolean;
   inline?: boolean;
 }) {
-  const { t } = useTranslation("shell");
+  const { t } = useTranslation(["shell", "device"]);
   const allToasts = useToastStore((s) => s.toasts);
   const removeToast = useToastStore((s) => s.removeToast);
   const pauseToast = useToastStore((s) => s.pauseToast);
@@ -57,7 +57,7 @@ export function ToastContainer({
   const hoverOwner = useId();
   const focusOwner = useId();
   const toasts = quiet
-    ? allToasts.filter((toast) => toast.type === "error" || toast.action)
+    ? allToasts.filter((toast) => toast.type === "error" || toast.action || toast.connection || toast.notice)
     : allToasts;
   const current =
     [...toasts].reverse().find((toast) => toast.type === "error") ??
@@ -75,10 +75,13 @@ export function ToastContainer({
   if (!current) return null;
   return (
     <Alert
-      className={ROOT + (inline ? INLINE : "")}
+      className={ROOT + (inline ? INLINE : "") + (current.connection
+        ? " data-[connection]:grid-cols-[32px_minmax(0,1fr)_auto_28px]! touchy:data-[connection]:grid-cols-[32px_minmax(0,1fr)_auto_44px]!"
+        : "")}
       variant={current.type === "error" ? "destructive" : "default"}
       data-type={current.type}
       data-icon={current.icon}
+      data-connection={current.connection?.state}
       aria-label={t("feedback.status")}
       role={current.type === "error" ? "alert" : "status"}
       aria-atomic="true"
@@ -94,7 +97,11 @@ export function ToastContainer({
           resumeToast(current.id, focusOwner);
       }}
     >
-      <Icon
+      {current.connection ? (
+        <span className="connection-toast-icon">
+          <Icon name={current.connection.state === "connected" ? "link" : "link_off"} />
+        </span>
+      ) : <Icon
         name={
           current.icon ??
           (current.type === "error"
@@ -103,9 +110,16 @@ export function ToastContainer({
               ? "check"
               : "info")
         }
-      />
+      />}
       <AlertDescription className={MESSAGE}>
-        {current.message}
+        {current.connection ? (
+          <div className="connection-toast-copy">
+            <strong>{current.connection.state === "connected"
+              ? t("device:sidebarDevice.connectedDac")
+              : t("device:useDeviceSession.deviceDisconnected")}</strong>
+            {current.connection.name && <span>{current.connection.name}</span>}
+          </div>
+        ) : current.message}
       </AlertDescription>
       {current.action && (
         <Button

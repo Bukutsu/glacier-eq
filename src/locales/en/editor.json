@@ -28,7 +28,8 @@
   },
   "preamp": {
     "title": "Preamp",
-    "gain": "Preamp gain"
+    "gain": "Preamp gain",
+    "roundedToWholeDb": "This DAC uses 1 dB steps. The editor is set to {{value, number}} dB."
   },
   "debug": {
     "warning": "Auto-discard EQ warning",

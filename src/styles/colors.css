@@ -39,6 +39,32 @@
   --sidebar-row-selected: var(--surface-soft);
 }
 
+:root[data-theme="custom"] {
+  --bg: var(--custom-background, #20212b);
+  --text: var(--custom-foreground, #c4c8da);
+  --text-rgb: var(--custom-foreground-rgb, 196 200 218);
+  --panel: var(--custom-panel, #1e1f27);
+  --panel-rgb: var(--custom-panel-rgb, 30 31 39);
+  --bg-dark: var(--custom-field, #21222b);
+  --bg-dark-rgb: var(--custom-field-rgb, 33 34 43);
+  --bg-darker-rgb: var(--bg-dark-rgb);
+  --surface-soft: var(--custom-soft, #2c2e3b);
+  --surface: var(--custom-surface, #363844);
+  --muted: var(--custom-muted, #989cad);
+  --comment: var(--muted);
+  --input-border: var(--custom-input-border, #565b6d);
+  --panel-border: color-mix(in srgb, var(--bg) 68%, var(--text));
+  --cyan: var(--custom-accent, #5370b5);
+  --cyan-rgb: var(--custom-accent-rgb, 83 112 181);
+  --primary: var(--cyan);
+  --primary-foreground: var(--custom-on-accent, #ffffff);
+  --primary-hover: color-mix(in srgb, var(--primary) 92%, var(--bg));
+  --ring: var(--custom-ring, var(--cyan));
+  --focus-border: var(--ring);
+  --sidebar-row-active: color-mix(in srgb, var(--cyan) 20%, var(--panel));
+  --sidebar-row-selected: var(--sidebar-row-active);
+}
+
 /* Every named palette owns its action/focus roles independently of plot colors.
    Auto resolves to Tokyo Night; live Material You continues to use the root aliases. */
 
@@ -289,7 +315,7 @@
   --plot-magenta2: #e181c1;
   --plot-magenta2-rgb: 225 129 193;
 }
-:root:is([data-theme="tokyo-night-day"], [data-theme="catppuccin-latte"]) {
+:root:is([data-theme="tokyo-night-day"], [data-theme="catppuccin-latte"], [data-theme="custom"][data-custom-scheme="light"]) {
   --plot-red: #b52e4a;
   --plot-red-rgb: 181 46 74;
   --plot-orange: #a85817;

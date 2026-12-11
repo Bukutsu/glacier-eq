@@ -92,9 +92,20 @@
   .draft-restored-notice p { flex: 1 1 calc(100% - 32px); min-width: 0; margin: 0; line-height: 1.4; }
   .draft-restored-notice > button:first-of-type { margin-left: auto; }
   .draft-restored-notice > .app-icon { flex: none; }
-  .mobile-tab-item { font-size: 12px; font-weight: 500; letter-spacing: 0; gap: var(--space-1); }
+  .mobile-tab-item {
+    display: grid;
+    grid-template-rows: 28px auto;
+    align-content: start;
+    justify-items: center;
+    padding: 4px 0 0;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0;
+    gap: var(--space-1);
+  }
   .mobile-tab-item::before { content: none; }
   .mobile-tab-item.active { color: var(--foreground); }
+  .mobile-tab-item > span { max-width: 100%; padding-inline: 2px; text-align: center; line-height: 1.15; overflow-wrap: anywhere; }
   .mobile-tab-item:focus-visible { outline: 2px solid var(--ring); outline-offset: -4px; border-radius: var(--control-radius); }
   .configuration-layout .configuration-navigation { padding: 0; }
   .settings-stack-view .configuration-navigation {
@@ -192,8 +203,13 @@
   }
   /* One glyph size across the app bar. */
   .app-header .app-icon { width: 18px; height: 18px; }
-  /* Tab labels clear the bottom edge. */
-  .mobile-tab-item { padding-bottom: 4px; }
+}
+
+@media (max-height: 580px), (max-width: 850px) and (orientation: landscape) {
+  :root { --tabbar-h: 56px; }
+  .mobile-tab-item { grid-template-rows: 22px auto; gap: 2px; padding-top: 2px; }
+  .mobile-tab-item > div { height: 22px; }
+  .mobile-tab-item > span { line-height: 1.1; }
 }
 
 @media (max-width: 850px), ((max-height: 540px) and (pointer: coarse)) {

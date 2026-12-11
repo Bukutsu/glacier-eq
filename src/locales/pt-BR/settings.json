@@ -126,7 +126,8 @@
     "dracula": "Dracula",
     "gruvboxDark": "Gruvbox Dark",
     "catppuccinMocha": "Catppuccin Mocha",
-    "catppuccinLatteLight": "Catppuccin Latte (claro)"
+    "catppuccinLatteLight": "Catppuccin Latte (claro)",
+    "custom": "Personalizado"
   },
   "persistence": {
     "saveFailed": "Não foi possível salvar as configurações. Suas alterações podem ser perdidas ao reiniciar: {{error}}",
@@ -161,5 +162,38 @@
     "privacy": "O Glacier EQ consulta as versões do GitHub uma vez ao iniciar. Os downloads são verificados com a chave de assinatura do Glacier EQ antes de serem instalados.",
     "availableToast": "O Glacier EQ {{version}} está disponível. Abra Configurações > Sobre para atualizar.",
     "getLatestApk": "Baixar o APK mais recente"
+  },
+  "customTheme": {
+    "accent": "Destaque",
+    "accentDescription": "Cor dos botões e dos itens selecionados.",
+    "background": "Fundo",
+    "backgroundDescription": "Cor de fundo principal do aplicativo.",
+    "foreground": "Texto",
+    "foregroundDescription": "Cor principal do texto.",
+    "reset": "Redefinir cores",
+    "lowContrast": "O tom do texto é ajustado para manter a legibilidade.",
+    "chooseColor": "Escolher cor para {{role}}",
+    "invalidHex": "Digite uma cor HEX como #5370B5.",
+    "recent": "Cores recentes",
+    "quickPalettes": "Paletas rápidas",
+    "palettes": {
+      "mauve": "Malva",
+      "violet": "Violeta",
+      "midnight": "Azul-noite",
+      "plum": "Ameixa"
+    },
+    "quickColors": "Cores rápidas",
+    "currentColor": "Atual",
+    "newColor": "Nova",
+    "previewTitle": "Prévia do tema",
+    "previewDescription": "Veja como o texto fica sobre o fundo.",
+    "previewAction": "Botão principal",
+    "colorPlane": "Saturação e brilho",
+    "colorPlaneValues": "Saturação {{saturation}}%, brilho {{brightness}}%",
+    "colorPlaneKeys": "Use as setas esquerda e direita para a saturação e as setas para cima e para baixo para o brilho. Segure Shift para ajustar em passos maiores.",
+    "hue": "Matiz",
+    "colorFormat": "Formato da cor",
+    "colorValue": "Valor da cor",
+    "invalidColor": "Digite uma cor válida no formato selecionado."
   }
 }
