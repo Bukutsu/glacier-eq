@@ -232,7 +232,7 @@ export function materialYouToCssVars(
 
 export const THEME_VARS_CHANGED_EVENT = "theme-vars-changed";
 
-function notifyThemeVarsChanged(): void {
+export function notifyThemeVarsChanged(): void {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent(THEME_VARS_CHANGED_EVENT));
   }
@@ -326,11 +326,11 @@ export function applyMaterialYouVars(vars: Record<string, string>): void {
   notifyThemeVarsChanged();
 }
 
-export function clearMaterialYouVars(): void {
+export function clearMaterialYouVars(notify = true): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   for (const name of MATERIAL_YOU_VARS) {
     root.style.removeProperty(name);
   }
-  notifyThemeVarsChanged();
+  if (notify) notifyThemeVarsChanged();
 }

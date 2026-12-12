@@ -4,10 +4,13 @@ import {
   clearMaterialYouVars,
   getMaterialYouColors,
   materialYouToCssVars,
+  notifyThemeVarsChanged,
 } from "@/features/settings/lib/materialYou";
 import { isAndroidDevice, isTauri } from "@/lib/platform";
 import { systemThemeName } from "@/features/settings/lib/theme";
 import { writeLocalStorage } from "@/lib/safeStorage";
+import { customThemeStyle } from "@/features/settings/lib/customTheme";
+import type { AppSettings } from "@/types";
 
 const THEME_BG_COLORS: Record<string, string> = {
   "material-you": "#181920",
@@ -43,7 +46,11 @@ function getInitialTheme(theme: string): string {
   return "tokyo-night";
 }
 
-export function useThemeSync(theme: string, appearanceReady = true): string {
+export function useThemeSync(
+  theme: string,
+  appearanceReady = true,
+  customTheme?: AppSettings["custom_theme"],
+): string {
   const [resolvedTheme, setResolvedTheme] = useState(() =>
     getInitialTheme(theme),
   );
@@ -57,6 +64,7 @@ export function useThemeSync(theme: string, appearanceReady = true): string {
       if (!active) return;
       const root = document.documentElement;
       const style = getComputedStyle(root);
+      const colorScheme = style.colorScheme;
       writeLocalStorage(
         "glacier-boot-theme",
         JSON.stringify({
@@ -65,13 +73,12 @@ export function useThemeSync(theme: string, appearanceReady = true): string {
           background:
             style.getPropertyValue("--background").trim() ||
             style.getPropertyValue("--bg").trim(),
-          colorScheme: style.colorScheme,
+          colorScheme,
         }),
       );
       root.style.removeProperty("--boot-background");
       if (!isAndroid || !isTauri()) return;
-      const dark =
-        getComputedStyle(document.documentElement).colorScheme === "dark";
+      const dark = colorScheme === "dark";
       void import("@/lib/rpc")
         .then(async ({ invoke }) => {
           try {
@@ -114,8 +121,26 @@ export function useThemeSync(theme: string, appearanceReady = true): string {
     };
 
     const applyTheme = async () => {
+      const root = document.documentElement;
       let resolved = theme;
-      document.documentElement.style.removeProperty("color-scheme");
+      root.style.removeProperty("color-scheme");
+
+      if (theme === "custom") {
+        clearMaterialYouVars(false);
+        const { colorScheme, variables } = customThemeStyle(customTheme);
+        root.dataset.theme = "custom";
+        root.dataset.customScheme = colorScheme;
+        root.style.colorScheme = colorScheme;
+        for (const [name, value] of Object.entries(variables)) {
+          root.style.setProperty(name, value);
+        }
+        setResolvedTheme("custom");
+        updateThemeColorMeta("custom", variables["--custom-background"]);
+        notifyThemeVarsChanged();
+        syncSystemBars();
+        return;
+      }
+      delete root.dataset.customScheme;
 
       // Material You reads the Android system palette. Gate it on Android as
       // well as on the setting: a saved value written by an Android build (the
@@ -128,13 +153,13 @@ export function useThemeSync(theme: string, appearanceReady = true): string {
         setResolvedTheme("material-you");
         document.documentElement.setAttribute("data-theme", "material-you");
         if (await applyMaterialYou()) return;
+        if (!active) return;
         // Unavailable (desktop, web, or pre-Android-12): fall back to auto.
         clearMaterialYouVars();
         const prefersDark = window.matchMedia(
           "(prefers-color-scheme: dark)",
         ).matches;
         resolved = systemThemeName(prefersDark);
-        if (!active) return;
         setResolvedTheme(resolved);
         document.documentElement.setAttribute("data-theme", resolved);
         updateThemeColorMeta(resolved);
@@ -221,7 +246,7 @@ export function useThemeSync(theme: string, appearanceReady = true): string {
       active = false;
       cleanups.forEach((cleanup) => cleanup());
     };
-  }, [theme, appearanceReady]);
+  }, [theme, appearanceReady, customTheme]);
 
   return resolvedTheme;
 }

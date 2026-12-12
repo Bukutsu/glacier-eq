@@ -22,6 +22,18 @@ h1 {
 }
 .header-eq-note .app-icon { flex: 0 0 16px; margin-top: 2px; }
 
+.app-header [data-connection-state] {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-soft);
+  color: var(--foreground);
+}
+
+.app-header [data-connection-state]::before { display: none; }
+.app-header [data-connection-state] > .app-icon { flex: 0 0 14px; width: 14px; height: 14px; }
+.app-header [data-connection-state="reconnecting"] > .app-icon { color: var(--sync-working); }
+
 /* The chip appears and disappears with the draft, so it must not change the
    meta row's height: keep it compact and let the margin absorb the rest. */
 .header-draft-trigger strong { font-weight: 600; }

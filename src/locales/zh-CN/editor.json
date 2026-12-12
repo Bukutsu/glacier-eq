@@ -28,7 +28,8 @@
   },
   "preamp": {
     "title": "前级增益",
-    "gain": "前级增益"
+    "gain": "前级增益",
+    "roundedToWholeDb": "此 DAC 以 1 dB 为步长。编辑器中的设置为 {{value, number}} dB。"
   },
   "debug": {
     "warning": "自动丢弃 EQ 警告",

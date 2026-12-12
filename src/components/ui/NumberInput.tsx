@@ -14,6 +14,8 @@ interface NumberInputProps {
   step?: number;
   precision?: number;
   onChange: (value: number) => void;
+  /** Report the committed value when a typed fraction is rounded. */
+  onRounded?: (value: number) => void;
   /** Step from the committed value or a valid draft, e.g. along a snapped grid. */
   onStep?: (direction: 1 | -1, largeStep: boolean, value: number) => void;
   disabled?: boolean;
@@ -31,6 +33,7 @@ export function NumberInput({
   step = 1,
   precision = 0,
   onChange,
+  onRounded,
   onStep,
   disabled = false,
   className = "",
@@ -48,7 +51,9 @@ export function NumberInput({
     const parsed = parseNumericInput(raw);
     if (parsed !== null) {
       const clamped = Math.max(min, Math.min(max, parsed));
-      onChange(Number(clamped.toFixed(precision)));
+      const rounded = Number(clamped.toFixed(precision));
+      onChange(rounded);
+      if (!Number.isInteger(parsed) && rounded !== parsed) onRounded?.(rounded);
     } else {
       useToastStore.getState().setStatus(t("number.invalid"), "error");
     }
@@ -136,7 +141,7 @@ export function NumberInput({
         aria-valuemax={max}
         aria-valuenow={Number.isFinite(value) ? value : min}
         aria-valuetext={displayValue}
-        inputMode={precision > 0 ? "decimal" : "numeric"}
+        inputMode={precision > 0 || onRounded ? "decimal" : "numeric"}
         enterKeyHint="done"
         autoComplete="off"
         autoCorrect="off"

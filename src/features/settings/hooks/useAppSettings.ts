@@ -31,7 +31,7 @@ export function useAppSettings(showToast: StatusReporter) {
 
   const [appearanceReady, setAppearanceReady] = useState(false);
 
-  const resolvedTheme = useThemeSync(theme, appearanceReady);
+  const resolvedTheme = useThemeSync(theme, appearanceReady, settings.custom_theme);
 
   const [settingsPersistence] = useState(() =>
     createSettingsPersistence({

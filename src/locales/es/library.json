@@ -163,7 +163,7 @@
     "saveProfileToUser": "Guardar {{name}} en User {{number}}",
     "writeToUser": "Guardar en User {{number}}",
     "readFromDac": "Leer del DAC",
-    "liveLoadHelp": "Cargar un perfil cambia el EQ que se escucha y lo guarda tras una pausa.",
+    "liveLoadHelp": "Cargar un perfil cambia la EQ que se escucha y la guarda tras una pausa.",
     "localProfiles": "Guardados en Glacier"
   },
   "profiles": {
@@ -228,7 +228,7 @@
     "standardSteps": "2.000 (estándar)",
     "threeThousandSteps": "3.000",
     "extendedSteps": "5.000 (ampliado)",
-    "sampleRate44100": "44.1 kHz",
+    "sampleRate44100": "44,1 kHz",
     "sampleRate48000": "48 kHz",
     "sampleRate96000": "96 kHz",
     "description": "Ajusta una medición a una curva objetivo.",
@@ -242,7 +242,7 @@
     "needsTarget": "Añade un objetivo para generar EQ.",
     "destinationHelp": "Carga la EQ en el editor, no en el DAC.",
     "bandLimit_many": "Hasta {{count}} bandas",
-    "liveDestinationHelp": "Aplica el EQ al banco activo y lo guarda tras una pausa."
+    "liveDestinationHelp": "Aplica la EQ al banco activo y la guarda tras una pausa."
   },
   "autoEq": {
     "generatingEQ": "Generando EQ…",
@@ -277,10 +277,10 @@
     "globalGain": "Ganancia global"
   },
   "addTraceModal": {
-    "measurementOwner": "Responsable de la medición",
-    "allOwners": "Todos los responsables",
-    "searchOwnerPlaceholder": "Buscar responsables…",
-    "noOwnerMatches": "No hay responsables coincidentes.",
+    "measurementOwner": "Fuente de la medición",
+    "allOwners": "Todas las fuentes",
+    "searchOwnerPlaceholder": "Buscar fuentes…",
+    "noOwnerMatches": "No hay fuentes que coincidan.",
     "couldNotDownloadDatabase": "No se ha podido descargar la base de datos: {{error}}",
     "clearDatabaseCache": "¿Borrar caché de la base de datos?",
     "clearCache": "Borrar caché",

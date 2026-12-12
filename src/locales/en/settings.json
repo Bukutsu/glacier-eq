@@ -126,7 +126,8 @@
     "dracula": "Dracula",
     "gruvboxDark": "Gruvbox Dark",
     "catppuccinMocha": "Catppuccin Mocha",
-    "catppuccinLatteLight": "Catppuccin Latte (light)"
+    "catppuccinLatteLight": "Catppuccin Latte (light)",
+    "custom": "Custom"
   },
   "persistence": {
     "saveFailed": "Could not save settings. Your changes may be lost when you restart: {{error}}",
@@ -161,5 +162,38 @@
     "privacy": "Glacier EQ checks GitHub releases once at launch. Downloads are verified against Glacier EQ's signing key before they install.",
     "availableToast": "Glacier EQ {{version}} is available. Open Settings > About to update.",
     "getLatestApk": "Get latest APK"
+  },
+  "customTheme": {
+    "accent": "Accent",
+    "accentDescription": "Color for buttons and selected items.",
+    "background": "Background",
+    "backgroundDescription": "Main application background.",
+    "foreground": "Text",
+    "foregroundDescription": "Main text color.",
+    "reset": "Reset colors",
+    "lowContrast": "The text shade is adjusted to keep it readable.",
+    "chooseColor": "Choose color for {{role}}",
+    "invalidHex": "Enter a HEX color such as #5370B5.",
+    "recent": "Recent colors",
+    "quickPalettes": "Quick palettes",
+    "palettes": {
+      "mauve": "Mauve",
+      "violet": "Violet",
+      "midnight": "Midnight blue",
+      "plum": "Plum"
+    },
+    "quickColors": "Quick colors",
+    "currentColor": "Current",
+    "newColor": "New",
+    "previewTitle": "Theme preview",
+    "previewDescription": "See how text looks on your background.",
+    "previewAction": "Primary button",
+    "colorPlane": "Saturation and brightness",
+    "colorPlaneValues": "Saturation {{saturation}}%, brightness {{brightness}}%",
+    "colorPlaneKeys": "Use left and right for saturation, up and down for brightness. Hold Shift for larger steps.",
+    "hue": "Hue",
+    "colorFormat": "Color format",
+    "colorValue": "Color value",
+    "invalidColor": "Enter a valid color in the selected format."
   }
 }

@@ -126,7 +126,8 @@
     "dracula": "Dracula",
     "gruvboxDark": "Gruvbox Dark",
     "catppuccinMocha": "Catppuccin Mocha",
-    "catppuccinLatteLight": "Catppuccin Latte (สว่าง)"
+    "catppuccinLatteLight": "Catppuccin Latte (สว่าง)",
+    "custom": "กำหนดเอง"
   },
   "persistence": {
     "saveFailed": "ไม่สามารถบันทึกการตั้งค่าได้ การเปลี่ยนแปลงอาจสูญหายเมื่อเริ่มต้นใหม่: {{error}}",
@@ -161,5 +162,38 @@
     "privacy": "Glacier EQ ตรวจสอบรุ่นบน GitHub หนึ่งครั้งเมื่อเปิดแอป ไฟล์ที่ดาวน์โหลดจะถูกตรวจสอบกับกุญแจลงนามของ Glacier EQ ก่อนติดตั้ง",
     "availableToast": "มี Glacier EQ {{version}} ให้ใช้งาน เปิด การตั้งค่า > เกี่ยวกับ เพื่ออัปเดต",
     "getLatestApk": "ดาวน์โหลด APK ล่าสุด"
+  },
+  "customTheme": {
+    "accent": "สีเน้น",
+    "accentDescription": "สีของปุ่มและรายการที่เลือก",
+    "background": "พื้นหลัง",
+    "backgroundDescription": "สีพื้นหลังหลักของแอป",
+    "foreground": "ข้อความ",
+    "foregroundDescription": "สีข้อความหลัก",
+    "reset": "คืนค่าสีเริ่มต้น",
+    "lowContrast": "ปรับความสว่างของสีข้อความให้อ่านง่าย",
+    "chooseColor": "เลือกสีสำหรับ {{role}}",
+    "invalidHex": "ป้อนรหัสสี HEX เช่น #5370B5",
+    "recent": "สีที่ใช้ล่าสุด",
+    "quickPalettes": "ชุดสีพร้อมใช้",
+    "palettes": {
+      "mauve": "ม่วงอมชมพู",
+      "violet": "ม่วงไวโอเลต",
+      "midnight": "น้ำเงินราตรี",
+      "plum": "ม่วงพลัม"
+    },
+    "quickColors": "สีพร้อมใช้",
+    "currentColor": "ปัจจุบัน",
+    "newColor": "ใหม่",
+    "previewTitle": "ตัวอย่างธีม",
+    "previewDescription": "ดูว่าข้อความจะแสดงบนพื้นหลังอย่างไร",
+    "previewAction": "ปุ่มหลัก",
+    "colorPlane": "ความอิ่มสีและความสว่าง",
+    "colorPlaneValues": "ความอิ่มสี {{saturation}}% ความสว่าง {{brightness}}%",
+    "colorPlaneKeys": "ใช้ลูกศรซ้ายและขวาเพื่อปรับความอิ่มสี และลูกศรขึ้นและลงเพื่อปรับความสว่าง กด Shift ค้างเพื่อปรับทีละมากขึ้น",
+    "hue": "เฉดสี",
+    "colorFormat": "รูปแบบสี",
+    "colorValue": "ค่าสี",
+    "invalidColor": "ป้อนค่าสีที่ถูกต้องในรูปแบบที่เลือก"
   }
 }
