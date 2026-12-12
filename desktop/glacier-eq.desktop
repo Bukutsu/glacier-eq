@@ -1,10 +1,12 @@
 [Desktop Entry]
 Name=Glacier EQ
-Comment=Parametric EQ editor for USB DACs
+GenericName=Parametric Equalizer
+Comment=Edit parametric EQ settings on USB DACs
 Exec=glacier-eq
 Icon=glacier-eq
 Type=Application
-Categories=AudioVideo;Audio;Mixer;
+Categories=AudioVideo;Audio;Mixer;Music;
+Keywords=EQ;Equalizer;DAC;USB;Audio;
 Terminal=false
 StartupNotify=true
 DBusActivatable=false

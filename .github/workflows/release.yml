@@ -214,6 +214,7 @@ jobs:
     env:
       VITE_APP_VERSION: ${{ needs.check-tag.outputs.release-version }}
       GLACIER_EQ_RELEASE_VERSION: ${{ needs.check-tag.outputs.release-version }}
+      APPIMAGE_UPDATE_INFO: "gh-releases-zsync|${{ github.repository_owner }}|${{ github.event.repository.name }}|latest|Glacier-EQ_*_amd64.AppImage.zsync"
     strategy:
       fail-fast: false
       matrix:
@@ -249,6 +250,8 @@ jobs:
             patchelf \
             libudev-dev \
             pkg-config \
+            desktop-file-utils \
+            zsync \
             appstream
 
       - name: Install Windows cross-build dependencies
@@ -377,6 +380,35 @@ jobs:
           # metadata uses the stable base version for package-manager syntax.
           printf '{"version":"%s","build":{"beforeBuildCommand":""},"bundle":{"createUpdaterArtifacts":true}}\n' "$PACKAGE_VERSION" > release-config.json
 
+      - name: Add AppStream release notes
+        if: matrix.name == 'linux-x64'
+        shell: python
+        run: |
+          import os
+          import re
+          import xml.etree.ElementTree as ET
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          version = os.environ["GLACIER_EQ_RELEASE_VERSION"]
+          path = Path("desktop/com.bukutsu.glaciereq.metainfo.xml")
+          tree = ET.parse(path)
+          releases = ET.SubElement(tree.getroot(), "releases")
+          release = ET.SubElement(releases, "release", version=version,
+                                  date=datetime.now(timezone.utc).date().isoformat(),
+                                  type="development" if "-" in version else "stable")
+          url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/tag/{os.environ['GITHUB_REF_NAME']}"
+          ET.SubElement(release, "url", type="details").text = url
+          changelog = Path("CHANGELOG.md").read_text()
+          section = re.search(rf"^## \[{re.escape(version)}\].*?\n(.*?)(?=^## |\Z)", changelog, re.M | re.S)
+          notes = re.findall(r"^- (.+)$", section[1], re.M) if section else []
+          if notes:
+              items = ET.SubElement(ET.SubElement(release, "description"), "ul")
+              for note in notes:
+                  ET.SubElement(items, "li").text = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", note).replace("`", "")
+          ET.indent(tree)
+          tree.write(path, encoding="utf-8", xml_declaration=True)
+
       - name: Build Linux app
         if: matrix.name == 'linux-x64'
         # NOTE: no GITHUB_TOKEN here on purpose. tauri-action would otherwise
@@ -390,6 +422,7 @@ jobs:
           # Read by linuxdeploy-plugin-appimage (appimagetool). LDAI_VERSION is
           # written to the desktop file as X-AppImage-Version.
           LDAI_VERSION: ${{ needs.check-tag.outputs.release-version }}
+          LDAI_UPDATE_INFORMATION: ${{ env.APPIMAGE_UPDATE_INFO }}
           # appimagetool wants <desktop name>.appdata.xml; ours is named after
           # its AppStream id, so it checks the tree itself in "Verify AppImage".
           LDAI_NO_APPSTREAM: "1"
@@ -402,12 +435,16 @@ jobs:
         if: matrix.name == 'linux-x64'
         run: |
           set -euo pipefail
-          appimage=$(find target -path '*/bundle/appimage/*.AppImage' -print -quit 2>/dev/null || true)
-          if [ -z "$appimage" ]; then
-            echo "❌ No AppImage found under target/*/bundle/appimage/"
+          shopt -s nullglob globstar
+          images=(target/**/release/bundle/appimage/*.AppImage)
+          if (( ${#images[@]} != 1 )); then
+            echo "Expected one AppImage, found: ${images[*]}"
             exit 1
           fi
+          appimage=${images[0]}
+          readelf --string-dump=.upd_info --wide "$appimage" | grep -F -- "$APPIMAGE_UPDATE_INFO"
           workdir=$(mktemp -d)
+          trap 'rm -rf "$workdir"' EXIT
           cp "$appimage" "$workdir/app.AppImage"
           chmod +x "$workdir/app.AppImage"
           (cd "$workdir" && ./app.AppImage --appimage-extract >/dev/null)
@@ -418,19 +455,28 @@ jobs:
           fi
           echo "✅ Verified: $(basename "$appimage") does not bundle libwayland-client"
 
-          # Gear Lever and Shelly read the version from the desktop entry.
-          desktop=$(find "$workdir/squashfs-root" -maxdepth 1 -name '*.desktop' -print -quit)
-          if ! grep -qx "X-AppImage-Version=$GLACIER_EQ_RELEASE_VERSION" "$desktop"; then
-            echo "❌ $(basename "$desktop") lacks X-AppImage-Version=$GLACIER_EQ_RELEASE_VERSION"
-            cat "$desktop"
+          root="$workdir/squashfs-root"
+          entries=("$root"/*.desktop)
+          if (( ${#entries[@]} != 1 )); then
+            echo "Expected one root desktop entry, found: ${entries[*]}"
             exit 1
           fi
-          # AppStream metainfo for software centers and AppImage catalogs. It
-          # must exist and agree with the desktop file.
-          test -f "$workdir/squashfs-root/usr/share/metainfo/com.bukutsu.glaciereq.metainfo.xml"
-          appstreamcli validate-tree --no-net "$workdir/squashfs-root"
-          rm -rf "$workdir"
-          echo "✅ Verified: X-AppImage-Version and AppStream metainfo"
+          desktop=${entries[0]}
+          desktop-file-validate "$desktop"
+          grep -Fx "X-AppImage-Version=$GLACIER_EQ_RELEASE_VERSION" "$desktop"
+          grep -Fx 'Name=Glacier EQ' "$desktop"
+          grep -Fx 'Exec=glacier-eq' "$desktop"
+          grep -Fx 'StartupWMClass=glacier-eq' "$desktop"
+          grep -Fx 'Icon=glacier-eq' "$desktop"
+          test -x "$root/AppRun"
+          test -x "$root/usr/bin/glacier-eq"
+          for icon in "$root/.DirIcon" "$root/usr/share/icons/hicolor/512x512/apps/glacier-eq.png"; do
+            file -Lb --mime-type "$icon" | grep -Fx image/png
+          done
+          metainfo="$root/usr/share/metainfo/com.bukutsu.glaciereq.metainfo.xml"
+          grep -F "<launchable type=\"desktop-id\">$(basename "$desktop")</launchable>" "$metainfo"
+          grep -F "<release version=\"$GLACIER_EQ_RELEASE_VERSION\"" "$metainfo"
+          appstreamcli validate-tree --no-net "$root"
 
       - name: Build Windows app
         if: matrix.cross-windows == true
@@ -787,10 +833,10 @@ jobs:
 
           echo "✅ All expected OS release assets are present."
 
-      - name: Install minisign
+      - name: Install release tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends minisign
+          sudo apt-get install -y --no-install-recommends minisign zsync
 
       - name: Verify updater asset signatures
         shell: bash
@@ -816,6 +862,21 @@ jobs:
             minisign -Vm "$asset" -x "$decoded_signature" -P "$public_key"
           done
 
+      - name: Generate and verify AppImage update metadata
+        working-directory: artifacts
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          images=(Glacier-EQ_*_amd64.AppImage)
+          if (( ${#images[@]} != 1 )); then
+            echo "Expected one AppImage matching the embedded update pattern, found: ${images[*]}"
+            exit 1
+          fi
+          image=${images[0]}
+          zsyncmake -u "$image" -o "$image.zsync" "$image"
+          grep -aFx "URL: $image" "$image.zsync"
+          grep -aFx "SHA-1: $(sha1sum "$image" | cut -d' ' -f1)" "$image.zsync"
+
       # Runs after coverage and signature verification so only a complete,
       # cryptographically verified asset set is attested. Users can then verify
       # an installer was built from this repo at this commit with
@@ -825,6 +886,7 @@ jobs:
         with:
           subject-path: |
             artifacts/*.AppImage
+            artifacts/*.AppImage.zsync
             artifacts/*-setup.exe
             artifacts/*android-arm64.apk
 
@@ -868,10 +930,10 @@ jobs:
           prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') || contains(github.ref_name, '-') }}
           generate_release_notes: true
           fail_on_unmatched_files: true
-          # One download per platform plus the updater feed. The .sig files
-          # are embedded in latest.json, so they are not uploaded.
+          # AppImage managers use .zsync. Tauri reads signatures from latest.json.
           files: |
             artifacts/*.AppImage
+            artifacts/*.AppImage.zsync
             artifacts/*-setup.exe
             artifacts/*android-arm64.apk
             artifacts/latest.json

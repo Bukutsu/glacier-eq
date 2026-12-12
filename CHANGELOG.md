@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Gear Lever and other AppImage managers can check for Glacier EQ updates again. Download the `.AppImage` to run the app. The `.zsync` file is for update tools.
+
 ## [0.20.0] - 2026-12-03
 
 ### Added
