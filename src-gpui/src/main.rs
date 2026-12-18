@@ -12,6 +12,7 @@ mod diagnostics;
 mod draft;
 mod eq;
 mod graph;
+mod hardware;
 mod i18n;
 mod settings;
 mod sim_device;

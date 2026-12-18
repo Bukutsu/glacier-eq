@@ -153,8 +153,10 @@ impl GlacierApp {
         let description = if connected {
             if selected.is_some_and(|device| !device.hardware_eq) {
                 self.t("device:deviceView.noEqDescription")
-            } else {
+            } else if self.is_simulated_selected() {
                 self.t("device:deviceView.simulationDescription")
+            } else {
+                self.t("device:deviceView.connectedDescription")
             }
         } else {
             self.t("device:deviceView.offlineDescription")
@@ -343,7 +345,6 @@ impl GlacierApp {
         };
         if section == DeviceSection::Controls
             && self.connected
-            && cfg!(debug_assertions)
             && self.is_simulated_selected()
             && matches!(
                 self.selected_sim_device()
@@ -536,7 +537,8 @@ impl GlacierApp {
                 cx,
             );
         }
-        if cfg!(debug_assertions) && self.is_simulated_selected() {
+        if self.connected {
+            let simulated = self.is_simulated_selected();
             let controls = self
                 .selected_sim_device()
                 .and_then(|device| device.controls);
@@ -544,19 +546,19 @@ impl GlacierApp {
                 Some(glacier_core::device::Controls::Walkplay) => {
                     return self.render_sim_controls(cx);
                 }
-                Some(glacier_core::device::Controls::DawnPro) => {
+                Some(glacier_core::device::Controls::DawnPro) if simulated => {
                     return self.render_sim_dawn_controls(cx);
                 }
-                Some(glacier_core::device::Controls::Ja11) => {
+                Some(glacier_core::device::Controls::Ja11) if simulated => {
                     return self.render_sim_ja11_controls(cx);
                 }
-                Some(glacier_core::device::Controls::Melody) => {
+                Some(glacier_core::device::Controls::Melody) if simulated => {
                     return self.render_sim_melody_controls(cx);
                 }
-                Some(glacier_core::device::Controls::Cayin) => {
+                Some(glacier_core::device::Controls::Cayin) if simulated => {
                     return self.render_sim_cayin_controls(cx);
                 }
-                None => {
+                None if simulated => {
                     return self.render_device_empty_card(
                         AssetIcon::SlidersVertical,
                         self.t("device:deviceView.simulationMode"),
@@ -565,6 +567,7 @@ impl GlacierApp {
                         cx,
                     );
                 }
+                _ => {}
             }
         }
         self.render_device_empty_card(

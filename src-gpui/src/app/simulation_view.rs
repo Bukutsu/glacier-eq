@@ -137,7 +137,10 @@ pub(super) fn selected_label(items: Vec<SharedString>, index: usize) -> SharedSt
 impl GlacierApp {
     pub(super) fn selected_sim_device(&self) -> Option<&SimDevice> {
         let path = self.selected_device.as_deref()?;
-        self.sim_devices.iter().find(|device| device.path == path)
+        self.real_devices
+            .iter()
+            .find(|device| device.path == path)
+            .or_else(|| self.sim_devices.iter().find(|device| device.path == path))
     }
 
     fn selected_sim_device_index(&self) -> Option<usize> {
@@ -147,10 +150,24 @@ impl GlacierApp {
             .position(|device| device.path == path)
     }
 
+    fn selected_real_device_index(&self) -> Option<usize> {
+        let path = self.selected_device.as_deref()?;
+        self.real_devices
+            .iter()
+            .position(|device| device.path == path)
+    }
+
     fn sim_device_index(&self, path: &str) -> Option<usize> {
         self.sim_devices
             .iter()
             .position(|device| device.path == path)
+    }
+
+    fn device_record_by_path(&self, path: &str) -> Option<&SimDevice> {
+        self.real_devices
+            .iter()
+            .find(|device| device.path == path)
+            .or_else(|| self.sim_devices.iter().find(|device| device.path == path))
     }
 
     pub(super) fn is_simulated_selected(&self) -> bool {
@@ -505,15 +522,42 @@ impl GlacierApp {
     }
 
     fn scan_sim_devices(&mut self, cx: &mut Context<Self>) {
+        let scanned = crate::hardware::scan_devices();
+        let mut count = 0usize;
+        for device in scanned {
+            count += 1;
+            let path = device.path.clone();
+            if let Some(existing) = self
+                .real_devices
+                .iter_mut()
+                .find(|existing| existing.path == path)
+            {
+                existing.profile_name = device.profile_name;
+                existing.product_string = device.product_string;
+                existing.manufacturer = device.manufacturer;
+                existing.capabilities = device.capabilities;
+                existing.controls = device.controls;
+                existing.spec = device.spec;
+                existing.hardware_eq = device.hardware_eq;
+            } else {
+                self.real_devices.push(device);
+            }
+            self.ensure_device_in_list(&path);
+        }
         if cfg!(debug_assertions)
             && let Some(dummy) = self.sim_devices.first()
         {
+            count += 1;
             let path = dummy.path.clone();
             self.ensure_device_in_list(&path);
         }
-        let count = self.device_paths.len().to_string();
+        if self.selected_device.is_none() {
+            self.selected_device = self.device_paths.first().cloned();
+        }
+        let count = count.to_string();
         let message = self.tr_args("device:scanDevices.foundDevices", &[("count", &count)]);
         self.show_toast(message, ToastKind::Success, cx);
+        cx.notify();
     }
 
     pub(super) fn select_preview(
@@ -548,6 +592,10 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !SimDevice::is_dev_dummy_path(path) {
+            self.request_connect_real(path, window, cx);
+            return;
+        }
         if self.draft_pending() {
             return;
         }
@@ -584,11 +632,137 @@ impl GlacierApp {
         let Some(path) = self
             .selected_device
             .clone()
-            .or_else(|| self.sim_devices.first().map(|device| device.path.clone()))
+            .filter(|path| SimDevice::is_dev_dummy_path(path))
+            .or_else(|| {
+                self.sim_devices
+                    .iter()
+                    .find(|device| device.is_dummy)
+                    .map(|device| device.path.clone())
+            })
         else {
             return;
         };
         self.request_connect_preview(&path, window, cx);
+    }
+
+    fn request_connect_real(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.draft_pending() {
+            return;
+        }
+        if self.is_dirty() {
+            self.open_confirm(
+                ConfirmState {
+                    title: self.t("device:pullEq.discardChanges"),
+                    message: self.t("device:pullEq.discardConfirmation"),
+                    confirm_label: self.t("device:pullEq.discardAndRead"),
+                    cancel_label: self.t("shell:actions.cancel"),
+                    danger: false,
+                    action: ConfirmAction::ConnectReal(path.to_string()),
+                },
+                cx,
+            );
+            return;
+        }
+        self.connect_real(path, window, cx);
+    }
+
+    pub(super) fn connect_real(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.draft_pending() {
+            return;
+        }
+        let Some(index) = self
+            .real_devices
+            .iter()
+            .position(|device| device.path == path)
+        else {
+            return;
+        };
+        if let Err(error) = crate::hardware::probe(path) {
+            crate::diagnostics::record(
+                crate::diagnostics::Level::Error,
+                "device",
+                format!("Failed to open DAC {path}: {error}"),
+            );
+            let message = self.tr_args(
+                "device:useDeviceSession.couldNotConnect",
+                &[("error", &error)],
+            );
+            self.show_toast(message, ToastKind::Error, cx);
+            return;
+        }
+        let raw = match crate::hardware::read_eq(path) {
+            Ok((peq, _warnings)) => peq,
+            Err(error) => {
+                crate::diagnostics::record(
+                    crate::diagnostics::Level::Error,
+                    "device",
+                    format!("Failed to read EQ from DAC {path}: {error}"),
+                );
+                let message = self.tr_args("device:pullEq.readFailed", &[("error", &error)]);
+                self.show_toast(message, ToastKind::Error, cx);
+                return;
+            }
+        };
+        let (name, caps) = {
+            let record = &self.real_devices[index];
+            (record.profile_name.clone(), record.capabilities.clone())
+        };
+        if let Ok(utility) = crate::hardware::utility_status(path) {
+            let record = &mut self.real_devices[index];
+            record.utility.supported = utility.supported;
+            record.utility.filter_mode = utility.filter_mode;
+            record.utility.amp_mode_class_ab = utility.amp_mode_class_ab;
+            record.utility.high_gain_mode = utility.high_gain_mode;
+            record.utility.mic_volume_db = utility.mic_volume_db;
+            record.utility.channel_balance = utility.channel_balance;
+        }
+        self.ensure_device_in_list(path);
+        self.selected_device = Some(path.to_string());
+        self.connected = true;
+        self.last_pushed_peq = None;
+        self.firmware_version = crate::hardware::firmware_version(path).ok().flatten();
+        self.device_chooser_open = false;
+        self.device_choice = None;
+        let normalized = normalize_to_caps(raw, &caps);
+        self.push_undo_snapshot();
+        self.peq = normalized.clone();
+        let key = normalized.clone();
+        let matched = self
+            .profiles
+            .iter()
+            .find(|profile| {
+                profile.modified.is_some() && normalize_to_caps(profile.data.clone(), &caps) == key
+            })
+            .map(|profile| profile.name.clone())
+            .unwrap_or_else(|| PULLED_PROFILE_NAME.to_string());
+        self.selected_preset = matched;
+        self.editor_clean_peq = normalized.clone();
+        self.last_pushed_peq = Some(normalized);
+        self.active_band = self
+            .peq
+            .filters
+            .iter()
+            .position(|filter| filter.enabled)
+            .unwrap_or(0);
+        self.save_as_open = false;
+        self.clear_profile_inputs(window, cx);
+        self.clear_edit_gestures();
+        self.rebuild_editor_sliders(window, cx);
+        self.sync_controls_to_active(window, cx);
+        self.sync_preamp_controls(window, cx);
+        self.recompute();
+        self.sync_sim_controls(window, cx);
+        crate::diagnostics::record(
+            crate::diagnostics::Level::Info,
+            "device",
+            format!("Connected to DAC: {name}"),
+        );
+        let message = self.tr_args(
+            "device:useDeviceSession.connectedToDevice",
+            &[("devName", &name)],
+        );
+        self.show_toast(message, ToastKind::Success, cx);
+        cx.notify();
     }
 
     pub(super) fn connect_preview(
@@ -666,6 +840,27 @@ impl GlacierApp {
         cx.notify();
     }
 
+    fn apply_utility_from_ref(
+        devices: &mut [SimDevice],
+        index: usize,
+        snapshot: &crate::hardware::UtilitySnapshot,
+    ) {
+        if let Some(record) = devices.get_mut(index) {
+            record.utility.supported = snapshot.supported;
+            record.utility.filter_mode = snapshot.filter_mode.clone();
+            record.utility.amp_mode_class_ab = snapshot.amp_mode_class_ab;
+            record.utility.high_gain_mode = snapshot.high_gain_mode;
+            record.utility.mic_volume_db = snapshot.mic_volume_db;
+            record.utility.channel_balance = snapshot.channel_balance;
+        }
+    }
+
+    fn report_hardware_error(&mut self, error: String, cx: &mut Context<Self>) {
+        crate::diagnostics::record(crate::diagnostics::Level::Error, "device", error.clone());
+        let message = self.tr_args("device:deviceView.controlsResetFailed", &[("err", &error)]);
+        self.show_toast(message, ToastKind::Error, cx);
+    }
+
     pub(super) fn disconnect_simulated(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.connected {
             return;
@@ -682,11 +877,12 @@ impl GlacierApp {
         self.sync_preamp_controls(window, cx);
         self.recompute();
         self.sync_sim_controls(window, cx);
-        self.show_toast(
-            self.t("device:useDeviceSession.disconnected"),
-            ToastKind::Success,
-            cx,
-        );
+        let message = if self.is_simulated_selected() {
+            self.t("device:useDeviceSession.disconnected")
+        } else {
+            self.t("device:useDeviceSession.disconnectedFromDevice")
+        };
+        self.show_toast(message, ToastKind::Success, cx);
         cx.notify();
     }
 
@@ -719,7 +915,25 @@ impl GlacierApp {
         let Some(device) = self.selected_sim_device() else {
             return;
         };
-        let raw = device.read_eq();
+        let real = self.selected_real_device_index().is_some();
+        let raw = if real {
+            let path = device.path.clone();
+            match crate::hardware::read_eq(&path) {
+                Ok((peq, _warnings)) => peq,
+                Err(error) => {
+                    crate::diagnostics::record(
+                        crate::diagnostics::Level::Error,
+                        "device",
+                        format!("Failed to read EQ from DAC: {error}"),
+                    );
+                    let message = self.tr_args("device:pullEq.readFailed", &[("error", &error)]);
+                    self.show_toast(message, ToastKind::Error, cx);
+                    return;
+                }
+            }
+        } else {
+            device.read_eq()
+        };
         let caps = self.active_caps();
         let normalized = normalize_to_caps(raw, &caps);
         let matched = self
@@ -750,11 +964,12 @@ impl GlacierApp {
         self.sync_controls_to_active(window, cx);
         self.sync_preamp_controls(window, cx);
         self.recompute();
-        self.show_toast(
-            self.t("device:pullEq.loadedSimulatedDacEq"),
-            ToastKind::Success,
-            cx,
-        );
+        let message = if real {
+            self.t("device:pullEq.loadedEqFromDac")
+        } else {
+            self.t("device:pullEq.loadedSimulatedDacEq")
+        };
+        self.show_toast(message, ToastKind::Success, cx);
         cx.notify();
     }
 
@@ -788,15 +1003,36 @@ impl GlacierApp {
     }
 
     pub(super) fn apply_push_sim(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(index) = self.selected_sim_device_index() else {
-            return;
-        };
         let snapshot = self.peq.clone();
-        let committed = {
-            let Some(device) = self.sim_devices.get_mut(index) else {
+        let real = self.selected_real_device_index().is_some();
+        let (committed, warnings) = if real {
+            let Some(path) = self.selected_device.clone() else {
                 return;
             };
-            device.write_eq(&snapshot, true, None)
+            match crate::hardware::persistent_push(&path, snapshot) {
+                Ok(result) => result,
+                Err(error) => {
+                    crate::diagnostics::record(
+                        crate::diagnostics::Level::Error,
+                        "device",
+                        format!("Failed to write EQ to DAC: {error}"),
+                    );
+                    let message = self.tr_args("device:pushEq.writeFailed", &[("error", &error)]);
+                    self.show_toast(message, ToastKind::Error, cx);
+                    return;
+                }
+            }
+        } else {
+            let Some(index) = self.selected_sim_device_index() else {
+                return;
+            };
+            let committed = {
+                let Some(device) = self.sim_devices.get_mut(index) else {
+                    return;
+                };
+                device.write_eq(&snapshot, true, None)
+            };
+            (committed, Vec::new())
         };
         let normalized = self.normalize_active_peq(&committed);
         if normalized != self.peq {
@@ -816,15 +1052,36 @@ impl GlacierApp {
             self.recompute();
         }
         self.last_pushed_peq = Some(normalized);
-        self.show_toast(
-            self.t("device:pushEq.eqWriteSimulated"),
-            ToastKind::Success,
-            cx,
-        );
+        let message = if !warnings.is_empty() {
+            self.tr_args(
+                "device:pushEq.completionWarnings",
+                &[
+                    ("message", self.t("device:pushEq.savedEqToDac").as_ref()),
+                    ("warnings", &warnings.join(" · ")),
+                ],
+            )
+        } else if real {
+            self.t("device:pushEq.savedEqToDac")
+        } else {
+            self.t("device:pushEq.eqWriteSimulated")
+        };
+        self.show_toast(message, ToastKind::Success, cx);
         cx.notify();
     }
 
     pub(super) fn set_sim_filter_mode(&mut self, mode: &str, cx: &mut Context<Self>) {
+        if let Some(index) = self.selected_real_device_index() {
+            let path = self.selected_device.clone().unwrap_or_default();
+            let result = crate::hardware::set_filter_mode(&path, mode);
+            match result {
+                Ok(snapshot) => {
+                    Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot)
+                }
+                Err(error) => self.report_hardware_error(error, cx),
+            }
+            cx.notify();
+            return;
+        }
         if let Some(index) = self.selected_sim_device_index()
             && let Some(device) = self.sim_devices.get_mut(index)
         {
@@ -834,6 +1091,18 @@ impl GlacierApp {
     }
 
     pub(super) fn set_sim_amp_mode(&mut self, class_ab: bool, cx: &mut Context<Self>) {
+        if let Some(index) = self.selected_real_device_index() {
+            let path = self.selected_device.clone().unwrap_or_default();
+            let result = crate::hardware::set_amp_mode(&path, class_ab);
+            match result {
+                Ok(snapshot) => {
+                    Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot)
+                }
+                Err(error) => self.report_hardware_error(error, cx),
+            }
+            cx.notify();
+            return;
+        }
         if let Some(index) = self.selected_sim_device_index()
             && let Some(device) = self.sim_devices.get_mut(index)
         {
@@ -843,6 +1112,18 @@ impl GlacierApp {
     }
 
     pub(super) fn set_sim_output_gain(&mut self, high: bool, cx: &mut Context<Self>) {
+        if let Some(index) = self.selected_real_device_index() {
+            let path = self.selected_device.clone().unwrap_or_default();
+            let result = crate::hardware::set_gain_mode(&path, high);
+            match result {
+                Ok(snapshot) => {
+                    Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot)
+                }
+                Err(error) => self.report_hardware_error(error, cx),
+            }
+            cx.notify();
+            return;
+        }
         if let Some(index) = self.selected_sim_device_index()
             && let Some(device) = self.sim_devices.get_mut(index)
         {
@@ -852,6 +1133,18 @@ impl GlacierApp {
     }
 
     pub(super) fn set_sim_balance(&mut self, balance: i32, cx: &mut Context<Self>) {
+        if let Some(index) = self.selected_real_device_index() {
+            let path = self.selected_device.clone().unwrap_or_default();
+            let result = crate::hardware::set_balance(&path, balance as i8);
+            match result {
+                Ok(snapshot) => {
+                    Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot)
+                }
+                Err(error) => self.report_hardware_error(error, cx),
+            }
+            cx.notify();
+            return;
+        }
         if let Some(index) = self.selected_sim_device_index()
             && let Some(device) = self.sim_devices.get_mut(index)
         {
@@ -861,6 +1154,18 @@ impl GlacierApp {
     }
 
     pub(super) fn set_sim_mic_volume(&mut self, volume: i32, cx: &mut Context<Self>) {
+        if let Some(index) = self.selected_real_device_index() {
+            let path = self.selected_device.clone().unwrap_or_default();
+            let result = crate::hardware::set_mic_volume(&path, volume as i8);
+            match result {
+                Ok(snapshot) => {
+                    Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot)
+                }
+                Err(error) => self.report_hardware_error(error, cx),
+            }
+            cx.notify();
+            return;
+        }
         if let Some(index) = self.selected_sim_device_index()
             && let Some(device) = self.sim_devices.get_mut(index)
         {
@@ -964,6 +1269,28 @@ impl GlacierApp {
     }
 
     pub(super) fn apply_sim_reset_eq(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self
+            .selected_real_device_index()
+            .and_then(|_| self.selected_device.clone())
+        {
+            match crate::hardware::reset_eq(&path) {
+                Ok(_) => {
+                    self.show_toast(
+                        self.t("device:deviceOperations.resetComplete"),
+                        ToastKind::Success,
+                        cx,
+                    );
+                }
+                Err(error) => {
+                    let message =
+                        self.tr_args("device:resetDeviceEq.resetFailed", &[("error", &error)]);
+                    self.report_hardware_error(error, cx);
+                    let _ = message;
+                }
+            }
+            cx.notify();
+            return;
+        }
         if let Some(index) = self.selected_sim_device_index()
             && let Some(device) = self.sim_devices.get_mut(index)
         {
@@ -978,6 +1305,22 @@ impl GlacierApp {
     }
 
     pub(super) fn apply_sim_reset_controls(&mut self, cx: &mut Context<Self>) {
+        if let Some(index) = self.selected_real_device_index() {
+            let path = self.selected_device.clone().unwrap_or_default();
+            match crate::hardware::reset_controls(&path) {
+                Ok(snapshot) => {
+                    Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot);
+                    self.show_toast(
+                        self.t("device:deviceView.controlsReset"),
+                        ToastKind::Success,
+                        cx,
+                    );
+                }
+                Err(error) => self.report_hardware_error(error, cx),
+            }
+            cx.notify();
+            return;
+        }
         if let Some(index) = self.selected_sim_device_index()
             && let Some(device) = self.sim_devices.get_mut(index)
         {
@@ -992,6 +1335,24 @@ impl GlacierApp {
     }
 
     pub(super) fn apply_sim_factory_reset(&mut self, cx: &mut Context<Self>) {
+        if let Some(index) = self.selected_real_device_index() {
+            let path = self.selected_device.clone().unwrap_or_default();
+            match crate::hardware::factory_reset(&path) {
+                Ok(()) => {
+                    if let Ok(snapshot) = crate::hardware::utility_status(&path) {
+                        Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot);
+                    }
+                    self.show_toast(
+                        self.t("device:deviceView.factoryResetComplete"),
+                        ToastKind::Success,
+                        cx,
+                    );
+                }
+                Err(error) => self.report_hardware_error(error, cx),
+            }
+            cx.notify();
+            return;
+        }
         if let Some(index) = self.selected_sim_device_index()
             && let Some(device) = self.sim_devices.get_mut(index)
         {
@@ -1046,8 +1407,7 @@ impl GlacierApp {
             );
         } else {
             for (choice_index, path) in self.device_paths.iter().enumerate() {
-                let Some(device) = self.sim_devices.iter().find(|device| &device.path == path)
-                else {
+                let Some(device) = self.device_record_by_path(path) else {
                     continue;
                 };
                 let is_selected = chosen.as_deref() == Some(path.as_str());
@@ -1080,16 +1440,54 @@ impl GlacierApp {
                             .child(self.t("device:deviceChooser.devBadge")),
                     );
                 }
+                let mut radio = div()
+                    .size(px(20.))
+                    .flex_none()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(if is_selected {
+                        design::primary()
+                    } else {
+                        design::input_border()
+                    })
+                    .flex()
+                    .items_center()
+                    .justify_center();
+                if is_selected {
+                    radio = radio.child(div().size(px(10.)).rounded_full().bg(design::primary()));
+                }
+                let row_content = h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .items_start()
+                            .gap(px(4.))
+                            .child(header_row)
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_SMALL))
+                                    .text_color(muted)
+                                    .child(subtitle),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .font_family(cx.theme().mono_font_family.clone())
+                                    .text_color(muted)
+                                    .child(format!("VID {vid} · PID {pid}")),
+                            ),
+                    )
+                    .child(radio);
                 let path_for_click = path.clone();
                 list = list.child(
                     Button::new(("device-choice", choice_index))
                         .ghost()
                         .w_full()
                         .min_h(px(88.))
-                        .flex_col()
-                        .items_start()
-                        .justify_center()
-                        .gap(px(4.))
                         .px(px(16.))
                         .py(px(12.))
                         .rounded(px(6.))
@@ -1110,20 +1508,7 @@ impl GlacierApp {
                             this.device_choice = Some(path_for_click.clone());
                             cx.notify();
                         }))
-                        .child(header_row)
-                        .child(
-                            div()
-                                .text_size(px(TYPE_SMALL))
-                                .text_color(muted)
-                                .child(subtitle),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .font_family(cx.theme().mono_font_family.clone())
-                                .text_color(muted)
-                                .child(format!("VID {vid} · PID {pid}")),
-                        ),
+                        .child(row_content),
                 );
             }
         }
@@ -1355,17 +1740,7 @@ impl GlacierApp {
                                         let Some(path) = this.device_choice.clone() else {
                                             return;
                                         };
-                                        if cfg!(debug_assertions)
-                                            && SimDevice::is_dev_dummy_path(&path)
-                                        {
-                                            this.request_connect_preview(&path, window, cx);
-                                        } else {
-                                            this.show_toast(
-                                                this.t("device:useDeviceSession.permissionDenied"),
-                                                ToastKind::Error,
-                                                cx,
-                                            );
-                                        }
+                                        this.request_connect_preview(&path, window, cx);
                                     }))
                                     .child(connect_label),
                             ),
@@ -1477,6 +1852,7 @@ impl GlacierApp {
             return div().into_any_element();
         };
         if !device.utility.supported {
+            let simulated = self.is_simulated_selected();
             return v_flex()
                 .w_full()
                 .rounded(px(10.))
@@ -1491,7 +1867,11 @@ impl GlacierApp {
                         .text_size(px(TYPE_LABEL))
                         .font_semibold()
                         .text_color(foreground)
-                        .child(self.t("device:deviceView.simulationMode")),
+                        .child(if simulated {
+                            self.t("device:deviceView.simulationMode")
+                        } else {
+                            self.t("device:deviceView.controlsUnavailable")
+                        }),
                 )
                 .child(
                     div()
@@ -1499,7 +1879,11 @@ impl GlacierApp {
                         .text_size(px(TYPE_SMALL))
                         .line_height(relative(1.5))
                         .text_color(muted)
-                        .child(self.t("device:deviceView.unsupportedSimulationDescription")),
+                        .child(if simulated {
+                            self.t("device:deviceView.unsupportedSimulationDescription")
+                        } else {
+                            self.t("device:deviceView.unsupportedControlsDescription")
+                        }),
                 )
                 .into_any_element();
         }

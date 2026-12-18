@@ -160,6 +160,7 @@ enum ConfirmAction {
     SimResetControls,
     SimFactoryReset,
     SwitchPreview(String),
+    ConnectReal(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -233,6 +234,7 @@ pub struct GlacierApp {
     udev_status: settings::UdevStatus,
     udev_note: Option<String>,
     sim_devices: Vec<SimDevice>,
+    real_devices: Vec<SimDevice>,
     device_paths: Vec<String>,
     selected_device: Option<String>,
     connected: bool,
@@ -347,14 +349,22 @@ impl GlacierApp {
             ),
         );
         let translator = Translator::from_preference_or_env(settings.language_preference());
-        let (sim_devices, device_paths, selected_device) = if cfg!(debug_assertions) {
+        let real_devices = crate::hardware::scan_devices();
+        let mut device_paths: Vec<String> = real_devices
+            .iter()
+            .map(|device| device.path.clone())
+            .collect();
+        let (sim_devices, selected_device) = if cfg!(debug_assertions) {
             let dummy = SimDevice::dummy();
             let path = dummy.path.clone();
             let mut devices = vec![dummy];
             devices.extend(SimDevice::catalog_previews());
-            (devices, vec![path.clone()], Some(path))
+            device_paths.push(path);
+            let selected = device_paths.first().cloned();
+            (devices, selected)
         } else {
-            (Vec::new(), Vec::new(), None)
+            let selected = device_paths.first().cloned();
+            (Vec::new(), selected)
         };
         let mut preview_items =
             vec![translator.t("device:devProtocolPreview.walkplayDefaultDummyDac")];
@@ -643,6 +653,7 @@ impl GlacierApp {
             udev_status: settings::udev_status(),
             udev_note: None,
             sim_devices,
+            real_devices,
             device_paths,
             selected_device,
             connected: false,
@@ -1593,6 +1604,7 @@ impl GlacierApp {
             ConfirmAction::SimResetControls => self.apply_sim_reset_controls(cx),
             ConfirmAction::SimFactoryReset => self.apply_sim_factory_reset(cx),
             ConfirmAction::SwitchPreview(path) => self.connect_preview(&path, window, cx),
+            ConfirmAction::ConnectReal(path) => self.connect_real(&path, window, cx),
         }
         cx.notify();
     }
