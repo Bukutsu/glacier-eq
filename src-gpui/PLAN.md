@@ -264,19 +264,52 @@ around each of those failure modes instead of rediscovering them.
     sliders at raw values.
   - Profiles connected mode adds Save-to-DAC row action and simulated DAC
     maintenance resets. Filter response is a collapsible impulse/roll-off
-    canvas approximation; Melody DAC-bank management, exact filter curriculum
-    data, Cayin risky-change confirmations and real HID transport remain.
-- Remaining audit misses: Melody DAC bank/name editor UI and user-bank
-  chooser on multi-slot writes; Cayin volume/output/UAC confirmations and
-  not-loaded refresh states; exact DacFilterVisual curve data/labels;
-  DeviceChooser radio/double-click polish and real hardware scan/connect;
-  online AddTraceModal database; floating mobile preview/compact layout;
-  update flow; Windows runtime verification; packaging/CI.
-- Known compile/runtime gate: `cargo clippy --all-targets --locked -- -D warnings`
-  is clean at this checkpoint; driver smoke tests cover settings language/theme
-  switching + persistence, profiles save/rename/delete and tuning target/band
-  controls. Titles shown in screenshots from the web dev build include a dev
-  dummy DAC; the native spike shows the release offline-editor title.
+    canvas approximation.
+- Real HID transport (`src-gpui/src/hardware.rs`) uses `hidapi` and
+  `glacier-core::DeviceSession`: device discovery, probe/connect, Read/Write
+  (including Melody user-bank selection and `skip_push_verification`),
+  firmware/utility reads and controls, EQ/controls/factory resets, and
+  permission retry. I/O is serialized with a process-wide HID lock and runs
+  on GPUI background tasks; operations check device identity, surface
+  warnings, classify disconnections, and update UI state on completion.
+- Post-review hardening (Claude Opus 5.5 read-only audit):
+  - Save-profile-to-DAC uses the normal load (with dirty confirm) and write
+    confirmation path instead of a pseudo-simulator write; header status is
+    updated through the shared commit path.
+  - Real hardware slider controls write on Release, never per drag tick;
+    all hardware/udev/polkit work is off the UI thread; Read/Write are
+    disabled while an operation is pending.
+  - Connect honors `hardware_eq` and `auto_pull_on_connect`; pull/read and
+    push warnings are surfaced; Melody/JA11 restart rules and Cayin reset
+    controls follow core; scans rebuild the real device list and detect
+    reused paths; permission errors retry briefly and link to the udev guide.
+  - Corrupt settings are backed up as `settings.json.bak.*` before defaults
+    can overwrite them; trace IDs are monotonic; AutoEQ runs on a background
+    task with active-device caps, input-change cancellation and dirty-edit
+    confirmation; graph curves use device sample rate and response model.
+  - Undo/redo ignores focused text inputs and open overlays; history clamps
+    the active band; language switches rebuild supported filter choices and
+    placeholders; plural fallback uses English rules; draft restore follows
+    active capabilities; drafts are not rewritten per drag frame; modals fit
+    the minimum window; window controls are keyboard-accessible buttons with
+    localized labels; rename/import/diagnostics inputs receive focus; Enter
+    confirms dialogs.
+- Remaining audit misses: modal focus trap/backdrop tab order; Melody DAC
+  bank/name editor UI and user-bank chooser on multi-slot writes; Cayin
+  volume/output/UAC confirmations and not-loaded refresh states; exact
+  DacFilterVisual curve data/labels; DeviceChooser radio/double-click
+  polish; online AddTraceModal database; floating mobile preview/compact
+  layout; update flow; Windows runtime verification; packaging/CI. Full
+  modal keyboard focus cycling and extraction/reuse of Tauri-free settings
+  and device-normalization helpers remain follow-ups.
+- Known compile/runtime gate: `cargo fmt --check`, `cargo clippy --all-targets
+  --locked -- -D warnings` and `cargo test --locked` (23 tests) are clean at
+  this checkpoint; driver smoke tests cover settings language/theme switching +
+  persistence, profiles save/rename/delete, tuning target/band controls,
+  simulated connect/read/write/confirm, and window-control accessibility.
+  Real HID read/write was verified earlier against an EPZ TP35 Pro; the DAC was
+  not enumerated during the post-review smoke run, so hardware paths were
+  validated statically and via simulated flows rather than on-device again.
 
 ### Phase 1 — backend extraction and one hardware-backed vertical slice
 

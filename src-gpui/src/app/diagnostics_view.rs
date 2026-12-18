@@ -320,7 +320,7 @@ impl GlacierApp {
                     .role(Role::Dialog)
                     .aria_label(title.clone())
                     .w(px(800.))
-                    .h(px(600.))
+                    .h(relative(0.85))
                     .max_w(px(800.))
                     .max_h(px(600.))
                     .overflow_hidden()

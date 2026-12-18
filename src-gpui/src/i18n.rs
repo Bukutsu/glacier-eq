@@ -383,7 +383,9 @@ impl Translator {
             {
                 return interpolate(&template, args);
             }
-            if let Some(template) = lookup("en", namespace, &format!("{path}{preferred}"))
+            let english_one = plural_suffix("en", count) == "one";
+            let english_preferred = if english_one { "_one" } else { "_other" };
+            if let Some(template) = lookup("en", namespace, &format!("{path}{english_preferred}"))
                 .or_else(|| lookup("en", namespace, &format!("{path}_other")))
             {
                 return interpolate(&template, args);

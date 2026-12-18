@@ -86,7 +86,7 @@ impl GlacierApp {
                 this.trace_modal_kind = None;
                 this.trace_error = None;
                 if is_target {
-                    let id = format!("custom-target:{}", this.builtin_targets.len());
+                    let id = this.fresh_target_id();
                     this.builtin_targets.push(TraceData {
                         id: id.clone(),
                         name: name.clone(),
@@ -107,7 +107,7 @@ impl GlacierApp {
                         cx,
                     );
                 } else {
-                    let id = format!("measurement:{}", this.tuning_measurements.len());
+                    let id = this.fresh_measurement_id();
                     this.tuning_measurements.push(TraceData {
                         id: id.clone(),
                         name: name.clone(),

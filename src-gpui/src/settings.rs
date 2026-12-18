@@ -90,13 +90,7 @@ impl AppSettings {
         let Ok(path) = settings_path() else {
             return Self::default();
         };
-        match read_settings(&path) {
-            Ok(loaded) => loaded,
-            Err(error) => {
-                eprintln!("glacier-eq-gpui: using default settings: {error}");
-                Self::default()
-            }
-        }
+        load_settings_from_path(&path)
     }
 
     pub fn save(&self) -> Result<(), String> {
@@ -247,6 +241,55 @@ pub fn udev_status() -> UdevStatus {
     }
 }
 
+fn load_settings_from_path(path: &Path) -> AppSettings {
+    match read_settings(path) {
+        Ok(loaded) => loaded,
+        Err(error) => {
+            if let Ok(bytes) = fs::read(path) {
+                match preserve_settings_backup(path, &bytes) {
+                    Ok(backup) => eprintln!(
+                        "glacier-eq-gpui: using default settings ({error}); original preserved at {}",
+                        backup.display()
+                    ),
+                    Err(backup_error) => eprintln!(
+                        "glacier-eq-gpui: using default settings ({error}); failed to back up original: {backup_error}"
+                    ),
+                }
+            } else {
+                eprintln!("glacier-eq-gpui: using default settings: {error}");
+            }
+            AppSettings::default()
+        }
+    }
+}
+
+fn next_settings_backup(path: &Path) -> PathBuf {
+    let mut suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    loop {
+        let candidate = path.with_file_name(format!("settings.json.bak.{suffix}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+        suffix += 1;
+    }
+}
+
+fn preserve_settings_backup(path: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
+    let backup = next_settings_backup(path);
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&backup)
+        .map_err(|error| format!("Failed to create settings backup: {error}"))?;
+    file.write_all(bytes)
+        .and_then(|_| file.sync_all())
+        .map_err(|error| format!("Failed to write settings backup: {error}"))?;
+    Ok(backup)
+}
+
 fn read_settings(path: &Path) -> Result<AppSettings, String> {
     let file = match fs::File::open(path) {
         Ok(file) => file,
@@ -260,8 +303,7 @@ fn read_settings(path: &Path) -> Result<AppSettings, String> {
         .read_to_end(&mut bytes)
         .map_err(|error| format!("Failed to read settings file: {error}"))?;
     if bytes.len() as u64 > MAX_SETTINGS_BYTES {
-        eprintln!("glacier-eq-gpui: settings.json exceeded 1 MiB; using defaults");
-        return Ok(AppSettings::default());
+        return Err("Settings file exceeded 1 MiB and was replaced with defaults".to_string());
     }
     let content = String::from_utf8(bytes)
         .map_err(|error| format!("Settings file is not valid UTF-8: {error}"))?;
@@ -508,5 +550,30 @@ mod tests {
         let reparsed: AppSettings = serde_json::from_str(&encoded).unwrap();
         assert!(reparsed.extra.contains_key("futureSetting"));
         assert_eq!(reparsed.language_preference(), "de");
+    }
+
+    #[test]
+    fn corrupt_settings_are_preserved_before_defaults_replace_them() {
+        let directory =
+            std::env::temp_dir().join(format!("glacier-eq-settings-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("settings.json");
+        fs::write(&path, b"{not valid json").unwrap();
+        let loaded = load_settings_from_path(&path);
+        assert!(loaded.auto_pull_on_connect);
+        let backups: Vec<_> = fs::read_dir(&directory)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("settings.json.bak.")
+            })
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(fs::read(backups[0].path()).unwrap(), b"{not valid json");
+        let _ = fs::remove_dir_all(&directory);
     }
 }

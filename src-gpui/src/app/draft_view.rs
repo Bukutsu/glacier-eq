@@ -6,7 +6,6 @@
 use super::profiles_view::profile_identity_key;
 use super::*;
 use crate::draft;
-use crate::eq::normalize_profile_peq;
 
 impl GlacierApp {
     pub(super) fn draft_pending(&self) -> bool {
@@ -67,7 +66,8 @@ impl GlacierApp {
             return;
         };
         self.push_undo_snapshot();
-        let normalized = normalize_profile_peq(&pending.peq);
+        let normalized =
+            crate::sim_device::normalize_to_caps(pending.peq.clone(), &self.active_caps());
         self.peq = normalized;
         let name = if !pending.name.is_empty()
             && profile_identity_key(&pending.name) != profile_identity_key(DEFAULT_PROFILE_NAME)
@@ -97,6 +97,7 @@ impl GlacierApp {
         self.input_edit = None;
         self.slider_gesture = None;
         self.last_wheel = None;
+        self.rebuild_editor_sliders(window, cx);
         self.sync_controls_to_active(window, cx);
         self.sync_preamp_controls(window, cx);
         self.recompute();

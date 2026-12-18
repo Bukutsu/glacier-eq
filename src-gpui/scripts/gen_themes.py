@@ -434,14 +434,16 @@ def gpui_colors(resolver: Resolver, palette: dict, dark: bool) -> dict[str, str]
         "table.active.background": c("accent"),
     }
     # Resolve --bg-darker-rgb or fall back to the dark background for overlay.
-    try:
-        raw = resolver.raw.get("--bg-darker-rgb")
-        if raw:
-            nums = [round(float(v)) for v in raw.split()]
-            overlay = to_css_hex((nums[0] / 255, nums[1] / 255, nums[2] / 255, 0.8))
-            colors["overlay"] = overlay
-    except Exception:
-        pass
+    raw = resolver.raw.get("--bg-darker-rgb")
+    if raw:
+        parts = raw.split()
+        if len(parts) != 3:
+            raise ValueError(
+                f"--bg-darker-rgb for {theme.get('id')} must have 3 components, got {raw!r}"
+            )
+        nums = [round(float(v)) for v in parts]
+        overlay = to_css_hex((nums[0] / 255, nums[1] / 255, nums[2] / 255, 0.8))
+        colors["overlay"] = overlay
     return colors
 
 

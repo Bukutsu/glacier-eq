@@ -26,7 +26,9 @@ pub const BAND_Q_MAX: f64 = 20.0;
 pub const PREAMP_MIN: f64 = -16.0;
 pub const PREAMP_MAX: f64 = 6.0;
 
+#[cfg(test)]
 pub const DSP_SAMPLE_RATE: f64 = 96_000.0;
+#[cfg(test)]
 pub const RESPONSE_MODEL: EqResponseModel = EqResponseModel::CanonicalQ;
 pub const RESPONSE_POINTS: usize = 512;
 
@@ -68,6 +70,7 @@ pub fn default_peq() -> PEQData {
 
 /// Editor normalization for a loaded profile (normalizePeq with desktop
 /// capabilities): pad to ten bands, clamp values, keep enabled state.
+#[cfg(test)]
 pub fn normalize_profile_peq(data: &PEQData) -> PEQData {
     let mut filters = Vec::with_capacity(10);
     for index in 0..10 {
@@ -353,14 +356,17 @@ pub fn format_axis_db(db: i32) -> String {
     }
 }
 
+#[cfg(test)]
 pub fn clamp_gain(gain: f64) -> f64 {
     gain.clamp(BAND_GAIN_MIN, BAND_GAIN_MAX)
 }
 
+#[cfg(test)]
 pub fn clamp_q(q: f64) -> f64 {
     q.clamp(BAND_Q_MIN, BAND_Q_MAX)
 }
 
+#[cfg(test)]
 pub fn clamp_preamp(gain: f64) -> f64 {
     gain.clamp(PREAMP_MIN, PREAMP_MAX)
 }
@@ -375,9 +381,11 @@ fn accumulate_filters(
     filters: impl Iterator<Item = (FilterType, f64, f64, f64)>,
     freqs: &[f32],
     initial_db: f32,
+    sample_rate: f64,
+    model: EqResponseModel,
 ) -> Result<Vec<Point>, String> {
-    validate_dsp_sample_rate(DSP_SAMPLE_RATE)?;
-    let factor = TAU / DSP_SAMPLE_RATE;
+    validate_dsp_sample_rate(sample_rate)?;
+    let factor = TAU / sample_rate;
     let cos_w: Vec<f64> = freqs
         .iter()
         .map(|freq| (*freq as f64 * factor).cos())
@@ -389,8 +397,8 @@ fn accumulate_filters(
             freq,
             gain,
             q,
-            DSP_SAMPLE_RATE,
-            RESPONSE_MODEL,
+            sample_rate,
+            model,
             &cos_w,
             &mut response,
         )
@@ -417,13 +425,20 @@ pub fn compute_response(peq: &PEQData) -> Result<Vec<Point>, String> {
             }),
         &freqs,
         peq.global_gain as f32,
+        DSP_SAMPLE_RATE,
+        RESPONSE_MODEL,
     )
 }
 
 /// Response curve for the graph, matching EqGraph's view modes: Shape
 /// normalizes the live EQ curve to 0 dB at 1 kHz; Level shows the absolute
 /// response including the preamp.
-pub fn compute_response_curve(peq: &PEQData, level: bool) -> Result<Vec<Point>, String> {
+pub fn compute_response_curve(
+    peq: &PEQData,
+    level: bool,
+    sample_rate: f64,
+    model: EqResponseModel,
+) -> Result<Vec<Point>, String> {
     let freqs = frequency_grid();
     let filters: Vec<_> = peq
         .filters
@@ -438,13 +453,14 @@ pub fn compute_response_curve(peq: &PEQData, level: bool) -> Result<Vec<Point>, 
             )
         })
         .collect();
-    let mut response = accumulate_filters(filters.iter().copied(), &freqs, 0.0)?;
+    let mut response =
+        accumulate_filters(filters.iter().copied(), &freqs, 0.0, sample_rate, model)?;
     if level {
         for (_, db) in &mut response {
             *db += peq.global_gain as f32;
         }
     } else {
-        let reference = single_response_at(peq, 1_000.0)?;
+        let reference = single_response_at(peq, 1_000.0, sample_rate, model)?;
         for (_, db) in &mut response {
             *db -= reference;
         }
@@ -452,9 +468,14 @@ pub fn compute_response_curve(peq: &PEQData, level: bool) -> Result<Vec<Point>, 
     Ok(response)
 }
 
-fn single_response_at(peq: &PEQData, freq: f64) -> Result<f32, String> {
-    validate_dsp_sample_rate(DSP_SAMPLE_RATE)?;
-    let factor = TAU / DSP_SAMPLE_RATE;
+fn single_response_at(
+    peq: &PEQData,
+    freq: f64,
+    sample_rate: f64,
+    model: EqResponseModel,
+) -> Result<f32, String> {
+    validate_dsp_sample_rate(sample_rate)?;
+    let factor = TAU / sample_rate;
     let cos_w = [(freq * factor).cos()];
     let mut response = [0.0_f32];
     for filter in peq.filters.iter().filter(|filter| filter.enabled) {
@@ -463,8 +484,8 @@ fn single_response_at(peq: &PEQData, freq: f64) -> Result<f32, String> {
             filter.freq as f64,
             filter.gain,
             filter.q,
-            DSP_SAMPLE_RATE,
-            RESPONSE_MODEL,
+            sample_rate,
+            model,
             &cos_w,
             &mut response,
         )
@@ -475,10 +496,14 @@ fn single_response_at(peq: &PEQData, freq: f64) -> Result<f32, String> {
 
 /// Per-band responses aligned with `peq.filters`: one entry per filter,
 /// `None` for disabled bands.
-pub fn compute_band_responses(peq: &PEQData) -> Result<Vec<Option<Vec<Point>>>, String> {
-    validate_dsp_sample_rate(DSP_SAMPLE_RATE)?;
+pub fn compute_band_responses(
+    peq: &PEQData,
+    sample_rate: f64,
+    model: EqResponseModel,
+) -> Result<Vec<Option<Vec<Point>>>, String> {
+    validate_dsp_sample_rate(sample_rate)?;
     let freqs = frequency_grid();
-    let factor = TAU / DSP_SAMPLE_RATE;
+    let factor = TAU / sample_rate;
     let cos_w: Vec<f64> = freqs
         .iter()
         .map(|freq| (*freq as f64 * factor).cos())
@@ -495,8 +520,8 @@ pub fn compute_band_responses(peq: &PEQData) -> Result<Vec<Option<Vec<Point>>>, 
             filter.freq as f64,
             filter.gain,
             filter.q,
-            DSP_SAMPLE_RATE,
-            RESPONSE_MODEL,
+            sample_rate,
+            model,
             &cos_w,
             &mut response,
         )
@@ -574,11 +599,11 @@ mod tests {
     #[test]
     fn band_responses_respect_enabled_state() {
         let mut peq = sample_peq();
-        let curves = compute_band_responses(&peq).unwrap();
+        let curves = compute_band_responses(&peq, DSP_SAMPLE_RATE, RESPONSE_MODEL).unwrap();
         assert_eq!(curves.len(), peq.filters.len());
         assert!(curves[0].is_some());
         peq.filters[0].enabled = false;
-        let curves = compute_band_responses(&peq).unwrap();
+        let curves = compute_band_responses(&peq, DSP_SAMPLE_RATE, RESPONSE_MODEL).unwrap();
         assert!(curves[0].is_none());
         assert!(curves[1].is_some());
     }
@@ -630,8 +655,8 @@ mod tests {
     fn shape_and_level_curves_match_the_view_modes() {
         let mut peq = default_peq();
         peq.global_gain = -5.0;
-        let shape = compute_response_curve(&peq, false).unwrap();
-        let level = compute_response_curve(&peq, true).unwrap();
+        let shape = compute_response_curve(&peq, false, DSP_SAMPLE_RATE, RESPONSE_MODEL).unwrap();
+        let level = compute_response_curve(&peq, true, DSP_SAMPLE_RATE, RESPONSE_MODEL).unwrap();
         assert!(shape.iter().all(|(_, db)| db.abs() < 0.001));
         assert!(level.iter().all(|(_, db)| (db + 5.0).abs() < 0.001));
         peq.filters[0] = Filter {
@@ -642,8 +667,8 @@ mod tests {
             q: 1.0,
             filter_type: FilterType::Peak,
         };
-        let shape = compute_response_curve(&peq, false).unwrap();
-        let level = compute_response_curve(&peq, true).unwrap();
+        let shape = compute_response_curve(&peq, false, DSP_SAMPLE_RATE, RESPONSE_MODEL).unwrap();
+        let level = compute_response_curve(&peq, true, DSP_SAMPLE_RATE, RESPONSE_MODEL).unwrap();
         let at_1k = |curve: &[(f32, f32)]| {
             curve
                 .iter()

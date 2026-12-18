@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use glacier_core::device::capabilities::DeviceCapabilities;
 use glacier_core::device::profile::SupportedDeviceInfo;
 use glacier_core::device::{Controls, DacSpec, DeviceProfile};
+use glacier_core::eq::iir_math::EqResponseModel;
 use glacier_core::{Filter, FilterType, PEQData};
 
 pub const DEV_DUMMY_DEVICE_PATH: &str = "glacier-dev://dummy-dac";
@@ -94,6 +95,7 @@ pub struct SimDevice {
     pub user_eq_slots: Vec<u8>,
     pub is_dummy: bool,
     pub capabilities: DeviceCapabilities,
+    pub response_model: EqResponseModel,
     pub peq: PEQData,
     pub saved_peq: PEQData,
     pub utility: UtilityState,
@@ -260,6 +262,7 @@ impl SimDevice {
             user_eq_slots: Vec::new(),
             is_dummy: true,
             capabilities: dummy_capabilities(),
+            response_model: EqResponseModel::CanonicalQ,
             peq: PEQData::default(),
             saved_peq: PEQData::default(),
             utility: UtilityState {
@@ -338,6 +341,11 @@ impl SimDevice {
             user_eq_slots: info.user_eq_slots,
             is_dummy: false,
             capabilities: profile.caps.clone(),
+            response_model: profile
+                .protocol
+                .eq
+                .map(|eq| eq.response_model())
+                .unwrap_or_default(),
             peq: PEQData::default(),
             saved_peq: PEQData::default(),
             utility: UtilityState {

@@ -134,6 +134,27 @@ pub(super) fn selected_label(items: Vec<SharedString>, index: usize) -> SharedSt
     items.get(index).cloned().unwrap_or_default()
 }
 
+enum RealConnectFailure {
+    Probe(String),
+    Read(String),
+}
+
+struct RealConnectData {
+    raw: Option<(PEQData, Vec<String>)>,
+    utility: Result<crate::hardware::UtilitySnapshot, String>,
+    firmware: Option<String>,
+}
+
+struct ResetEqOutcome {
+    restarts: bool,
+    read: Option<(PEQData, Vec<String>)>,
+}
+
+struct FactoryResetOutcome {
+    utility: Option<crate::hardware::UtilitySnapshot>,
+    read: Result<(PEQData, Vec<String>), String>,
+}
+
 impl GlacierApp {
     pub(super) fn selected_sim_device(&self) -> Option<&SimDevice> {
         let path = self.selected_device.as_deref()?;
@@ -150,11 +171,18 @@ impl GlacierApp {
             .position(|device| device.path == path)
     }
 
-    fn selected_real_device_index(&self) -> Option<usize> {
+    pub(super) fn selected_real_device_index(&self) -> Option<usize> {
         let path = self.selected_device.as_deref()?;
         self.real_devices
             .iter()
             .position(|device| device.path == path)
+    }
+
+    fn selected_real_identity(&self) -> Option<(u16, u16)> {
+        let index = self.selected_real_device_index()?;
+        self.real_devices
+            .get(index)
+            .map(|device| (device.vendor_id, device.product_id))
     }
 
     fn sim_device_index(&self, path: &str) -> Option<usize> {
@@ -218,6 +246,16 @@ impl GlacierApp {
             device.capabilities.clone()
         } else {
             DESKTOP_DAC_CAPS.clone()
+        }
+    }
+
+    pub(super) fn active_response_model(&self) -> EqResponseModel {
+        if self.connected
+            && let Some(device) = self.selected_sim_device()
+        {
+            device.response_model
+        } else {
+            EqResponseModel::CanonicalQ
         }
     }
 
@@ -352,6 +390,7 @@ impl GlacierApp {
         self.gain_slider = gain_slider.clone();
         self.q_slider = q_slider.clone();
         self.preamp_slider = preamp_slider.clone();
+        let mut slider_subscriptions = Vec::with_capacity(4);
         for (field, slider) in [
             (NumField::Frequency, freq_slider),
             (NumField::Gain, gain_slider),
@@ -365,8 +404,9 @@ impl GlacierApp {
                     this.on_slider_event(field, event, window, cx);
                 },
             );
-            self._subscriptions.push(subscription);
+            slider_subscriptions.push(subscription);
         }
+        self._slider_subscriptions = slider_subscriptions;
     }
 
     pub(super) fn sync_sim_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -521,42 +561,119 @@ impl GlacierApp {
         cx.notify();
     }
 
-    fn scan_sim_devices(&mut self, cx: &mut Context<Self>) {
-        let scanned = crate::hardware::scan_devices();
-        let mut count = 0usize;
-        for device in scanned {
-            count += 1;
-            let path = device.path.clone();
-            if let Some(existing) = self
-                .real_devices
-                .iter_mut()
-                .find(|existing| existing.path == path)
+    pub(super) fn start_initial_device_scan(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_background_task(
+            window,
+            cx,
+            crate::hardware::scan_devices,
+            |this, scanned, window, cx| {
+                this.apply_scan_result(scanned, false, window, cx);
+            },
+        );
+    }
+
+    pub(super) fn scan_sim_devices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_background_task(
+            window,
+            cx,
+            crate::hardware::scan_devices,
+            |this, scanned, window, cx| {
+                this.apply_scan_result(scanned, true, window, cx);
+            },
+        );
+    }
+
+    fn apply_scan_result(
+        &mut self,
+        scanned: Vec<SimDevice>,
+        announce: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let count = scanned.len() + usize::from(cfg!(debug_assertions));
+        let old_real = std::mem::take(&mut self.real_devices);
+        let mut next = scanned;
+        let mut identity_changed = false;
+        for device in &mut next {
+            let Some(previous) = old_real.iter().find(|item| item.path == device.path) else {
+                continue;
+            };
+            if previous.vendor_id != device.vendor_id
+                || previous.product_id != device.product_id
+                || previous.profile_name != device.profile_name
             {
-                existing.profile_name = device.profile_name;
-                existing.product_string = device.product_string;
-                existing.manufacturer = device.manufacturer;
-                existing.capabilities = device.capabilities;
-                existing.controls = device.controls;
-                existing.spec = device.spec;
-                existing.hardware_eq = device.hardware_eq;
-            } else {
-                self.real_devices.push(device);
+                if self.connected && self.selected_device.as_deref() == Some(device.path.as_str()) {
+                    identity_changed = true;
+                }
+                continue;
             }
-            self.ensure_device_in_list(&path);
+            device.peq = previous.peq.clone();
+            device.saved_peq = previous.saved_peq.clone();
+            device.utility = previous.utility.clone();
+            device.ja11 = previous.ja11.clone();
+            device.cayin = previous.cayin.clone();
+            device.melody = previous.melody.clone();
+            device.dawn = previous.dawn.clone();
         }
+        self.real_devices = next;
+        let mut paths: Vec<String> = self
+            .real_devices
+            .iter()
+            .map(|device| device.path.clone())
+            .collect();
         if cfg!(debug_assertions)
             && let Some(dummy) = self.sim_devices.first()
+            && !paths.contains(&dummy.path)
         {
-            count += 1;
-            let path = dummy.path.clone();
-            self.ensure_device_in_list(&path);
+            paths.push(dummy.path.clone());
         }
-        if self.selected_device.is_none() {
+        if let Some(selected) = self.selected_device.clone()
+            && selected.starts_with("glacier-dev://")
+            && self
+                .sim_devices
+                .iter()
+                .any(|device| device.path == selected)
+            && !paths.contains(&selected)
+        {
+            paths.push(selected);
+        }
+        self.device_paths = paths;
+        if identity_changed {
+            if self.connected {
+                self.disconnect_simulated(window, cx);
+            }
+            if let Some(selected) = self.selected_device.clone()
+                && !self.device_paths.contains(&selected)
+            {
+                self.selected_device = self.device_paths.first().cloned();
+            }
+        }
+        if self.selected_device.is_none()
+            || !self
+                .device_paths
+                .contains(self.selected_device.as_ref().unwrap())
+        {
+            if self.connected {
+                self.disconnect_simulated(window, cx);
+            }
             self.selected_device = self.device_paths.first().cloned();
+        } else if !self.connected
+            && self.selected_device.as_deref() == Some(crate::sim_device::DEV_DUMMY_DEVICE_PATH)
+            && cfg!(debug_assertions)
+            && let Some(first_real) = self.real_devices.first()
+        {
+            self.selected_device = Some(first_real.path.clone());
         }
-        let count = count.to_string();
-        let message = self.tr_args("device:scanDevices.foundDevices", &[("count", &count)]);
-        self.show_toast(message, ToastKind::Success, cx);
+        self.sync_sim_controls(window, cx);
+        if announce {
+            let count = count.to_string();
+            let message = self.tr_args("device:scanDevices.foundDevices", &[("count", &count)]);
+            self.show_toast(message, ToastKind::Success, cx);
+        }
         cx.notify();
     }
 
@@ -667,7 +784,7 @@ impl GlacierApp {
     }
 
     pub(super) fn connect_real(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.draft_pending() {
+        if self.draft_pending() || self.hardware_busy {
             return;
         }
         let Some(index) = self
@@ -677,76 +794,136 @@ impl GlacierApp {
         else {
             return;
         };
-        if let Err(error) = crate::hardware::probe(path) {
-            crate::diagnostics::record(
-                crate::diagnostics::Level::Error,
-                "device",
-                format!("Failed to open DAC {path}: {error}"),
-            );
-            let message = self.tr_args(
-                "device:useDeviceSession.couldNotConnect",
-                &[("error", &error)],
-            );
-            self.show_toast(message, ToastKind::Error, cx);
-            return;
-        }
-        let raw = match crate::hardware::read_eq(path) {
-            Ok((peq, _warnings)) => peq,
-            Err(error) => {
-                crate::diagnostics::record(
-                    crate::diagnostics::Level::Error,
-                    "device",
-                    format!("Failed to read EQ from DAC {path}: {error}"),
+        let hardware_eq = self.real_devices[index].hardware_eq;
+        let (vendor_id, product_id) = (
+            self.real_devices[index].vendor_id,
+            self.real_devices[index].product_id,
+        );
+        let auto_pull = self.settings.auto_pull_on_connect;
+        let path_owned = path.to_string();
+        let path_for_done = path_owned.clone();
+        self.run_hardware_task(
+            window,
+            cx,
+            move || -> Result<RealConnectData, RealConnectFailure> {
+                crate::hardware::verify_identity(&path_owned, vendor_id, product_id)
+                    .map_err(RealConnectFailure::Probe)?;
+                crate::hardware::probe(&path_owned).map_err(RealConnectFailure::Probe)?;
+                let raw = if hardware_eq && auto_pull {
+                    Some(crate::hardware::read_eq(&path_owned).map_err(RealConnectFailure::Read)?)
+                } else {
+                    None
+                };
+                let utility = crate::hardware::utility_status(&path_owned);
+                let firmware = crate::hardware::firmware_version(&path_owned)
+                    .ok()
+                    .flatten();
+                Ok(RealConnectData {
+                    raw,
+                    utility,
+                    firmware,
+                })
+            },
+            move |this, result, window, cx| {
+                this.finish_real_connect(&path_for_done, result, window, cx);
+            },
+        );
+    }
+
+    fn finish_real_connect(
+        &mut self,
+        path: &str,
+        result: Result<RealConnectData, RealConnectFailure>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let data = match result {
+            Ok(data) => data,
+            Err(RealConnectFailure::Probe(error)) => {
+                self.handle_hardware_failure(
+                    "device:useDeviceSession.couldNotConnect",
+                    "device:useDeviceSession.couldNotConnectDisconnected",
+                    format!("Failed to open DAC {path}: {error}"),
+                    window,
+                    cx,
                 );
-                let message = self.tr_args("device:pullEq.readFailed", &[("error", &error)]);
-                self.show_toast(message, ToastKind::Error, cx);
                 return;
             }
+            Err(RealConnectFailure::Read(error)) => {
+                self.handle_hardware_failure(
+                    "device:pullEq.readFailed",
+                    "device:pullEq.readDisconnected",
+                    format!("Failed to read EQ from DAC {path}: {error}"),
+                    window,
+                    cx,
+                );
+                return;
+            }
+        };
+        let Some(index) = self
+            .real_devices
+            .iter()
+            .position(|device| device.path == path)
+        else {
+            return;
         };
         let (name, caps) = {
             let record = &self.real_devices[index];
             (record.profile_name.clone(), record.capabilities.clone())
         };
-        if let Ok(utility) = crate::hardware::utility_status(path) {
-            let record = &mut self.real_devices[index];
-            record.utility.supported = utility.supported;
-            record.utility.filter_mode = utility.filter_mode;
-            record.utility.amp_mode_class_ab = utility.amp_mode_class_ab;
-            record.utility.high_gain_mode = utility.high_gain_mode;
-            record.utility.mic_volume_db = utility.mic_volume_db;
-            record.utility.channel_balance = utility.channel_balance;
+        let mut utility_warning = None;
+        match data.utility {
+            Ok(utility) => Self::apply_utility_from_ref(&mut self.real_devices, index, &utility),
+            Err(error) => {
+                crate::diagnostics::record(
+                    crate::diagnostics::Level::Error,
+                    "device",
+                    format!("Failed to read controls from DAC {path}: {error}"),
+                );
+                self.real_devices[index].utility.supported = false;
+                utility_warning = Some(());
+            }
         }
         self.ensure_device_in_list(path);
         self.selected_device = Some(path.to_string());
         self.connected = true;
         self.last_pushed_peq = None;
-        self.firmware_version = crate::hardware::firmware_version(path).ok().flatten();
+        self.firmware_version = data.firmware;
         self.device_chooser_open = false;
         self.device_choice = None;
-        let normalized = normalize_to_caps(raw, &caps);
-        self.push_undo_snapshot();
-        self.peq = normalized.clone();
-        let key = normalized.clone();
-        let matched = self
-            .profiles
-            .iter()
-            .find(|profile| {
-                profile.modified.is_some() && normalize_to_caps(profile.data.clone(), &caps) == key
-            })
-            .map(|profile| profile.name.clone())
-            .unwrap_or_else(|| PULLED_PROFILE_NAME.to_string());
-        self.selected_preset = matched;
-        self.editor_clean_peq = normalized.clone();
-        self.last_pushed_peq = Some(normalized);
-        self.active_band = self
-            .peq
-            .filters
-            .iter()
-            .position(|filter| filter.enabled)
-            .unwrap_or(0);
-        self.save_as_open = false;
-        self.clear_profile_inputs(window, cx);
-        self.clear_edit_gestures();
+        let warnings = if let Some((raw, warnings)) = data.raw {
+            let normalized = normalize_to_caps(raw, &caps);
+            self.push_undo_snapshot();
+            self.peq = normalized.clone();
+            let key = normalized.clone();
+            let matched = self
+                .profiles
+                .iter()
+                .find(|profile| {
+                    profile.modified.is_some()
+                        && normalize_to_caps(profile.data.clone(), &caps) == key
+                })
+                .map(|profile| profile.name.clone())
+                .unwrap_or_else(|| PULLED_PROFILE_NAME.to_string());
+            self.selected_preset = matched;
+            self.editor_clean_peq = normalized.clone();
+            self.last_pushed_peq = Some(normalized);
+            self.active_band = self
+                .peq
+                .filters
+                .iter()
+                .position(|filter| filter.enabled)
+                .unwrap_or(0);
+            self.save_as_open = false;
+            self.clear_profile_inputs(window, cx);
+            self.clear_edit_gestures();
+            warnings
+        } else {
+            if !self.draft_pending() {
+                self.retarget_editor_to_active_caps(cx);
+            }
+            Vec::new()
+        };
         self.rebuild_editor_sliders(window, cx);
         self.sync_controls_to_active(window, cx);
         self.sync_preamp_controls(window, cx);
@@ -761,7 +938,19 @@ impl GlacierApp {
             "device:useDeviceSession.connectedToDevice",
             &[("devName", &name)],
         );
-        self.show_toast(message, ToastKind::Success, cx);
+        if let Some(()) = utility_warning {
+            let warning = self.t("device:deviceView.controlsLoadFailed");
+            self.show_toast(warning, ToastKind::Error, cx);
+        } else if !warnings.is_empty() {
+            let warning_text = warnings.join(" · ");
+            let message = self.tr_args(
+                "device:pullEq.completionWarnings",
+                &[("message", message.as_ref()), ("warnings", &warning_text)],
+            );
+            self.show_toast(message, ToastKind::Success, cx);
+        } else {
+            self.show_toast(message, ToastKind::Success, cx);
+        }
         cx.notify();
     }
 
@@ -855,10 +1044,38 @@ impl GlacierApp {
         }
     }
 
-    fn report_hardware_error(&mut self, error: String, cx: &mut Context<Self>) {
+    fn handle_hardware_failure(
+        &mut self,
+        message_key: &str,
+        disconnected_key: &str,
+        error: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let lower = error.to_lowercase();
+        let permission = lower.contains("permission denied") || lower.contains("os error 13");
+        if self.connected
+            && self.selected_real_device_index().is_some()
+            && glacier_core::error::is_disconnection(&error)
+        {
+            crate::diagnostics::record(
+                crate::diagnostics::Level::Error,
+                "device",
+                format!("Device disconnected during operation: {error}"),
+            );
+            self.disconnect_simulated(window, cx);
+            let message = self.tr_args(disconnected_key, &[("error", &error), ("err", &error)]);
+            self.show_toast(message, ToastKind::Error, cx);
+            return true;
+        }
         crate::diagnostics::record(crate::diagnostics::Level::Error, "device", error.clone());
-        let message = self.tr_args("device:deviceView.controlsResetFailed", &[("err", &error)]);
+        let message = if permission {
+            self.t("device:useDeviceSession.permissionDenied")
+        } else {
+            self.tr_args(message_key, &[("error", &error), ("err", &error)])
+        };
         self.show_toast(message, ToastKind::Error, cx);
+        false
     }
 
     pub(super) fn disconnect_simulated(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -912,28 +1129,61 @@ impl GlacierApp {
     }
 
     pub(super) fn apply_pull_sim(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(device) = self.selected_sim_device() else {
+        if self.hardware_busy {
+            return;
+        }
+        let Some(device) = self.selected_sim_device().cloned() else {
             return;
         };
         let real = self.selected_real_device_index().is_some();
-        let raw = if real {
+        if real {
             let path = device.path.clone();
-            match crate::hardware::read_eq(&path) {
-                Ok((peq, _warnings)) => peq,
-                Err(error) => {
-                    crate::diagnostics::record(
-                        crate::diagnostics::Level::Error,
-                        "device",
-                        format!("Failed to read EQ from DAC: {error}"),
-                    );
-                    let message = self.tr_args("device:pullEq.readFailed", &[("error", &error)]);
-                    self.show_toast(message, ToastKind::Error, cx);
-                    return;
-                }
-            }
-        } else {
-            device.read_eq()
-        };
+            let path_done = path.clone();
+            let vendor_id = device.vendor_id;
+            let product_id = device.product_id;
+            self.run_hardware_task(
+                window,
+                cx,
+                move || {
+                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
+                    crate::hardware::read_eq(&path)
+                },
+                move |this, result, window, cx| {
+                    if !this.connected
+                        || this.selected_device.as_deref() != Some(path_done.as_str())
+                    {
+                        return;
+                    }
+                    match result {
+                        Ok((raw, warnings)) => {
+                            this.finish_pull(raw, warnings, true, window, cx);
+                        }
+                        Err(error) => {
+                            this.handle_hardware_failure(
+                                "device:pullEq.readFailed",
+                                "device:pullEq.readDisconnected",
+                                format!("Failed to read EQ from DAC: {error}"),
+                                window,
+                                cx,
+                            );
+                        }
+                    }
+                },
+            );
+            return;
+        }
+        let raw = device.read_eq();
+        self.finish_pull(raw, Vec::new(), false, window, cx);
+    }
+
+    fn finish_pull(
+        &mut self,
+        raw: PEQData,
+        warnings: Vec<String>,
+        real: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let caps = self.active_caps();
         let normalized = normalize_to_caps(raw, &caps);
         let matched = self
@@ -969,12 +1219,29 @@ impl GlacierApp {
         } else {
             self.t("device:pullEq.loadedSimulatedDacEq")
         };
+        let message = if warnings.is_empty() {
+            message
+        } else {
+            let warning_text = warnings.join(" · ");
+            self.tr_args(
+                "device:pullEq.completionWarnings",
+                &[("message", message.as_ref()), ("warnings", &warning_text)],
+            )
+        };
+        if !warnings.is_empty() {
+            crate::diagnostics::record(
+                crate::diagnostics::Level::Info,
+                "device",
+                format!("DAC EQ read warnings: {}", warnings.join("; ")),
+            );
+        }
         self.show_toast(message, ToastKind::Success, cx);
         cx.notify();
     }
 
     pub(super) fn request_sim_push(&mut self, cx: &mut Context<Self>) {
-        if !self.connected || !self.sim_hardware_eq() || self.draft_pending() {
+        if !self.connected || !self.sim_hardware_eq() || self.draft_pending() || self.hardware_busy
+        {
             return;
         }
         let active = self
@@ -1003,37 +1270,77 @@ impl GlacierApp {
     }
 
     pub(super) fn apply_push_sim(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hardware_busy {
+            return;
+        }
         let snapshot = self.peq.clone();
         let real = self.selected_real_device_index().is_some();
-        let (committed, warnings) = if real {
+        if real {
             let Some(path) = self.selected_device.clone() else {
                 return;
             };
-            match crate::hardware::persistent_push(&path, snapshot) {
-                Ok(result) => result,
-                Err(error) => {
-                    crate::diagnostics::record(
-                        crate::diagnostics::Level::Error,
-                        "device",
-                        format!("Failed to write EQ to DAC: {error}"),
-                    );
-                    let message = self.tr_args("device:pushEq.writeFailed", &[("error", &error)]);
-                    self.show_toast(message, ToastKind::Error, cx);
-                    return;
-                }
-            }
-        } else {
-            let Some(index) = self.selected_sim_device_index() else {
+            let path_done = path.clone();
+            let skip_verification = self.settings.skip_push_verification;
+            let Some((vendor_id, product_id)) = self.selected_real_identity() else {
                 return;
             };
-            let committed = {
-                let Some(device) = self.sim_devices.get_mut(index) else {
-                    return;
-                };
-                device.write_eq(&snapshot, true, None)
-            };
-            (committed, Vec::new())
+            self.run_hardware_task(
+                window,
+                cx,
+                move || {
+                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
+                    crate::hardware::persistent_push(&path, snapshot, skip_verification)
+                },
+                move |this, result, window, cx| {
+                    if !this.connected
+                        || this.selected_device.as_deref() != Some(path_done.as_str())
+                    {
+                        return;
+                    }
+                    match result {
+                        Ok(outcome) => this.finish_push(
+                            outcome.committed,
+                            outcome.warnings,
+                            outcome.restarts,
+                            true,
+                            window,
+                            cx,
+                        ),
+                        Err(error) => {
+                            this.handle_hardware_failure(
+                                "device:pushEq.writeFailed",
+                                "device:pushEq.writeDisconnected",
+                                format!("Failed to write EQ to DAC: {error}"),
+                                window,
+                                cx,
+                            );
+                        }
+                    }
+                },
+            );
+            return;
+        }
+        let Some(index) = self.selected_sim_device_index() else {
+            return;
         };
+        let committed = {
+            let Some(device) = self.sim_devices.get_mut(index) else {
+                return;
+            };
+            device.write_eq(&snapshot, true, None)
+        };
+        self.finish_push(committed, Vec::new(), false, false, window, cx);
+    }
+
+    fn finish_push(
+        &mut self,
+        committed: PEQData,
+        warnings: Vec<String>,
+        restarts: bool,
+        real: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let normalized = self.normalize_active_peq(&committed);
         if normalized != self.peq {
             self.push_undo_snapshot();
@@ -1051,7 +1358,23 @@ impl GlacierApp {
             self.sync_preamp_controls(window, cx);
             self.recompute();
         }
-        self.last_pushed_peq = Some(normalized);
+        if warnings.is_empty() {
+            self.last_pushed_peq = Some(normalized);
+        } else {
+            crate::diagnostics::record(
+                crate::diagnostics::Level::Info,
+                "device",
+                format!("DAC EQ write warnings: {}", warnings.join("; ")),
+            );
+            self.last_pushed_peq = Some(normalized);
+        }
+        if restarts {
+            self.disconnect_simulated(window, cx);
+            let message = self.t("device:pushEq.savedRestarting");
+            self.show_toast(message, ToastKind::Success, cx);
+            cx.notify();
+            return;
+        }
         let message = if !warnings.is_empty() {
             self.tr_args(
                 "device:pushEq.completionWarnings",
@@ -1069,17 +1392,65 @@ impl GlacierApp {
         cx.notify();
     }
 
-    pub(super) fn set_sim_filter_mode(&mut self, mode: &str, cx: &mut Context<Self>) {
-        if let Some(index) = self.selected_real_device_index() {
-            let path = self.selected_device.clone().unwrap_or_default();
-            let result = crate::hardware::set_filter_mode(&path, mode);
-            match result {
-                Ok(snapshot) => {
-                    Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot)
+    fn finish_utility_update(
+        &mut self,
+        path: &str,
+        result: Result<crate::hardware::UtilitySnapshot, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.connected || self.selected_device.as_deref() != Some(path) {
+            return;
+        }
+        match result {
+            Ok(snapshot) => {
+                if let Some(index) = self.selected_real_device_index() {
+                    Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot);
                 }
-                Err(error) => self.report_hardware_error(error, cx),
+                self.sync_sim_controls(window, cx);
             }
-            cx.notify();
+            Err(error) => {
+                self.handle_hardware_failure(
+                    "device:deviceView.updateFailed",
+                    "device:deviceView.updateFailed",
+                    format!("Failed to update DAC control: {error}"),
+                    window,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub(super) fn set_sim_filter_mode(
+        &mut self,
+        mode: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selected_real_device_index().is_some() {
+            if self.hardware_busy {
+                self.sync_sim_controls(window, cx);
+                return;
+            }
+            let Some(path) = self.selected_device.clone() else {
+                return;
+            };
+            let path_done = path.clone();
+            let mode = mode.to_string();
+            let Some((vendor_id, product_id)) = self.selected_real_identity() else {
+                return;
+            };
+            self.run_hardware_task(
+                window,
+                cx,
+                move || {
+                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
+                    crate::hardware::set_filter_mode(&path, &mode)
+                },
+                move |this, result, window, cx| {
+                    this.finish_utility_update(&path_done, result, window, cx);
+                },
+            );
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
@@ -1090,17 +1461,35 @@ impl GlacierApp {
         cx.notify();
     }
 
-    pub(super) fn set_sim_amp_mode(&mut self, class_ab: bool, cx: &mut Context<Self>) {
-        if let Some(index) = self.selected_real_device_index() {
-            let path = self.selected_device.clone().unwrap_or_default();
-            let result = crate::hardware::set_amp_mode(&path, class_ab);
-            match result {
-                Ok(snapshot) => {
-                    Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot)
-                }
-                Err(error) => self.report_hardware_error(error, cx),
+    pub(super) fn set_sim_amp_mode(
+        &mut self,
+        class_ab: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selected_real_device_index().is_some() {
+            if self.hardware_busy {
+                self.sync_sim_controls(window, cx);
+                return;
             }
-            cx.notify();
+            let Some(path) = self.selected_device.clone() else {
+                return;
+            };
+            let path_done = path.clone();
+            let Some((vendor_id, product_id)) = self.selected_real_identity() else {
+                return;
+            };
+            self.run_hardware_task(
+                window,
+                cx,
+                move || {
+                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
+                    crate::hardware::set_amp_mode(&path, class_ab)
+                },
+                move |this, result, window, cx| {
+                    this.finish_utility_update(&path_done, result, window, cx);
+                },
+            );
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
@@ -1111,17 +1500,35 @@ impl GlacierApp {
         cx.notify();
     }
 
-    pub(super) fn set_sim_output_gain(&mut self, high: bool, cx: &mut Context<Self>) {
-        if let Some(index) = self.selected_real_device_index() {
-            let path = self.selected_device.clone().unwrap_or_default();
-            let result = crate::hardware::set_gain_mode(&path, high);
-            match result {
-                Ok(snapshot) => {
-                    Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot)
-                }
-                Err(error) => self.report_hardware_error(error, cx),
+    pub(super) fn set_sim_output_gain(
+        &mut self,
+        high: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selected_real_device_index().is_some() {
+            if self.hardware_busy {
+                self.sync_sim_controls(window, cx);
+                return;
             }
-            cx.notify();
+            let Some(path) = self.selected_device.clone() else {
+                return;
+            };
+            let path_done = path.clone();
+            let Some((vendor_id, product_id)) = self.selected_real_identity() else {
+                return;
+            };
+            self.run_hardware_task(
+                window,
+                cx,
+                move || {
+                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
+                    crate::hardware::set_gain_mode(&path, high)
+                },
+                move |this, result, window, cx| {
+                    this.finish_utility_update(&path_done, result, window, cx);
+                },
+            );
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
@@ -1132,17 +1539,35 @@ impl GlacierApp {
         cx.notify();
     }
 
-    pub(super) fn set_sim_balance(&mut self, balance: i32, cx: &mut Context<Self>) {
-        if let Some(index) = self.selected_real_device_index() {
-            let path = self.selected_device.clone().unwrap_or_default();
-            let result = crate::hardware::set_balance(&path, balance as i8);
-            match result {
-                Ok(snapshot) => {
-                    Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot)
-                }
-                Err(error) => self.report_hardware_error(error, cx),
+    pub(super) fn set_sim_balance(
+        &mut self,
+        balance: i32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selected_real_device_index().is_some() {
+            if self.hardware_busy {
+                self.sync_sim_controls(window, cx);
+                return;
             }
-            cx.notify();
+            let Some(path) = self.selected_device.clone() else {
+                return;
+            };
+            let path_done = path.clone();
+            let Some((vendor_id, product_id)) = self.selected_real_identity() else {
+                return;
+            };
+            self.run_hardware_task(
+                window,
+                cx,
+                move || {
+                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
+                    crate::hardware::set_balance(&path, balance as i8)
+                },
+                move |this, result, window, cx| {
+                    this.finish_utility_update(&path_done, result, window, cx);
+                },
+            );
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
@@ -1153,17 +1578,35 @@ impl GlacierApp {
         cx.notify();
     }
 
-    pub(super) fn set_sim_mic_volume(&mut self, volume: i32, cx: &mut Context<Self>) {
-        if let Some(index) = self.selected_real_device_index() {
-            let path = self.selected_device.clone().unwrap_or_default();
-            let result = crate::hardware::set_mic_volume(&path, volume as i8);
-            match result {
-                Ok(snapshot) => {
-                    Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot)
-                }
-                Err(error) => self.report_hardware_error(error, cx),
+    pub(super) fn set_sim_mic_volume(
+        &mut self,
+        volume: i32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selected_real_device_index().is_some() {
+            if self.hardware_busy {
+                self.sync_sim_controls(window, cx);
+                return;
             }
-            cx.notify();
+            let Some(path) = self.selected_device.clone() else {
+                return;
+            };
+            let path_done = path.clone();
+            let Some((vendor_id, product_id)) = self.selected_real_identity() else {
+                return;
+            };
+            self.run_hardware_task(
+                window,
+                cx,
+                move || {
+                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
+                    crate::hardware::set_mic_volume(&path, volume as i8)
+                },
+                move |this, result, window, cx| {
+                    this.finish_utility_update(&path_done, result, window, cx);
+                },
+            );
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
@@ -1268,27 +1711,77 @@ impl GlacierApp {
         );
     }
 
-    pub(super) fn apply_sim_reset_eq(&mut self, cx: &mut Context<Self>) {
-        if let Some(path) = self
-            .selected_real_device_index()
-            .and_then(|_| self.selected_device.clone())
-        {
-            match crate::hardware::reset_eq(&path) {
-                Ok(_) => {
-                    self.show_toast(
-                        self.t("device:deviceOperations.resetComplete"),
-                        ToastKind::Success,
-                        cx,
-                    );
-                }
-                Err(error) => {
-                    let message =
-                        self.tr_args("device:resetDeviceEq.resetFailed", &[("error", &error)]);
-                    self.report_hardware_error(error, cx);
-                    let _ = message;
-                }
-            }
-            cx.notify();
+    pub(super) fn apply_sim_reset_eq(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hardware_busy {
+            return;
+        }
+        if self.selected_real_device_index().is_some() {
+            let Some(path) = self.selected_device.clone() else {
+                return;
+            };
+            let path_done = path.clone();
+            let Some((vendor_id, product_id)) = self.selected_real_identity() else {
+                return;
+            };
+            self.run_hardware_task(
+                window,
+                cx,
+                move || -> Result<ResetEqOutcome, String> {
+                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
+                    let restarts = crate::hardware::reset_eq(&path)?;
+                    if restarts {
+                        return Ok(ResetEqOutcome {
+                            restarts: true,
+                            read: None,
+                        });
+                    }
+                    let read = crate::hardware::read_eq(&path).ok();
+                    Ok(ResetEqOutcome {
+                        restarts: false,
+                        read,
+                    })
+                },
+                move |this, result, window, cx| {
+                    if !this.connected
+                        || this.selected_device.as_deref() != Some(path_done.as_str())
+                    {
+                        return;
+                    }
+                    match result {
+                        Ok(outcome) => {
+                            if outcome.restarts {
+                                this.disconnect_simulated(window, cx);
+                                let message = this.t("device:deviceOperations.resetRestarting");
+                                this.show_toast(message, ToastKind::Success, cx);
+                            } else {
+                                if let Some((raw, warnings)) = outcome.read {
+                                    this.finish_pull(raw, warnings, true, window, cx);
+                                    let message = this.t("device:deviceOperations.resetComplete");
+                                    this.show_toast(message, ToastKind::Success, cx);
+                                } else {
+                                    crate::diagnostics::record(
+                                        crate::diagnostics::Level::Error,
+                                        "device",
+                                        "Device EQ reset, but reading it back failed",
+                                    );
+                                    let message =
+                                        this.t("device:deviceOperations.resetReadbackFailed");
+                                    this.show_toast(message, ToastKind::Error, cx);
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            this.handle_hardware_failure(
+                                "device:resetDeviceEq.resetFailed",
+                                "device:resetDeviceEq.resetFailed",
+                                format!("Failed to reset device EQ: {error}"),
+                                window,
+                                cx,
+                            );
+                        }
+                    }
+                },
+            );
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
@@ -1304,21 +1797,56 @@ impl GlacierApp {
         cx.notify();
     }
 
-    pub(super) fn apply_sim_reset_controls(&mut self, cx: &mut Context<Self>) {
-        if let Some(index) = self.selected_real_device_index() {
-            let path = self.selected_device.clone().unwrap_or_default();
-            match crate::hardware::reset_controls(&path) {
-                Ok(snapshot) => {
-                    Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot);
-                    self.show_toast(
-                        self.t("device:deviceView.controlsReset"),
-                        ToastKind::Success,
-                        cx,
-                    );
-                }
-                Err(error) => self.report_hardware_error(error, cx),
-            }
-            cx.notify();
+    pub(super) fn apply_sim_reset_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hardware_busy {
+            return;
+        }
+        if self.selected_real_device_index().is_some() {
+            let Some(path) = self.selected_device.clone() else {
+                return;
+            };
+            let path_done = path.clone();
+            let Some((vendor_id, product_id)) = self.selected_real_identity() else {
+                return;
+            };
+            self.run_hardware_task(
+                window,
+                cx,
+                move || {
+                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
+                    crate::hardware::reset_controls(&path)
+                },
+                move |this, result, window, cx| {
+                    if !this.connected
+                        || this.selected_device.as_deref() != Some(path_done.as_str())
+                    {
+                        return;
+                    }
+                    match result {
+                        Ok(snapshot) => {
+                            if let Some(index) = this.selected_real_device_index() {
+                                Self::apply_utility_from_ref(
+                                    &mut this.real_devices,
+                                    index,
+                                    &snapshot,
+                                );
+                            }
+                            this.sync_sim_controls(window, cx);
+                            let message = this.t("device:deviceView.controlsReset");
+                            this.show_toast(message, ToastKind::Success, cx);
+                        }
+                        Err(error) => {
+                            this.handle_hardware_failure(
+                                "device:deviceView.controlsResetFailed",
+                                "device:deviceView.controlsResetFailed",
+                                format!("Failed to reset device controls: {error}"),
+                                window,
+                                cx,
+                            );
+                        }
+                    }
+                },
+            );
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
@@ -1334,23 +1862,73 @@ impl GlacierApp {
         cx.notify();
     }
 
-    pub(super) fn apply_sim_factory_reset(&mut self, cx: &mut Context<Self>) {
-        if let Some(index) = self.selected_real_device_index() {
-            let path = self.selected_device.clone().unwrap_or_default();
-            match crate::hardware::factory_reset(&path) {
-                Ok(()) => {
-                    if let Ok(snapshot) = crate::hardware::utility_status(&path) {
-                        Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot);
+    pub(super) fn apply_sim_factory_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hardware_busy {
+            return;
+        }
+        if self.selected_real_device_index().is_some() {
+            let Some(path) = self.selected_device.clone() else {
+                return;
+            };
+            let path_done = path.clone();
+            let Some((vendor_id, product_id)) = self.selected_real_identity() else {
+                return;
+            };
+            self.run_hardware_task(
+                window,
+                cx,
+                move || -> Result<FactoryResetOutcome, String> {
+                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
+                    crate::hardware::factory_reset(&path)?;
+                    let utility = crate::hardware::utility_status(&path).ok();
+                    let read = crate::hardware::read_eq(&path);
+                    Ok(FactoryResetOutcome { utility, read })
+                },
+                move |this, result, window, cx| {
+                    if !this.connected
+                        || this.selected_device.as_deref() != Some(path_done.as_str())
+                    {
+                        return;
                     }
-                    self.show_toast(
-                        self.t("device:deviceView.factoryResetComplete"),
-                        ToastKind::Success,
-                        cx,
-                    );
-                }
-                Err(error) => self.report_hardware_error(error, cx),
-            }
-            cx.notify();
+                    match result {
+                        Ok(outcome) => {
+                            if let Some(snapshot) = outcome.utility
+                                && let Some(index) = this.selected_real_device_index()
+                            {
+                                Self::apply_utility_from_ref(
+                                    &mut this.real_devices,
+                                    index,
+                                    &snapshot,
+                                );
+                                this.sync_sim_controls(window, cx);
+                            }
+                            match outcome.read {
+                                Ok((raw, warnings)) => {
+                                    this.finish_pull(raw, warnings, true, window, cx);
+                                    let message = this.t("device:deviceView.factoryResetComplete");
+                                    this.show_toast(message, ToastKind::Success, cx);
+                                }
+                                Err(error) => {
+                                    let message = this.tr_args(
+                                        "device:deviceView.factoryResetReadFailed",
+                                        &[("error", &error)],
+                                    );
+                                    this.show_toast(message, ToastKind::Error, cx);
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            this.handle_hardware_failure(
+                                "device:deviceView.factoryResetFailed",
+                                "device:deviceView.factoryResetFailed",
+                                format!("Failed to restore factory defaults: {error}"),
+                                window,
+                                cx,
+                            );
+                        }
+                    }
+                },
+            );
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
@@ -1549,7 +2127,7 @@ impl GlacierApp {
                     .aria_label(title.clone())
                     .w(px(480.))
                     .max_w(px(480.))
-                    .max_h(px(680.))
+                    .max_h(relative(0.85))
                     .overflow_hidden()
                     .rounded(px(10.))
                     .border_1()
@@ -1626,8 +2204,8 @@ impl GlacierApp {
                                     .h(px(40.))
                                     .rounded(px(6.))
                                     .accessibility_label(scan_label.clone())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.scan_sim_devices(cx);
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.scan_sim_devices(window, cx);
                                     }))
                                     .child(
                                         h_flex()
@@ -1946,7 +2524,7 @@ impl GlacierApp {
             vec![("h", class_h), ("ab", class_ab)],
             amp_value,
             cx,
-            |this, value, cx| this.set_sim_amp_mode(value == "ab", cx),
+            |this, value, window, cx| this.set_sim_amp_mode(value == "ab", window, cx),
         );
 
         let gain_title = self.t("device:deviceView.gain");
@@ -1965,7 +2543,7 @@ impl GlacierApp {
             vec![("low", low_label), ("high", high_label)],
             gain_value,
             cx,
-            |this, value, cx| this.set_sim_output_gain(value == "high", cx),
+            |this, value, window, cx| this.set_sim_output_gain(value == "high", window, cx),
         );
 
         let balance_value = if utility.channel_balance == 0 {
@@ -2094,7 +2672,7 @@ impl GlacierApp {
         options: Vec<(&'static str, SharedString)>,
         current: &'static str,
         cx: &mut Context<Self>,
-        on_change: impl Fn(&mut Self, &'static str, &mut Context<Self>) + 'static + Copy,
+        on_change: impl Fn(&mut Self, &'static str, &mut Window, &mut Context<Self>) + 'static + Copy,
     ) -> Div {
         let muted = design::muted();
         let foreground = design::text();
@@ -2113,7 +2691,9 @@ impl GlacierApp {
                 .rounded(px(4.))
                 .selected(active)
                 .accessibility_label(label.clone())
-                .on_click(cx.listener(move |this, _, _, cx| on_change(this, value, cx)))
+                .on_click(
+                    cx.listener(move |this, _, window, cx| on_change(this, value, window, cx)),
+                )
                 .child(
                     div()
                         .text_size(px(TYPE_SMALL))
@@ -2552,7 +3132,7 @@ impl GlacierApp {
             vec![("low", low), ("high", high)],
             if state.high_gain { "high" } else { "low" },
             cx,
-            |this, value, cx| {
+            |this, value, _window, cx| {
                 this.set_sim_dawn_control("gain", if value == "high" { 1 } else { 0 }, cx);
             },
         );
@@ -2656,7 +3236,7 @@ impl GlacierApp {
             ],
             if state.uac == 1 { "1" } else { "0" },
             cx,
-            |this, value, cx| {
+            |this, value, _window, cx| {
                 this.set_sim_ja11_control("uac", if value == "1" { 1 } else { 0 }, cx);
             },
         );
@@ -2761,7 +3341,7 @@ impl GlacierApp {
             ],
             if state.work_mode == 1 { "1" } else { "0" },
             cx,
-            |this, value, cx| {
+            |this, value, _window, cx| {
                 this.set_sim_cayin_control("work_mode", i32::from(value == "1"), cx);
             },
         );
@@ -2775,7 +3355,7 @@ impl GlacierApp {
             ],
             if state.output_mode == 1 { "1" } else { "0" },
             cx,
-            |this, value, cx| {
+            |this, value, _window, cx| {
                 this.set_sim_cayin_control("output_mode", i32::from(value == "1"), cx);
             },
         );
@@ -2789,7 +3369,7 @@ impl GlacierApp {
             ],
             if state.gain == 1 { "1" } else { "0" },
             cx,
-            |this, value, cx| {
+            |this, value, _window, cx| {
                 this.set_sim_cayin_control("gain", i32::from(value == "1"), cx);
             },
         );
@@ -2844,7 +3424,7 @@ impl GlacierApp {
             ],
             if state.theme == 2 { "2" } else { "0" },
             cx,
-            |this, value, cx| {
+            |this, value, _window, cx| {
                 this.set_sim_cayin_control("theme", if value == "2" { 2 } else { 0 }, cx);
             },
         );
@@ -2858,7 +3438,7 @@ impl GlacierApp {
             ],
             if state.uac == 1 { "1" } else { "0" },
             cx,
-            |this, value, cx| {
+            |this, value, _window, cx| {
                 this.set_sim_cayin_control("uac", i32::from(value == "1"), cx);
             },
         );

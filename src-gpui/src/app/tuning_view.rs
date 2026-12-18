@@ -4,7 +4,6 @@
 //! Tuning workspace ported from TuningPanel.tsx.
 
 use glacier_core::autoeq::{parse_curve_text, run_autoeq};
-use glacier_core::device::capabilities::DESKTOP_DAC_CAPS;
 
 use super::*;
 
@@ -331,7 +330,14 @@ impl GlacierApp {
             let content = match std::fs::read_to_string(&path) {
                 Ok(content) => content,
                 Err(error) => {
-                    eprintln!("glacier-eq-gpui: failed to read target: {error}");
+                    let _ = this.update_in(cx, |this, _window, cx| {
+                        let message = this.tr_args(
+                            "library:addTraceModal.couldNotImportFile",
+                            &[("error", &error.to_string())],
+                        );
+                        this.tuning_error = Some(message.to_string());
+                        this.show_toast(message, ToastKind::Error, cx);
+                    });
                     return;
                 }
             };
@@ -341,12 +347,19 @@ impl GlacierApp {
                     .map(|(freq, db)| (freq as f32, db as f32))
                     .collect::<Vec<_>>(),
                 Err(error) => {
-                    eprintln!("glacier-eq-gpui: failed to parse target: {error}");
+                    let _ = this.update_in(cx, |this, _window, cx| {
+                        let message = this.tr_args(
+                            "library:addTraceModal.couldNotImportFile",
+                            &[("error", &error)],
+                        );
+                        this.tuning_error = Some(message.to_string());
+                        this.show_toast(message, ToastKind::Error, cx);
+                    });
                     return;
                 }
             };
             let _ = this.update_in(cx, |this, window, cx| {
-                let id = format!("custom-target:{}", this.builtin_targets.len());
+                let id = this.fresh_target_id();
                 this.builtin_targets.push(TraceData {
                     id: id.clone(),
                     name: name.clone(),
@@ -365,8 +378,29 @@ impl GlacierApp {
         .detach();
     }
 
+    pub(super) fn request_generate_autoeq(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.draft_pending() || self.tuning_optimizing {
+            return;
+        }
+        if self.is_dirty() {
+            self.open_confirm(
+                ConfirmState {
+                    title: self.t("library:loadProfile.discardChanges"),
+                    message: self.t("library:loadProfile.discardMessage"),
+                    confirm_label: self.t("library:loadProfile.discardAndLoad"),
+                    cancel_label: self.t("shell:actions.cancel"),
+                    danger: false,
+                    action: ConfirmAction::RunAutoEq,
+                },
+                cx,
+            );
+            return;
+        }
+        self.generate_autoeq(window, cx);
+    }
+
     pub(super) fn generate_autoeq(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.draft_pending() {
+        if self.draft_pending() || self.tuning_optimizing {
             return;
         }
         let Some(measurement) = self.tuning_measurement().cloned() else {
@@ -385,60 +419,105 @@ impl GlacierApp {
             .iter()
             .map(|&(freq, db)| (freq as f64, db as f64))
             .collect();
+        let caps = self.active_caps();
+        let caps_for_task = caps.clone();
+        let bands = self.tuning_bands;
+        let steps = self.tuning_steps;
+        let smooth = self.tuning_smooth.clone();
+        let smooth_for_task = smooth.clone();
+        let fs = self.tuning_fs;
+        let measurement_id = self.tuning_measurement_id.clone();
+        let target_id = self.tuning_target_id.clone();
+        let measurement_name = measurement.name.clone();
+        let target_name = target.name.clone();
         self.tuning_error = None;
         self.tuning_warnings.clear();
-        let result = run_autoeq(
-            &measurement_points,
-            &target_points,
-            self.tuning_bands,
-            self.tuning_steps,
-            &self.tuning_smooth,
-            self.tuning_fs as f32,
-            Some(&DESKTOP_DAC_CAPS),
+        self.tuning_optimizing = true;
+        cx.notify();
+        self.run_background_task(
+            window,
+            cx,
+            move || {
+                run_autoeq(
+                    &measurement_points,
+                    &target_points,
+                    bands,
+                    steps,
+                    &smooth_for_task,
+                    fs as f32,
+                    Some(&caps_for_task),
+                )
+                .map(|mut peq| {
+                    let warnings = peq.clamp_to_capabilities(&caps_for_task);
+                    (peq, warnings)
+                })
+            },
+            move |this, result, window, cx| {
+                this.tuning_optimizing = false;
+                if this.tuning_measurement_id != measurement_id
+                    || this.tuning_target_id != target_id
+                    || this.tuning_bands != bands
+                    || this.tuning_steps != steps
+                    || this.tuning_smooth != smooth
+                    || this.tuning_fs != fs
+                {
+                    let message = this.t("library:autoEq.inputsChanged");
+                    this.tuning_error = Some(message.to_string());
+                    this.show_toast(message, ToastKind::Error, cx);
+                    return;
+                }
+                match result {
+                    Ok((peq, warnings)) => {
+                        let normalized = this.normalize_active_peq(&peq);
+                        let warning_count = warnings.len();
+                        this.tuning_warnings = warnings;
+                        this.push_undo_snapshot();
+                        this.peq = normalized;
+                        let clean_name = |name: &str| {
+                            let without_parens = name.split(" (").next().unwrap_or(name).trim();
+                            without_parens.to_string()
+                        };
+                        this.selected_preset = format!(
+                            "{} @ {}",
+                            clean_name(&measurement_name),
+                            clean_name(&target_name)
+                        );
+                        this.active_band = this
+                            .peq
+                            .filters
+                            .iter()
+                            .position(|filter| filter.enabled)
+                            .unwrap_or(0);
+                        this.save_as_open = false;
+                        this.drag = None;
+                        this.input_edit = None;
+                        this.slider_gesture = None;
+                        this.sync_controls_to_active(window, cx);
+                        this.sync_preamp_controls(window, cx);
+                        this.recompute();
+                        let message = if warning_count > 0 {
+                            let count = warning_count.to_string();
+                            this.tr_args("library:autoEq.generatedWarnings", &[("count", &count)])
+                        } else {
+                            this.t("library:autoEq.generated")
+                        };
+                        this.show_toast(message, ToastKind::Success, cx);
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        crate::diagnostics::record(
+                            crate::diagnostics::Level::Error,
+                            "autoeq",
+                            format!("AutoEQ failed: {error}"),
+                        );
+                        let message =
+                            this.tr_args("library:autoEq.couldNotGenerateEQ", &[("error", &error)]);
+                        this.tuning_error = Some(message.to_string());
+                        this.show_toast(message, ToastKind::Error, cx);
+                    }
+                }
+            },
         );
-        match result {
-            Ok(mut peq) => {
-                self.tuning_warnings = peq.clamp_to_capabilities(&DESKTOP_DAC_CAPS);
-                let normalized = self.normalize_active_peq(&peq);
-                self.push_undo_snapshot();
-                self.peq = normalized;
-                let clean_name = |name: &str| {
-                    let without_parens = name.split(" (").next().unwrap_or(name).trim();
-                    without_parens.to_string()
-                };
-                self.selected_preset = format!(
-                    "{} @ {}",
-                    clean_name(&measurement.name),
-                    clean_name(&target.name)
-                );
-                self.active_band = self
-                    .peq
-                    .filters
-                    .iter()
-                    .position(|filter| filter.enabled)
-                    .unwrap_or(0);
-                self.save_as_open = false;
-                self.drag = None;
-                self.input_edit = None;
-                self.slider_gesture = None;
-                self.sync_controls_to_active(window, cx);
-                self.sync_preamp_controls(window, cx);
-                self.recompute();
-                self.show_toast(self.t("library:autoEq.generated"), ToastKind::Success, cx);
-                cx.notify();
-            }
-            Err(error) => {
-                crate::diagnostics::record(
-                    crate::diagnostics::Level::Error,
-                    "autoeq",
-                    format!("AutoEQ failed: {error}"),
-                );
-                let message =
-                    self.tr_args("library:autoEq.couldNotGenerateEQ", &[("error", &error)]);
-                self.tuning_error = Some(message.to_string());
-                self.show_toast(message, ToastKind::Error, cx);
-            }
-        }
     }
 
     pub(super) fn render_tuning_main(&self, cx: &mut Context<Self>) -> Div {
@@ -964,8 +1043,14 @@ impl GlacierApp {
             );
         }
 
-        let can_generate = self.tuning_measurement().is_some() && self.tuning_target().is_some();
-        let generate_label = self.t("library:tuningPanel.generateEQ");
+        let can_generate = self.tuning_measurement().is_some()
+            && self.tuning_target().is_some()
+            && !self.tuning_optimizing;
+        let generate_label = if self.tuning_optimizing {
+            self.t("library:autoEq.generatingEQ")
+        } else {
+            self.t("library:tuningPanel.generateEQ")
+        };
         let destination = if self.tuning_measurement().is_none() {
             self.t("library:tuningPanel.needsMeasurement")
         } else if self.tuning_target().is_none() {
@@ -986,7 +1071,7 @@ impl GlacierApp {
                     .rounded(px(6.))
                     .accessibility_label(generate_label.clone())
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.generate_autoeq(window, cx);
+                        this.request_generate_autoeq(window, cx);
                     }))
                     .child(generate_label),
             )

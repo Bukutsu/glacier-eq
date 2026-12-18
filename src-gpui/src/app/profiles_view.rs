@@ -360,6 +360,7 @@ impl GlacierApp {
         self.rename_input.update(cx, |input, cx| {
             input.set_value(name, window, cx);
         });
+        window.focus(&self.rename_input.read(cx).focus_handle(cx), cx);
         cx.notify();
     }
 
@@ -728,6 +729,10 @@ impl GlacierApp {
         self.profile_import_name_input.update(cx, |input, cx| {
             input.set_value(name, window, cx);
         });
+        window.focus(
+            &self.profile_import_name_input.read(cx).focus_handle(cx),
+            cx,
+        );
         let placeholder = self.t("library:profilesView.selectProfile");
         let mut items = vec![placeholder];
         items.extend(
@@ -1220,7 +1225,7 @@ impl GlacierApp {
                     .aria_label(title.clone())
                     .w(px(480.))
                     .max_w(px(480.))
-                    .max_h(px(680.))
+                    .max_h(relative(0.85))
                     .overflow_hidden()
                     .rounded(px(10.))
                     .border_1()
@@ -1274,7 +1279,8 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.connected || !self.sim_hardware_eq() || self.draft_pending() {
+        if !self.connected || !self.sim_hardware_eq() || self.draft_pending() || self.hardware_busy
+        {
             return;
         }
         let key = profile_identity_key(&name);
@@ -1286,47 +1292,28 @@ impl GlacierApp {
         else {
             return;
         };
-        let normalized = self.normalize_active_peq(&profile.data);
-        self.push_undo_snapshot();
-        self.peq = normalized.clone();
-        self.editor_clean_peq = normalized;
-        self.selected_preset = profile.name.clone();
-        self.active_band = self
-            .peq
-            .filters
-            .iter()
-            .position(|filter| filter.enabled)
-            .unwrap_or(0);
-        self.save_as_open = false;
-        self.profile_search_input.update(cx, |input, cx| {
-            input.set_value("", window, cx);
-        });
-        self.profile_name_input.update(cx, |input, cx| {
-            input.set_value("", window, cx);
-        });
-        self.clear_edit_gestures();
-        self.sync_controls_to_active(window, cx);
-        self.sync_preamp_controls(window, cx);
-        if let Some(index) = self
-            .sim_devices
-            .iter()
-            .position(|device| Some(&device.path) == self.selected_device.as_ref())
-        {
-            let snapshot = self.peq.clone();
-            let committed = if let Some(device) = self.sim_devices.get_mut(index) {
-                device.write_eq(&snapshot, true, None)
-            } else {
-                snapshot
-            };
-            self.last_pushed_peq = Some(self.normalize_active_peq(&committed));
+        let same =
+            profile_identity_key(&profile.name) == profile_identity_key(&self.selected_preset);
+        if same && !self.is_dirty() {
+            self.request_sim_push(cx);
+            return;
         }
-        self.recompute();
-        self.show_toast(
-            self.t("device:pushEq.eqWriteSimulated"),
-            ToastKind::Success,
-            cx,
-        );
-        cx.notify();
+        if self.is_dirty() {
+            self.open_confirm(
+                ConfirmState {
+                    title: self.t("library:loadProfile.discardChanges"),
+                    message: self.t("library:loadProfile.discardMessage"),
+                    confirm_label: self.t("library:loadProfile.discardAndLoad"),
+                    cancel_label: self.t("shell:actions.cancel"),
+                    danger: false,
+                    action: ConfirmAction::UseProfileOnDac(profile.name),
+                },
+                cx,
+            );
+            return;
+        }
+        self.load_profile_confirmed(&profile.name, window, cx);
+        self.request_sim_push(cx);
     }
 
     fn profile_badge(&self, text: SharedString, modified: bool) -> Div {
