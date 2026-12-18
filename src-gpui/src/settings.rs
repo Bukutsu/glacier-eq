@@ -1,0 +1,512 @@
+// Copyright (c) 2026 Bukutsu
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Compatible app-settings storage for the GPUI desktop spike.
+//!
+//! Paths, defaults, locking and JSON shape mirror `src-tauri/src/settings.rs`
+//! so the Tauri and GPUI desktops share one `settings.json` without losing
+//! unknown/future fields.
+
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use fs2::FileExt;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map as JsonMap, Value as JsonValue};
+
+const APP_IDENTIFIER: &str = "com.bukutsu.glaciereq";
+const MAX_SETTINGS_BYTES: u64 = 1 << 20;
+
+fn default_auto_pull_on_connect() -> bool {
+    true
+}
+
+fn default_theme() -> String {
+    "tokyo-night".to_string()
+}
+
+fn default_snap_to_iso_frequencies() -> bool {
+    true
+}
+
+fn default_floating_graph_preview() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AppSettings {
+    #[serde(default = "default_auto_pull_on_connect")]
+    pub auto_pull_on_connect: bool,
+    #[serde(default)]
+    pub skip_push_verification: bool,
+    #[serde(default)]
+    pub live_apply: bool,
+    #[serde(default = "default_theme")]
+    pub theme: String,
+    #[serde(default = "default_snap_to_iso_frequencies")]
+    pub snap_to_iso_frequencies: bool,
+    #[serde(default = "default_floating_graph_preview")]
+    pub floating_graph_preview: bool,
+    /// GPUI-migrated UI preferences live under keys the Tauri settings
+    /// struct preserves verbatim in its flattened `extra` map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph_view_mode: Option<String>,
+    #[serde(flatten)]
+    pub extra: JsonMap<String, JsonValue>,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            auto_pull_on_connect: true,
+            skip_push_verification: false,
+            live_apply: false,
+            theme: default_theme(),
+            snap_to_iso_frequencies: true,
+            floating_graph_preview: true,
+            language: None,
+            graph_view_mode: None,
+            extra: JsonMap::new(),
+        }
+    }
+}
+
+impl AppSettings {
+    pub fn language_preference(&self) -> &str {
+        self.language.as_deref().unwrap_or("system")
+    }
+
+    pub fn graph_view_mode(&self) -> String {
+        match self.graph_view_mode.as_deref() {
+            Some("level") => "level".to_string(),
+            _ => "shape".to_string(),
+        }
+    }
+
+    pub fn load() -> Self {
+        let Ok(path) = settings_path() else {
+            return Self::default();
+        };
+        match read_settings(&path) {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                eprintln!("glacier-eq-gpui: using default settings: {error}");
+                Self::default()
+            }
+        }
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        let path = settings_path()?;
+        let directory = path
+            .parent()
+            .ok_or_else(|| "Settings path has no parent directory".to_string())?;
+        fs::create_dir_all(directory)
+            .map_err(|error| format!("Failed to create {}: {error}", directory.display()))?;
+        let lock_path = path.with_file_name(".settings-operation.lock");
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .map_err(|error| format!("Failed to open settings lock: {error}"))?;
+        lock.lock_exclusive()
+            .map_err(|error| format!("Failed to lock settings: {error}"))?;
+        let result = (|| {
+            let content = serde_json::to_string_pretty(self)
+                .map_err(|error| format!("Failed to serialize settings: {error}"))?;
+            atomic_write(&path, content.as_bytes())
+        })();
+        let _ = lock.unlock();
+        result
+    }
+}
+
+/// Tauri-compatible app data directory. `GLACIER_EQ_HOME` overrides it for
+/// tests and portable runs, matching `src-tauri/src/profiles.rs`.
+pub fn data_dir() -> Result<PathBuf, String> {
+    let dir = if let Some(home) = std::env::var_os("GLACIER_EQ_HOME").filter(|v| !v.is_empty()) {
+        PathBuf::from(home)
+    } else {
+        default_data_dir()?
+    };
+    fs::create_dir_all(&dir)
+        .map_err(|error| format!("Failed to create {}: {error}", dir.display()))?;
+    Ok(dir)
+}
+
+fn default_data_dir() -> Result<PathBuf, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let base = std::env::var_os("APPDATA")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .ok_or_else(|| {
+                "APPDATA is not set; cannot resolve Glacier EQ data directory".to_string()
+            })?;
+        Ok(base.join(APP_IDENTIFIER))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let base = std::env::var_os("XDG_DATA_HOME")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .filter(|value| !value.is_empty())
+                    .map(|home| PathBuf::from(home).join(".local/share"))
+            })
+            .ok_or_else(|| {
+                "Neither XDG_DATA_HOME nor HOME is set; cannot resolve Glacier EQ data directory"
+                    .to_string()
+            })?;
+        Ok(base.join(APP_IDENTIFIER))
+    }
+}
+
+pub fn settings_path() -> Result<PathBuf, String> {
+    Ok(data_dir()?.join("settings.json"))
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct UdevStatus {
+    pub supported: bool,
+    pub installed: bool,
+    pub up_to_date: bool,
+    pub package_managed: bool,
+    pub dest_path: String,
+    pub has_pkexec: bool,
+}
+
+#[cfg(target_os = "linux")]
+const UDEV_DEST_PATH: &str = "/etc/udev/rules.d/69-glacier-eq.rules";
+#[cfg(target_os = "linux")]
+const UDEV_PACKAGE_PATH: &str = "/usr/lib/udev/rules.d/69-glacier-eq.rules";
+#[cfg(target_os = "linux")]
+const UDEV_LEGACY_PATH: &str = "/etc/udev/rules.d/99-glacier-eq.rules";
+#[cfg(target_os = "linux")]
+const UDEV_EXPECTED_RULES: &str = include_str!("../../udev/69-glacier-eq.rules");
+
+/// Read-only mirror of Tauri's `get_udev_status` for the settings page.
+/// Mutating actions are wired through the shared service in phase 1.
+pub fn udev_status() -> UdevStatus {
+    #[cfg(target_os = "linux")]
+    {
+        fn normalize(content: &str) -> String {
+            content
+                .replace("\r\n", "\n")
+                .trim_end_matches('\n')
+                .to_string()
+        }
+        fn read_rules(path: &str) -> Option<String> {
+            fs::read_to_string(path).ok()
+        }
+        let installed_content = read_rules(UDEV_DEST_PATH);
+        let package_content = read_rules(UDEV_PACKAGE_PATH);
+        let legacy_exists = fs::symlink_metadata(UDEV_LEGACY_PATH).is_ok();
+        let active = installed_content.as_ref().or(package_content.as_ref());
+        let installed = active.is_some() || legacy_exists;
+        let up_to_date = !legacy_exists
+            && active.is_some_and(|content| normalize(content) == normalize(UDEV_EXPECTED_RULES));
+        let dest_path = if installed_content.is_some() {
+            UDEV_DEST_PATH
+        } else if package_content.is_some() {
+            UDEV_PACKAGE_PATH
+        } else {
+            UDEV_DEST_PATH
+        };
+        let has_pkexec = std::env::var_os("PATH")
+            .map(|paths| std::env::split_paths(&paths).any(|dir| dir.join("pkexec").is_file()))
+            .unwrap_or(false)
+            || Path::new("/usr/bin/pkexec").is_file()
+            || Path::new("/usr/local/bin/pkexec").is_file();
+        UdevStatus {
+            supported: true,
+            installed,
+            up_to_date,
+            package_managed: package_content.is_some(),
+            dest_path: dest_path.to_string(),
+            has_pkexec,
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        UdevStatus {
+            supported: false,
+            installed: false,
+            up_to_date: false,
+            package_managed: false,
+            dest_path: String::new(),
+            has_pkexec: false,
+        }
+    }
+}
+
+fn read_settings(path: &Path) -> Result<AppSettings, String> {
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(AppSettings::default());
+        }
+        Err(error) => return Err(format!("Failed to open settings file: {error}")),
+    };
+    let mut bytes = Vec::new();
+    file.take(MAX_SETTINGS_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Failed to read settings file: {error}"))?;
+    if bytes.len() as u64 > MAX_SETTINGS_BYTES {
+        eprintln!("glacier-eq-gpui: settings.json exceeded 1 MiB; using defaults");
+        return Ok(AppSettings::default());
+    }
+    let content = String::from_utf8(bytes)
+        .map_err(|error| format!("Settings file is not valid UTF-8: {error}"))?;
+    serde_json::from_str(&content).map_err(|error| format!("Settings file is unreadable: {error}"))
+}
+
+fn atomic_write(path: &Path, contents: &[u8]) -> Result<(), String> {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temporary = path.with_file_name(format!(".glacier-eq-atomic-{nonce}.tmp"));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .map_err(|error| format!("Failed to write temporary file: {error}"))?;
+    if let Err(error) = file.write_all(contents).and_then(|_| file.sync_all()) {
+        let _ = fs::remove_file(&temporary);
+        return Err(format!("Failed to write settings: {error}"));
+    }
+    drop(file);
+    if let Err(error) = fs::rename(&temporary, path) {
+        let _ = fs::remove_file(&temporary);
+        return Err(format!("Failed to replace settings file: {error}"));
+    }
+    #[cfg(unix)]
+    if let Some(parent) = path.parent()
+        && let Ok(directory) = fs::File::open(parent)
+    {
+        let _ = directory.sync_all();
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn find_pkexec() -> Option<PathBuf> {
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            let candidate = dir.join("pkexec");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    for fixed in ["/usr/bin/pkexec", "/usr/local/bin/pkexec"] {
+        let path = PathBuf::from(fixed);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn shell_quote(path: &str) -> Result<String, String> {
+    if path.is_empty() || path.contains('\'') || path.contains('\n') {
+        return Err("Refused: unexpected path while building privileged command".into());
+    }
+    Ok(format!("'{path}'"))
+}
+
+#[cfg(target_os = "linux")]
+struct StagedRules {
+    dir: PathBuf,
+    file: PathBuf,
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for StagedRules {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.file);
+        let _ = fs::remove_dir(&self.dir);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn stage_rules() -> Result<StagedRules, String> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    for _ in 0..10 {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("glacier-eq-udev-{}-{nonce}", std::process::id()));
+        match fs::create_dir(&dir) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("Failed to create private rules directory: {error}")),
+        }
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+            .map_err(|error| format!("Failed to secure private rules directory: {error}"))?;
+        let file = dir.join("rules");
+        let write_result = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&file)
+            .and_then(|mut output| {
+                output
+                    .write_all(UDEV_EXPECTED_RULES.as_bytes())
+                    .and_then(|_| output.sync_all())
+            });
+        if let Err(error) = write_result {
+            let _ = fs::remove_file(&file);
+            let _ = fs::remove_dir(&dir);
+            return Err(format!("Failed to stage rules file: {error}"));
+        }
+        return Ok(StagedRules { dir, file });
+    }
+    Err("Failed to allocate a private rules staging directory".into())
+}
+
+#[cfg(target_os = "linux")]
+fn pkexec_missing_error() -> String {
+    "pkexec not found. Install polkit or copy the udev rule manually.".to_string()
+}
+
+#[cfg(target_os = "linux")]
+fn run_privileged(script: &str) -> Result<(), String> {
+    let pkexec = find_pkexec().ok_or_else(pkexec_missing_error)?;
+    let output = std::process::Command::new(pkexec)
+        .args(["sh", "-c", script])
+        .output()
+        .map_err(|error| format!("Failed to launch privileged helper: {error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    if matches!(output.status.code(), Some(126) | Some(127)) {
+        return Err("Authorization cancelled or failed. No changes were made.".into());
+    }
+    let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    if detail.is_empty() {
+        Err(format!(
+            "Privileged command failed with status {}. Changes may not have been applied.",
+            output.status
+        ))
+    } else {
+        Err(format!("Privileged command failed: {detail}"))
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn install_udev_rules() -> Result<(), String> {
+    fn normalize(content: &str) -> String {
+        content
+            .replace("\r\n", "\n")
+            .trim_end_matches('\n')
+            .to_string()
+    }
+    if find_pkexec().is_none() {
+        return Err(pkexec_missing_error());
+    }
+    let staged = stage_rules()?;
+    let staged_path = staged.file.to_string_lossy().into_owned();
+    let quoted_tmp = shell_quote(&staged_path)?;
+    let quoted_dest = shell_quote(UDEV_DEST_PATH)?;
+    let quoted_legacy = shell_quote(UDEV_LEGACY_PATH)?;
+    let dest_dir = shell_quote("/etc/udev/rules.d")?;
+    let script = format!(
+        "umask 077; tmp_dest=$(mktemp {dest_dir}/.glacier-eq.rules.XXXXXX) \
+         && trap 'rm -f -- \"$tmp_dest\"' EXIT \
+         && cp -- {quoted_tmp} \"$tmp_dest\" \
+         && chmod 644 \"$tmp_dest\" \
+         && mv -f -- \"$tmp_dest\" {quoted_dest} \
+         && rm -f -- {quoted_legacy} \
+         && udevadm control --reload-rules \
+         && udevadm trigger --subsystem-match=hidraw --action=change"
+    );
+    let result = run_privileged(&script);
+    drop(staged);
+    result?;
+    match fs::read_to_string(UDEV_DEST_PATH) {
+        Ok(content) if normalize(&content) == normalize(UDEV_EXPECTED_RULES) => Ok(()),
+        Ok(_) => Err("Install ran but the installed file differs from the bundled rules.".into()),
+        Err(error) => Err(format!("Install ran but verification failed: {error}")),
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn uninstall_udev_rules() -> Result<(), String> {
+    if Path::new(UDEV_PACKAGE_PATH).is_file()
+        && !Path::new(UDEV_DEST_PATH).exists()
+        && !Path::new(UDEV_LEGACY_PATH).exists()
+    {
+        return Err("PACKAGE_MANAGED".into());
+    }
+    if find_pkexec().is_none() {
+        return Err(pkexec_missing_error());
+    }
+    let dest = shell_quote(UDEV_DEST_PATH)?;
+    let legacy = shell_quote(UDEV_LEGACY_PATH)?;
+    let script = format!(
+        "rm -f -- {dest} {legacy} \
+         && udevadm control --reload-rules \
+         && udevadm trigger --subsystem-match=hidraw --action=change"
+    );
+    run_privileged(&script)?;
+    if Path::new(UDEV_DEST_PATH).exists() || Path::new(UDEV_LEGACY_PATH).exists() {
+        return Err("Remove ran but the rules file still exists.".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn install_udev_rules() -> Result<(), String> {
+    Err("USB permissions are only managed on Linux.".into())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn uninstall_udev_rules() -> Result<(), String> {
+    Err("USB permissions are only managed on Linux.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_the_tauri_settings() {
+        let settings = AppSettings::default();
+        assert!(settings.auto_pull_on_connect);
+        assert!(!settings.skip_push_verification);
+        assert!(!settings.live_apply);
+        assert_eq!(settings.theme, "tokyo-night");
+        assert!(settings.snap_to_iso_frequencies);
+        assert!(settings.floating_graph_preview);
+        assert_eq!(settings.language_preference(), "system");
+        assert_eq!(settings.graph_view_mode(), "shape");
+    }
+
+    #[test]
+    fn unknown_fields_round_trip_through_extra() {
+        let parsed: AppSettings = serde_json::from_str(
+            r#"{"theme":"nord","futureSetting":{"a":1},"language":"de","graph_view_mode":"level"}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.theme, "nord");
+        assert_eq!(parsed.language_preference(), "de");
+        assert_eq!(parsed.graph_view_mode(), "level");
+        assert!(parsed.extra.contains_key("futureSetting"));
+        let encoded = serde_json::to_string(&parsed).unwrap();
+        let reparsed: AppSettings = serde_json::from_str(&encoded).unwrap();
+        assert!(reparsed.extra.contains_key("futureSetting"));
+        assert_eq!(reparsed.language_preference(), "de");
+    }
+}

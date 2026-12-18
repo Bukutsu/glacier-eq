@@ -1,0 +1,616 @@
+// Copyright (c) 2026 Bukutsu
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Graph curves popover and editor trace visibility state (EqCurves.tsx).
+
+use super::*;
+
+impl GlacierApp {
+    pub(super) fn curves_visible_count(&self) -> usize {
+        let measurements = self
+            .tuning_measurements
+            .iter()
+            .filter(|trace| self.visible_measurement_ids.contains(&trace.id))
+            .count();
+        let targets = self
+            .builtin_targets
+            .iter()
+            .filter(|target| self.active_target_ids.contains(&target.id))
+            .count();
+        measurements + targets
+    }
+
+    fn eq_db_at_frequency(&self, frequency: f32) -> f32 {
+        if self.curve.is_empty() {
+            return 0.0;
+        }
+        if frequency <= self.curve[0].0 {
+            return self.curve[0].1;
+        }
+        let last = self.curve.len() - 1;
+        if frequency >= self.curve[last].0 {
+            return self.curve[last].1;
+        }
+        let high = self.curve.partition_point(|point| point.0 < frequency);
+        let low = high.saturating_sub(1);
+        let (low_f, low_db) = self.curve[low];
+        let (high_f, high_db) = self.curve[high];
+        let span = high_f.log10() - low_f.log10();
+        if span <= 0.0 {
+            return low_db;
+        }
+        let ratio = (frequency.log10() - low_f.log10()) / span;
+        low_db + (high_db - low_db) * ratio
+    }
+
+    pub(super) fn editor_graph_traces(&self) -> Vec<graph::GraphTrace> {
+        let mut traces = Vec::new();
+        let palette = design::plot_colors();
+        for target in &self.builtin_targets {
+            if self.active_target_ids.contains(&target.id) {
+                traces.push(graph::GraphTrace {
+                    points: target.points.clone(),
+                    color: design::muted(),
+                    width: 1.8,
+                    dashed: true,
+                });
+            }
+        }
+        for (index, measurement) in self.tuning_measurements.iter().enumerate() {
+            if self.visible_measurement_ids.contains(&measurement.id) {
+                let color = palette[index % palette.len()];
+                traces.push(graph::GraphTrace {
+                    points: measurement.points.clone(),
+                    color: color.opacity(0.44),
+                    width: 1.2,
+                    dashed: false,
+                });
+                let applied = measurement
+                    .points
+                    .iter()
+                    .map(|&(frequency, db)| (frequency, db + self.eq_db_at_frequency(frequency)))
+                    .collect();
+                traces.push(graph::GraphTrace {
+                    points: applied,
+                    color,
+                    width: 3.0,
+                    dashed: false,
+                });
+            }
+        }
+        traces
+    }
+
+    pub(super) fn render_graph_legend(&self) -> AnyElement {
+        let has_targets = !self.active_target_ids.is_empty();
+        let has_measurements = self
+            .tuning_measurements
+            .iter()
+            .any(|trace| self.visible_measurement_ids.contains(&trace.id));
+        if !has_targets && !has_measurements {
+            return div().into_any_element();
+        }
+        let palette = design::plot_colors();
+        let mut legend = h_flex()
+            .absolute()
+            .top(px(12.))
+            .left(px(16.))
+            .max_w(px(620.))
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.))
+            .gap_x(px(12.))
+            .py(px(4.));
+        let item = |color: Hsla, dashed: bool, label: SharedString, muted_text: bool| {
+            h_flex()
+                .items_center()
+                .gap(px(8.))
+                .min_h(px(20.))
+                .child(tuning_view::legend_swatch(color, dashed))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .line_height(relative(1.3))
+                        .text_color(if muted_text {
+                            design::muted()
+                        } else {
+                            design::text()
+                        })
+                        .child(label),
+                )
+        };
+        for target in &self.builtin_targets {
+            if self.active_target_ids.contains(&target.id) {
+                legend = legend.child(item(
+                    design::muted(),
+                    true,
+                    SharedString::from(target.name.clone()),
+                    false,
+                ));
+            }
+        }
+        for (index, measurement) in self.tuning_measurements.iter().enumerate() {
+            if !self.visible_measurement_ids.contains(&measurement.id) {
+                continue;
+            }
+            let color = palette[index % palette.len()];
+            let applied = self.tr_args("editor:graph.eqApplied", &[("name", &measurement.name)]);
+            let raw = self.tr_args("editor:graph.raw", &[("name", &measurement.name)]);
+            legend = legend.child(item(color, false, applied, false)).child(item(
+                color.opacity(0.6),
+                false,
+                raw,
+                true,
+            ));
+        }
+        if !has_measurements {
+            legend = legend.child(item(
+                design::plot_curve(),
+                false,
+                self.t("editor:graph.eqCurve"),
+                false,
+            ));
+        }
+        legend.into_any_element()
+    }
+
+    pub(super) fn toggle_curves_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.curves_popover_open = !self.curves_popover_open;
+        if !self.curves_popover_open {
+            self.curves_search_input.update(cx, |input, cx| {
+                input.set_value("", window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    fn close_curves_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.curves_popover_open = false;
+        self.curves_search_input.update(cx, |input, cx| {
+            input.set_value("", window, cx);
+        });
+        cx.notify();
+    }
+
+    fn toggle_active_target(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(index) = self.active_target_ids.iter().position(|item| item == id) {
+            self.active_target_ids.remove(index);
+        } else {
+            self.active_target_ids.push(id.to_string());
+        }
+        cx.notify();
+    }
+
+    fn toggle_measurement_visible(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(index) = self
+            .visible_measurement_ids
+            .iter()
+            .position(|item| item == id)
+        {
+            self.visible_measurement_ids.remove(index);
+        } else {
+            self.visible_measurement_ids.push(id.to_string());
+        }
+        cx.notify();
+    }
+
+    fn remove_measurement_trace(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.tuning_measurements.retain(|trace| trace.id != id);
+        self.visible_measurement_ids.retain(|item| item != id);
+        if self.tuning_measurement_id.as_deref() == Some(id) {
+            self.tuning_measurement_id = None;
+        }
+        let items = self
+            .tuning_measurements
+            .iter()
+            .map(|measurement| SharedString::from(measurement.name.clone()))
+            .collect::<Vec<_>>();
+        self.tuning_measurement_select.update(cx, |select, cx| {
+            select.set_items(items, window, cx);
+        });
+        cx.notify();
+    }
+
+    fn remove_custom_target(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.builtin_targets.retain(|target| target.id != id);
+        self.active_target_ids.retain(|item| item != id);
+        if self.tuning_target_id == id {
+            self.tuning_target_id = self
+                .builtin_targets
+                .first()
+                .map(|target| target.id.clone())
+                .unwrap_or_default();
+        }
+        let items = tuning_view::target_select_items(&self.builtin_targets, &self.translator);
+        let selected = self
+            .builtin_targets
+            .iter()
+            .find(|target| target.id == self.tuning_target_id)
+            .map(|target| SharedString::from(target.name.clone()))
+            .unwrap_or_default();
+        self.tuning_target_select.update(cx, |select, cx| {
+            select.set_items(items, window, cx);
+            select.set_selected_value(&selected, window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(super) fn open_trace_modal(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        kind: TraceImportKind,
+    ) {
+        self.curves_popover_open = false;
+        self.curves_search_input.update(cx, |input, cx| {
+            input.set_value("", window, cx);
+        });
+        self.trace_modal_kind = Some(kind);
+        self.trace_error = None;
+        cx.notify();
+    }
+
+    pub(super) fn render_curves_popup(&self, cx: &mut Context<Self>) -> Div {
+        let muted = design::muted();
+        let foreground = design::text();
+        let query = self
+            .curves_search_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_lowercase();
+        let measurements: Vec<(usize, &TraceData)> = self
+            .tuning_measurements
+            .iter()
+            .enumerate()
+            .filter(|(_, trace)| query.is_empty() || trace.name.to_lowercase().contains(&query))
+            .collect();
+        let targets: Vec<(usize, &TraceData)> = self
+            .builtin_targets
+            .iter()
+            .enumerate()
+            .filter(|(_, target)| query.is_empty() || target.name.to_lowercase().contains(&query))
+            .collect();
+        let palette = design::plot_colors();
+        let mut body = v_flex()
+            .w_full()
+            .id("curves-popup-body")
+            .max_h(px(240.))
+            .flex_col()
+            .gap(px(6.))
+            .overflow_y_scroll()
+            .px(px(6.))
+            .pb(px(6.));
+        if measurements.is_empty() && targets.is_empty() {
+            let empty_text = if query.is_empty() {
+                self.t("editor:curves.empty")
+            } else {
+                self.t("editor:curves.noMatch")
+            };
+            body = body.child(
+                div()
+                    .w_full()
+                    .py(px(20.))
+                    .px(px(8.))
+                    .text_align(TextAlign::Center)
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child(empty_text),
+            );
+        }
+        if !measurements.is_empty() {
+            let group_title = self.t("editor:curves.measurements");
+            let mut group = v_flex().w_full().flex_col().child(
+                div()
+                    .px(px(8.))
+                    .py(px(6.))
+                    .text_size(px(11.))
+                    .font_medium()
+                    .text_color(muted)
+                    .child(format!("{group_title} {}", measurements.len())),
+            );
+            for (display_index, (_index, trace)) in measurements.iter().enumerate() {
+                let checked = self.visible_measurement_ids.contains(&trace.id);
+                let label = self.tr_args("editor:curves.measurementName", &[("name", &trace.name)]);
+                let delete_label = self.tr_args("editor:curves.delete", &[("name", &trace.name)]);
+                let color = palette[display_index % palette.len()];
+                let id_for_toggle = trace.id.clone();
+                let id_for_delete = trace.id.clone();
+                let checkbox = div()
+                    .h(px(16.))
+                    .w(px(16.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(if checked {
+                        design::primary()
+                    } else {
+                        design::input_border()
+                    })
+                    .bg(if checked {
+                        design::primary()
+                    } else {
+                        design::field()
+                    })
+                    .child(
+                        div().opacity(if checked { 1.0 } else { 0.0 }).child(
+                            Icon::new(AssetIcon::Check)
+                                .with_size(px(12.))
+                                .text_color(design::primary_foreground()),
+                        ),
+                    );
+                group = group.child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .rounded(px(6.))
+                        .hover(|style| style.bg(design::accent()))
+                        .child(
+                            Button::new(("curve-row-meas", display_index))
+                                .ghost()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .h(px(36.))
+                                .px(px(8.))
+                                .py(px(6.))
+                                .rounded(px(6.))
+                                .selected(checked)
+                                .accessibility_label(label)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.toggle_measurement_visible(&id_for_toggle, cx);
+                                }))
+                                .child(
+                                    h_flex()
+                                        .w_full()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .child(checkbox)
+                                        .child(div().size(px(6.)).rounded_full().bg(color))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w(px(0.))
+                                                .text_size(px(12.))
+                                                .text_color(foreground)
+                                                .child(trace.name.clone()),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            Button::new(("curve-delete-meas", display_index))
+                                .ghost()
+                                .h(px(28.))
+                                .w(px(28.))
+                                .p(px(0.))
+                                .mr(px(2.))
+                                .rounded(px(6.))
+                                .accessibility_label(delete_label.clone())
+                                .tooltip(delete_label)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.remove_measurement_trace(&id_for_delete, window, cx);
+                                }))
+                                .child(
+                                    Icon::new(AssetIcon::Trash)
+                                        .with_size(px(13.))
+                                        .text_color(muted),
+                                ),
+                        ),
+                );
+            }
+            body = body.child(group);
+        }
+        if !targets.is_empty() {
+            let group_title = self.t("editor:curves.targets");
+            let mut group = v_flex().w_full().flex_col().child(
+                div()
+                    .px(px(8.))
+                    .py(px(6.))
+                    .text_size(px(11.))
+                    .font_medium()
+                    .text_color(muted)
+                    .child(format!("{group_title} {}", targets.len())),
+            );
+            for (display_index, (_index, target)) in targets.iter().enumerate() {
+                let checked = self.active_target_ids.contains(&target.id);
+                let label = self.tr_args("editor:curves.targetName", &[("name", &target.name)]);
+                let color = design::muted();
+                let id_for_toggle = target.id.clone();
+                let is_custom = target.id.starts_with("custom-target:");
+                let id_for_delete = target.id.clone();
+                let checkbox = div()
+                    .h(px(16.))
+                    .w(px(16.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(if checked {
+                        design::primary()
+                    } else {
+                        design::input_border()
+                    })
+                    .bg(if checked {
+                        design::primary()
+                    } else {
+                        design::field()
+                    })
+                    .child(
+                        div().opacity(if checked { 1.0 } else { 0.0 }).child(
+                            Icon::new(AssetIcon::Check)
+                                .with_size(px(12.))
+                                .text_color(design::primary_foreground()),
+                        ),
+                    );
+                let mut row = h_flex()
+                    .w_full()
+                    .items_center()
+                    .rounded(px(6.))
+                    .hover(|style| style.bg(design::accent()))
+                    .child(
+                        Button::new(("curve-row-target", display_index))
+                            .ghost()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .h(px(36.))
+                            .px(px(8.))
+                            .py(px(6.))
+                            .rounded(px(6.))
+                            .selected(checked)
+                            .accessibility_label(label)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_active_target(&id_for_toggle, cx);
+                            }))
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(checkbox)
+                                    .child(div().size(px(6.)).rounded_full().bg(color))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w(px(0.))
+                                            .text_size(px(12.))
+                                            .text_color(foreground)
+                                            .child(target.name.clone()),
+                                    ),
+                            ),
+                    );
+                if is_custom {
+                    let delete_label =
+                        self.tr_args("editor:curves.delete", &[("name", &target.name)]);
+                    row = row.child(
+                        Button::new(("curve-delete-target", display_index))
+                            .ghost()
+                            .h(px(28.))
+                            .w(px(28.))
+                            .p(px(0.))
+                            .mr(px(2.))
+                            .rounded(px(6.))
+                            .accessibility_label(delete_label.clone())
+                            .tooltip(delete_label)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.remove_custom_target(&id_for_delete, window, cx);
+                            }))
+                            .child(
+                                Icon::new(AssetIcon::Trash)
+                                    .with_size(px(13.))
+                                    .text_color(muted),
+                            ),
+                    );
+                }
+                group = group.child(row);
+            }
+            body = body.child(group);
+        }
+        let search_aria = self.t("editor:curves.search");
+        let add_label = self.t("editor:curves.add");
+        let add_icon_label = add_label.clone();
+        v_flex()
+            .absolute()
+            .top(px(44.))
+            .right(px(0.))
+            .w(px(300.))
+            .flex_col()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(design::border_medium())
+            .bg(design::popover())
+            .shadow_md()
+            .child(
+                div()
+                    .px(px(14.))
+                    .pt(px(14.))
+                    .pb(px(10.))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_semibold()
+                            .text_color(design::popover_foreground())
+                            .child(self.t("editor:curves.graphTitle")),
+                    )
+                    .child(
+                        div()
+                            .mt(px(4.))
+                            .text_size(px(12.))
+                            .text_color(muted)
+                            .child(self.t("editor:curves.description")),
+                    ),
+            )
+            .child(
+                div()
+                    .mx(px(10.))
+                    .mb(px(8.))
+                    .h(px(36.))
+                    .relative()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(design::input_border())
+                    .bg(design::field())
+                    .child(
+                        div().absolute().left(px(10.)).top(px(10.)).child(
+                            Icon::new(AssetIcon::Search)
+                                .with_size(px(15.))
+                                .text_color(muted),
+                        ),
+                    )
+                    .child(
+                        Input::new(&self.curves_search_input)
+                            .aria_label(search_aria)
+                            .appearance(false)
+                            .bordered(false)
+                            .focus_bordered(false)
+                            .w_full()
+                            .h_full()
+                            .pl(px(32.))
+                            .pr(px(8.))
+                            .text_size(px(TYPE_LABEL))
+                            .text_color(design::popover_foreground()),
+                    ),
+            )
+            .child(body)
+            .child(
+                div()
+                    .w_full()
+                    .p(px(6.))
+                    .border_t_1()
+                    .border_color(design::border())
+                    .child(
+                        Button::new("curves-add-file")
+                            .ghost()
+                            .w_full()
+                            .h(px(32.))
+                            .px(px(8.))
+                            .rounded(px(6.))
+                            .accessibility_label(add_label.clone())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.close_curves_popover(window, cx);
+                                this.open_trace_modal(window, cx, TraceImportKind::General);
+                            }))
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .child(
+                                        Icon::new(AssetIcon::Plus)
+                                            .with_size(px(16.))
+                                            .text_color(foreground),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(12.))
+                                            .text_color(foreground)
+                                            .child(add_icon_label),
+                                    ),
+                            ),
+                    ),
+            )
+    }
+}

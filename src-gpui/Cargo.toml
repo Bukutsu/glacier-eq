@@ -1,0 +1,24 @@
+[package]
+name = "glacier-eq-gpui"
+version = "0.1.0"
+edition = "2024"
+description = "Native GPUI desktop spike for Glacier EQ (Linux/Windows desktop only)."
+license = "GPL-3.0-only"
+authors = ["Bukutsu"]
+publish = false
+
+[dependencies]
+glacier-core = { path = "../glacier-core" }
+fs2 = "0.4"
+gpui-kit = "1.0.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Keep the spike in its own workspace until it joins the root workspace
+# together with the Linux CI build dependencies (see PLAN.md).
+[workspace]
+resolver = "3"
+
+[features]
+# In-process UI driver for manual/scripted verification; never enabled in releases.
+driver = ["gpui-kit/driver"]

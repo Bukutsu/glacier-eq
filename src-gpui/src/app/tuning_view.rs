@@ -1,0 +1,1062 @@
+// Copyright (c) 2026 Bukutsu
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Tuning workspace ported from TuningPanel.tsx.
+
+use glacier_core::autoeq::{parse_curve_text, run_autoeq};
+use glacier_core::device::capabilities::DESKTOP_DAC_CAPS;
+
+use super::*;
+
+const BUILTIN_TARGET_SOURCES: [(&str, &str); 11] = [
+    (
+        "∆ Harman MoA 2025",
+        include_str!("../../../target_references/∆ Harman MoA 2025.txt"),
+    ),
+    (
+        "Diffuse Field",
+        include_str!("../../../target_references/Diffuse Field.txt"),
+    ),
+    (
+        "Harman IE 2019",
+        include_str!("../../../target_references/Harman IE 2019.txt"),
+    ),
+    (
+        "Harman OE 2018",
+        include_str!("../../../target_references/Harman OE 2018.txt"),
+    ),
+    (
+        "HiFiEndgame",
+        include_str!("../../../target_references/HiFiEndgame.txt"),
+    ),
+    (
+        "HiFiEndgame MKII",
+        include_str!("../../../target_references/HiFiEndgame MKII.txt"),
+    ),
+    (
+        "HiFiEndgame MKIII",
+        include_str!("../../../target_references/HiFiEndgame MKIII.txt"),
+    ),
+    (
+        "IEF Preference 2025",
+        include_str!("../../../target_references/IEF Preference 2025.txt"),
+    ),
+    (
+        "PEQdB Diamond",
+        include_str!("../../../target_references/PEQdB Diamond.txt"),
+    ),
+    (
+        "PEQdB Diamond β",
+        include_str!("../../../target_references/PEQdB Diamond β.txt"),
+    ),
+    (
+        "PEQdB Ultra",
+        include_str!("../../../target_references/PEQdB Ultra.txt"),
+    ),
+];
+
+fn builtin_target_id(name: &str) -> String {
+    let normalized = name
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-");
+    format!("builtin-target:{normalized}")
+}
+
+pub(super) fn load_builtin_targets() -> Vec<TraceData> {
+    let mut targets = Vec::new();
+    for (name, raw) in BUILTIN_TARGET_SOURCES {
+        match parse_curve_text(raw) {
+            Ok(points) => targets.push(TraceData {
+                id: builtin_target_id(name),
+                name: name.to_string(),
+                points: points
+                    .into_iter()
+                    .map(|(freq, db)| (freq as f32, db as f32))
+                    .collect(),
+            }),
+            Err(error) => eprintln!("glacier-eq-gpui: failed to load target {name}: {error}"),
+        }
+    }
+    targets
+}
+
+pub(super) fn target_select_items(
+    targets: &[TraceData],
+    _translator: &Translator,
+) -> Vec<SharedString> {
+    targets
+        .iter()
+        .map(|target| SharedString::from(target.name.clone()))
+        .collect()
+}
+
+pub(super) fn smooth_select_items(translator: &Translator) -> Vec<SharedString> {
+    vec![
+        translator.t("library:tuningPanel.inEar"),
+        translator.t("library:tuningPanel.overEar"),
+        translator.t("library:tuningPanel.off"),
+    ]
+}
+
+pub(super) fn steps_select_items(translator: &Translator) -> Vec<SharedString> {
+    vec![
+        translator.t("library:tuningPanel.fastSteps"),
+        translator.t("library:tuningPanel.thousandSteps"),
+        translator.t("library:tuningPanel.standardSteps"),
+        translator.t("library:tuningPanel.threeThousandSteps"),
+        translator.t("library:tuningPanel.extendedSteps"),
+    ]
+}
+
+pub(super) fn fs_select_items(translator: &Translator) -> Vec<SharedString> {
+    vec![
+        translator.t("library:tuningPanel.sampleRate44100"),
+        translator.t("library:tuningPanel.sampleRate48000"),
+        translator.t("library:tuningPanel.sampleRate96000"),
+    ]
+}
+
+pub(super) fn smooth_label(value: &str, translator: &Translator) -> SharedString {
+    let key = match value {
+        "OE" => "library:tuningPanel.overEar",
+        "None" => "library:tuningPanel.off",
+        _ => "library:tuningPanel.inEar",
+    };
+    translator.t(key)
+}
+
+pub(super) fn steps_label(value: usize, translator: &Translator) -> SharedString {
+    let key = match value {
+        500 => "library:tuningPanel.fastSteps",
+        1000 => "library:tuningPanel.thousandSteps",
+        3000 => "library:tuningPanel.threeThousandSteps",
+        5000 => "library:tuningPanel.extendedSteps",
+        _ => "library:tuningPanel.standardSteps",
+    };
+    translator.t(key)
+}
+
+pub(super) fn fs_label(value: usize, translator: &Translator) -> SharedString {
+    let key = match value {
+        44_100 => "library:tuningPanel.sampleRate44100",
+        48_000 => "library:tuningPanel.sampleRate48000",
+        _ => "library:tuningPanel.sampleRate96000",
+    };
+    translator.t(key)
+}
+
+pub(super) fn target_id_from_label(
+    label: &str,
+    targets: &[TraceData],
+    _translator: &Translator,
+) -> Option<String> {
+    targets
+        .iter()
+        .find(|target| target.name == label)
+        .map(|target| target.id.clone())
+}
+
+pub(super) fn smooth_from_label(label: &str, translator: &Translator) -> Option<&'static str> {
+    for (value, key) in [
+        ("IE", "library:tuningPanel.inEar"),
+        ("OE", "library:tuningPanel.overEar"),
+        ("None", "library:tuningPanel.off"),
+    ] {
+        if translator.text(key, &[]) == label {
+            return Some(value);
+        }
+    }
+    None
+}
+
+pub(super) fn steps_from_label(label: &str, translator: &Translator) -> Option<usize> {
+    for (value, key) in [
+        (500, "library:tuningPanel.fastSteps"),
+        (1000, "library:tuningPanel.thousandSteps"),
+        (2000, "library:tuningPanel.standardSteps"),
+        (3000, "library:tuningPanel.threeThousandSteps"),
+        (5000, "library:tuningPanel.extendedSteps"),
+    ] {
+        if translator.text(key, &[]) == label {
+            return Some(value);
+        }
+    }
+    None
+}
+
+pub(super) fn fs_from_label(label: &str, translator: &Translator) -> Option<usize> {
+    for (value, key) in [
+        (44_100, "library:tuningPanel.sampleRate44100"),
+        (48_000, "library:tuningPanel.sampleRate48000"),
+        (96_000, "library:tuningPanel.sampleRate96000"),
+    ] {
+        if translator.text(key, &[]) == label {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn tuning_select(
+    state: &Entity<SelectState<Vec<SharedString>>>,
+    aria_label: SharedString,
+) -> impl IntoElement {
+    Select::new(state)
+        .accessibility_label(aria_label)
+        .w_full()
+        .h(px(36.))
+        .px(px(10.))
+        .rounded(px(6.))
+        .bg(design::field())
+        .border_color(design::input_border())
+        .text_color(design::text())
+        .text_size(px(TYPE_LABEL))
+}
+
+pub(super) fn legend_swatch(color: Hsla, dashed: bool) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let y = bounds.origin.y + bounds.size.height / 2.0 - px(1.0);
+            if dashed {
+                for index in 0..3 {
+                    let x = bounds.origin.x + px(index as f32 * 8.0);
+                    window.paint_quad(quad(
+                        Bounds {
+                            origin: point(x, y),
+                            size: size(px(4.0), px(2.0)),
+                        },
+                        px(0.0),
+                        color,
+                        px(0.0),
+                        transparent_black(),
+                        Default::default(),
+                    ));
+                }
+            } else {
+                window.paint_quad(quad(
+                    Bounds {
+                        origin: point(bounds.origin.x, y),
+                        size: size(px(24.0), px(2.0)),
+                    },
+                    px(0.0),
+                    color,
+                    px(0.0),
+                    transparent_black(),
+                    Default::default(),
+                ));
+            }
+        },
+    )
+    .w(px(24.))
+    .h(px(8.))
+}
+
+fn legend_item(color: Hsla, dashed: bool, label: SharedString) -> Div {
+    h_flex()
+        .items_center()
+        .gap(px(8.))
+        .min_h(px(20.))
+        .child(legend_swatch(color, dashed))
+        .child(
+            div()
+                .text_size(px(TYPE_CAPTION))
+                .line_height(relative(1.3))
+                .text_color(design::text())
+                .child(label),
+        )
+}
+
+impl GlacierApp {
+    fn tuning_target(&self) -> Option<&TraceData> {
+        self.builtin_targets
+            .iter()
+            .find(|target| target.id == self.tuning_target_id)
+            .or_else(|| self.builtin_targets.first())
+    }
+
+    fn tuning_measurement(&self) -> Option<&TraceData> {
+        let id = self.tuning_measurement_id.as_deref()?;
+        self.tuning_measurements
+            .iter()
+            .find(|measurement| measurement.id == id)
+            .or_else(|| self.tuning_measurements.first())
+    }
+
+    fn step_tuning_bands(&mut self, direction: i8, window: &mut Window, cx: &mut Context<Self>) {
+        let next = (self.tuning_bands as i32 + i32::from(direction)).clamp(1, 10) as usize;
+        if next == self.tuning_bands {
+            return;
+        }
+        self.tuning_bands = next;
+        let value = next.to_string();
+        self.tuning_bands_input.update(cx, |input, cx| {
+            input.set_value(value, window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(super) fn open_tuning_measurement_modal(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_trace_modal(window, cx, TraceImportKind::Measurement);
+    }
+
+    pub(super) fn import_tuning_target(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let options = PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(self.t("library:tuningPanel.importTarget")),
+        };
+        let receiver = {
+            let app: &mut App = cx.borrow_mut();
+            app.prompt_for_paths(options)
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = receiver.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let name = path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Target".to_string());
+            let content = match std::fs::read_to_string(&path) {
+                Ok(content) => content,
+                Err(error) => {
+                    eprintln!("glacier-eq-gpui: failed to read target: {error}");
+                    return;
+                }
+            };
+            let points = match parse_curve_text(&content) {
+                Ok(points) => points
+                    .into_iter()
+                    .map(|(freq, db)| (freq as f32, db as f32))
+                    .collect::<Vec<_>>(),
+                Err(error) => {
+                    eprintln!("glacier-eq-gpui: failed to parse target: {error}");
+                    return;
+                }
+            };
+            let _ = this.update_in(cx, |this, window, cx| {
+                let id = format!("custom-target:{}", this.builtin_targets.len());
+                this.builtin_targets.push(TraceData {
+                    id: id.clone(),
+                    name: name.clone(),
+                    points,
+                });
+                this.tuning_target_id = id.clone();
+                this.active_target_ids = vec![id];
+                let items = target_select_items(&this.builtin_targets, &this.translator);
+                this.tuning_target_select.update(cx, |select, cx| {
+                    select.set_items(items, window, cx);
+                    select.set_selected_value(&SharedString::from(name), window, cx);
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn generate_autoeq(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.draft_pending() {
+            return;
+        }
+        let Some(measurement) = self.tuning_measurement().cloned() else {
+            return;
+        };
+        let Some(target) = self.tuning_target().cloned() else {
+            return;
+        };
+        let measurement_points: Vec<(f64, f64)> = measurement
+            .points
+            .iter()
+            .map(|&(freq, db)| (freq as f64, db as f64))
+            .collect();
+        let target_points: Vec<(f64, f64)> = target
+            .points
+            .iter()
+            .map(|&(freq, db)| (freq as f64, db as f64))
+            .collect();
+        self.tuning_error = None;
+        self.tuning_warnings.clear();
+        let result = run_autoeq(
+            &measurement_points,
+            &target_points,
+            self.tuning_bands,
+            self.tuning_steps,
+            &self.tuning_smooth,
+            self.tuning_fs as f32,
+            Some(&DESKTOP_DAC_CAPS),
+        );
+        match result {
+            Ok(mut peq) => {
+                self.tuning_warnings = peq.clamp_to_capabilities(&DESKTOP_DAC_CAPS);
+                let normalized = self.normalize_active_peq(&peq);
+                self.push_undo_snapshot();
+                self.peq = normalized;
+                let clean_name = |name: &str| {
+                    let without_parens = name.split(" (").next().unwrap_or(name).trim();
+                    without_parens.to_string()
+                };
+                self.selected_preset = format!(
+                    "{} @ {}",
+                    clean_name(&measurement.name),
+                    clean_name(&target.name)
+                );
+                self.active_band = self
+                    .peq
+                    .filters
+                    .iter()
+                    .position(|filter| filter.enabled)
+                    .unwrap_or(0);
+                self.save_as_open = false;
+                self.drag = None;
+                self.input_edit = None;
+                self.slider_gesture = None;
+                self.sync_controls_to_active(window, cx);
+                self.sync_preamp_controls(window, cx);
+                self.recompute();
+                self.show_toast(self.t("library:autoEq.generated"), ToastKind::Success, cx);
+                cx.notify();
+            }
+            Err(error) => {
+                crate::diagnostics::record(
+                    crate::diagnostics::Level::Error,
+                    "autoeq",
+                    format!("AutoEQ failed: {error}"),
+                );
+                let message =
+                    self.tr_args("library:autoEq.couldNotGenerateEQ", &[("error", &error)]);
+                self.tuning_error = Some(message.to_string());
+                self.show_toast(message, ToastKind::Error, cx);
+            }
+        }
+    }
+
+    pub(super) fn render_tuning_main(&self, cx: &mut Context<Self>) -> Div {
+        v_flex()
+            .flex_1()
+            .min_w(px(0.))
+            .h_full()
+            .bg(design::background())
+            .pt(px(56.))
+            .px(px(24.))
+            .pb(px(24.))
+            .gap(px(24.))
+            .child(self.render_header(cx))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .w_full()
+                    .items_start()
+                    .gap(px(16.))
+                    .child(self.render_tuning_graph_card(cx))
+                    .child(self.render_tuning_panel(cx)),
+            )
+    }
+
+    fn render_tuning_graph_card(&self, cx: &mut Context<Self>) -> Div {
+        let colors = GraphColors::from_app(cx);
+        let muted = design::muted();
+        let foreground = design::text();
+        let target = self.tuning_target();
+        let target_label = target
+            .map(|target| SharedString::from(target.name.clone()))
+            .unwrap_or_else(|| self.t("library:tuningPanel.addATargetToContinue"));
+        let graph_traces = self.editor_graph_traces();
+        let legend_target = legend_item(muted, true, target_label);
+        let legend_eq = legend_item(design::plot_curve(), false, self.t("editor:graph.eqCurve"));
+        let curves_label = self.t("editor:curves.title");
+        let curves_count = self.tr_args("editor:curves.shown", &[("count", "1")]);
+        let curves_title = self.t("editor:curves.title");
+        let add_curve_label = self.t("editor:curves.add");
+        let toolbar = h_flex()
+            .items_center()
+            .gap(px(4.))
+            .child(
+                Button::new("tuning-curves")
+                    .ghost()
+                    .h(px(36.))
+                    .px(px(10.))
+                    .rounded(px(6.))
+                    .accessibility_label(curves_title)
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                Icon::new(AssetIcon::Layers)
+                                    .with_size(px(18.))
+                                    .text_color(foreground),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_LABEL))
+                                    .font_medium()
+                                    .text_color(foreground)
+                                    .child(curves_label),
+                            )
+                            .child(
+                                div()
+                                    .h(px(20.))
+                                    .min_w(px(20.))
+                                    .px(px(5.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(px(5.))
+                                    .bg(design::accent())
+                                    .text_size(px(11.))
+                                    .text_color(muted)
+                                    .child((self.builtin_targets.len().min(1)).to_string()),
+                            )
+                            .child(
+                                Icon::new(AssetIcon::ChevronDown)
+                                    .with_size(px(12.))
+                                    .text_color(muted),
+                            ),
+                    ),
+            )
+            .child(
+                Button::new("tuning-add-curve")
+                    .ghost()
+                    .h(px(36.))
+                    .w(px(36.))
+                    .p(px(0.))
+                    .rounded(px(6.))
+                    .accessibility_label(add_curve_label)
+                    .child(
+                        Icon::new(AssetIcon::Plus)
+                            .with_size(px(18.))
+                            .text_color(foreground.opacity(0.78)),
+                    ),
+            );
+        let _ = curves_count;
+        let legend = h_flex()
+            .items_center()
+            .gap(px(16.))
+            .min_w(px(0.))
+            .child(legend_target)
+            .child(legend_eq);
+        let peq = self.peq.clone();
+        let curve = self.curve.clone();
+        let band_curves = self.band_curves.clone();
+        let mono_font = cx.theme().mono_font_family.clone();
+        let canvas = canvas(
+            |_, _, _| {},
+            move |bounds, _, window, cx| {
+                let scene = GraphScene {
+                    peq: &peq,
+                    curve: &curve,
+                    band_curves: &band_curves,
+                    traces: &graph_traces,
+                    active_band: usize::MAX,
+                    show_handles: false,
+                    colors,
+                    mono_font: mono_font.clone(),
+                };
+                graph::paint_graph(bounds, scene, window, cx);
+            },
+        )
+        .size_full();
+        v_flex()
+            .flex_1()
+            .min_w(px(0.))
+            .min_h(px(0.))
+            .h_full()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(design::border())
+            .bg(design::card())
+            .p(px(16.))
+            .gap(px(8.))
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_h(px(36.))
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(legend)
+                    .child(toolbar),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .w_full()
+                    .relative()
+                    .child(canvas),
+            )
+    }
+
+    fn render_tuning_panel(&self, cx: &mut Context<Self>) -> Div {
+        let muted = design::muted();
+        let foreground = design::text();
+        let heading = v_flex()
+            .w_full()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .text_size(px(TYPE_BODY))
+                    .font_semibold()
+                    .line_height(relative(1.5))
+                    .text_color(foreground)
+                    .child(self.t("library:tuningPanel.headphoneTuning")),
+            )
+            .child(
+                div()
+                    .text_size(px(TYPE_SMALL))
+                    .line_height(relative(1.5))
+                    .text_color(muted)
+                    .child(self.t("library:tuningPanel.description")),
+            );
+
+        let add_measurement_label = self.t("library:tuningPanel.addMeasurement");
+        let measurement_field = v_flex().w_full().flex_col().gap(px(8.)).child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .text_size(px(TYPE_LABEL))
+                        .font_medium()
+                        .line_height(relative(1.5))
+                        .text_color(foreground)
+                        .child(self.t("library:tuningPanel.measurement")),
+                )
+                .child(
+                    Button::new("tuning-add-measurement")
+                        .ghost()
+                        .min_h(px(28.))
+                        .h(px(28.))
+                        .px(px(8.))
+                        .rounded(px(6.))
+                        .accessibility_label(add_measurement_label.clone())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_tuning_measurement_modal(window, cx);
+                        }))
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(
+                                    Icon::new(AssetIcon::Plus)
+                                        .with_size(px(14.))
+                                        .text_color(muted),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(TYPE_SMALL))
+                                        .line_height(relative(1.4))
+                                        .text_color(muted)
+                                        .child(add_measurement_label),
+                                ),
+                        ),
+                ),
+        );
+        let measurement_field = if self.tuning_measurement_id.is_some() {
+            let aria = self.t("library:tuningPanel.measurement");
+            measurement_field.child(tuning_select(&self.tuning_measurement_select, aria))
+        } else {
+            measurement_field.child(
+                div()
+                    .text_size(px(TYPE_SMALL))
+                    .line_height(relative(1.5))
+                    .text_color(muted)
+                    .child(self.t("library:tuningPanel.measurementHelp")),
+            )
+        };
+
+        let import_target_label = self.t("library:tuningPanel.importTarget");
+        let target_field = v_flex()
+            .w_full()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(TYPE_LABEL))
+                            .font_medium()
+                            .line_height(relative(1.5))
+                            .text_color(foreground)
+                            .child(self.t("library:tuningPanel.targetCurve")),
+                    )
+                    .child(
+                        Button::new("tuning-import-target")
+                            .ghost()
+                            .min_h(px(28.))
+                            .h(px(28.))
+                            .px(px(8.))
+                            .rounded(px(6.))
+                            .accessibility_label(import_target_label.clone())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.import_tuning_target(window, cx);
+                            }))
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .child(
+                                        Icon::new(AssetIcon::Upload)
+                                            .with_size(px(14.))
+                                            .text_color(muted),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(TYPE_SMALL))
+                                            .line_height(relative(1.4))
+                                            .text_color(muted)
+                                            .child(import_target_label),
+                                    ),
+                            ),
+                    ),
+            )
+            .child(tuning_select(
+                &self.tuning_target_select,
+                self.t("library:tuningPanel.targetCurve"),
+            ));
+
+        let bands_label = self.t("library:tuningPanel.filterBands");
+        let max_bands = "10".to_string();
+        let band_limit = self.tr_args("library:tuningPanel.bandLimit", &[("count", &max_bands)]);
+        let bands_heading = h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .gap(px(0.))
+                    .child(
+                        div()
+                            .text_size(px(TYPE_LABEL))
+                            .font_medium()
+                            .line_height(relative(1.5))
+                            .text_color(foreground)
+                            .child(bands_label.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(TYPE_SMALL))
+                            .line_height(relative(1.5))
+                            .text_color(muted)
+                            .child(band_limit),
+                    ),
+            );
+        let step_minus_disabled = self.tuning_bands <= 1;
+        let step_plus_disabled = self.tuning_bands >= 10;
+        let stepper = h_flex()
+            .h(px(36.))
+            .w(px(112.))
+            .flex_none()
+            .items_center()
+            .p(px(2.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(design::input_border())
+            .bg(design::field())
+            .overflow_hidden()
+            .child(
+                Button::new("tuning-bands-minus")
+                    .ghost()
+                    .disabled(step_minus_disabled)
+                    .h(px(30.))
+                    .w(px(30.))
+                    .min_w(px(30.))
+                    .p(px(0.))
+                    .rounded(px(0.))
+                    .accessibility_label(
+                        self.tr_args("shell:number.decrease", &[("label", &bands_label)]),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.step_tuning_bands(-1, window, cx);
+                    }))
+                    .child(
+                        Icon::new(AssetIcon::Minus)
+                            .with_size(px(16.))
+                            .text_color(muted)
+                            .opacity(if step_minus_disabled { 0.35 } else { 1.0 }),
+                    ),
+            )
+            .child(
+                Input::new(&self.tuning_bands_input)
+                    .aria_label(bands_label.clone())
+                    .appearance(false)
+                    .bordered(false)
+                    .focus_bordered(false)
+                    .flex_1()
+                    .min_w(px(0.))
+                    .h_full()
+                    .px(px(4.))
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_size(px(TYPE_LABEL))
+                    .text_color(foreground)
+                    .text_align(TextAlign::Center),
+            )
+            .child(
+                Button::new("tuning-bands-plus")
+                    .ghost()
+                    .disabled(step_plus_disabled)
+                    .h(px(30.))
+                    .w(px(30.))
+                    .min_w(px(30.))
+                    .p(px(0.))
+                    .rounded(px(0.))
+                    .accessibility_label(
+                        self.tr_args("shell:number.increase", &[("label", &bands_label)]),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.step_tuning_bands(1, window, cx);
+                    }))
+                    .child(
+                        Icon::new(AssetIcon::Plus)
+                            .with_size(px(16.))
+                            .text_color(muted)
+                            .opacity(if step_plus_disabled { 0.35 } else { 1.0 }),
+                    ),
+            );
+        let bands_section = v_flex()
+            .w_full()
+            .flex_col()
+            .gap(px(8.))
+            .child(bands_heading.child(stepper));
+        let mut bands_section = bands_section;
+        if self.tuning_bands <= 5 {
+            bands_section = bands_section.child(
+                div()
+                    .text_size(px(TYPE_SMALL))
+                    .line_height(relative(1.5))
+                    .text_color(muted)
+                    .child(self.t("library:tuningPanel.limitedBandsWarning")),
+            );
+        }
+
+        let advanced_label = self.t("library:tuningPanel.advancedSettings");
+        let advanced_button = Button::new("tuning-advanced-toggle")
+            .ghost()
+            .w_full()
+            .min_h(px(34.))
+            .h(px(34.))
+            .px(px(0.))
+            .rounded(px(6.))
+            .accessibility_label(advanced_label.clone())
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.tuning_advanced_open = !this.tuning_advanced_open;
+                cx.notify();
+            }))
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .text_size(px(TYPE_SMALL))
+                            .line_height(relative(1.4))
+                            .text_color(muted)
+                            .child(advanced_label),
+                    )
+                    .child(
+                        Icon::new(if self.tuning_advanced_open {
+                            AssetIcon::ChevronUp
+                        } else {
+                            AssetIcon::ChevronDown
+                        })
+                        .with_size(px(16.))
+                        .text_color(muted),
+                    ),
+            );
+        let mut advanced = v_flex()
+            .w_full()
+            .flex_col()
+            .gap(px(8.))
+            .child(advanced_button);
+        if self.tuning_advanced_open {
+            let smooth_label = self.t("library:tuningPanel.trebleSmoothing");
+            let steps_label = self.t("library:tuningPanel.optimizerSteps");
+            let fs_label = self.t("library:tuningPanel.sampleRate");
+            advanced = advanced.child(
+                v_flex()
+                    .w_full()
+                    .flex_col()
+                    .gap(px(16.))
+                    .pt(px(12.))
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .flex_col()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_LABEL))
+                                    .font_medium()
+                                    .line_height(relative(1.5))
+                                    .text_color(foreground)
+                                    .child(smooth_label.clone()),
+                            )
+                            .child(tuning_select(&self.tuning_smooth_select, smooth_label)),
+                    )
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .flex_col()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_LABEL))
+                                    .font_medium()
+                                    .line_height(relative(1.5))
+                                    .text_color(foreground)
+                                    .child(steps_label.clone()),
+                            )
+                            .child(tuning_select(&self.tuning_steps_select, steps_label))
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_SMALL))
+                                    .line_height(relative(1.5))
+                                    .text_color(muted)
+                                    .child(self.t("library:tuningPanel.stepsHelp")),
+                            ),
+                    )
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .flex_col()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_LABEL))
+                                    .font_medium()
+                                    .line_height(relative(1.5))
+                                    .text_color(foreground)
+                                    .child(fs_label.clone()),
+                            )
+                            .child(tuning_select(&self.tuning_fs_select, fs_label))
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_SMALL))
+                                    .line_height(relative(1.5))
+                                    .text_color(muted)
+                                    .child(self.t("library:tuningPanel.sampleRateHelp")),
+                            ),
+                    ),
+            );
+        }
+
+        let can_generate = self.tuning_measurement().is_some() && self.tuning_target().is_some();
+        let generate_label = self.t("library:tuningPanel.generateEQ");
+        let destination = if self.tuning_measurement().is_none() {
+            self.t("library:tuningPanel.needsMeasurement")
+        } else if self.tuning_target().is_none() {
+            self.t("library:tuningPanel.needsTarget")
+        } else {
+            self.t("library:tuningPanel.destinationHelp")
+        };
+        let generate = v_flex()
+            .w_full()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                Button::new("tuning-generate")
+                    .primary()
+                    .disabled(!can_generate)
+                    .w_full()
+                    .h(px(36.))
+                    .rounded(px(6.))
+                    .accessibility_label(generate_label.clone())
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.generate_autoeq(window, cx);
+                    }))
+                    .child(generate_label),
+            )
+            .child(
+                div()
+                    .text_size(px(TYPE_SMALL))
+                    .line_height(relative(1.5))
+                    .text_color(muted)
+                    .child(destination),
+            );
+
+        let mut panel = v_flex()
+            .w(px(340.))
+            .flex_none()
+            .min_h(px(0.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(design::border())
+            .bg(design::card())
+            .p(px(16.))
+            .gap(px(16.))
+            .child(heading)
+            .child(measurement_field)
+            .child(target_field)
+            .child(div().w_full().h(px(1.)).bg(design::border()))
+            .child(bands_section)
+            .child(advanced)
+            .child(generate);
+        if let Some(error) = &self.tuning_error {
+            panel = panel.child(
+                div()
+                    .w_full()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(design::destructive_foreground().opacity(0.4))
+                    .px(px(12.))
+                    .py(px(10.))
+                    .text_size(px(TYPE_SMALL))
+                    .line_height(relative(1.5))
+                    .text_color(design::destructive_foreground())
+                    .child(error.clone()),
+            );
+        }
+        if !self.tuning_warnings.is_empty() {
+            let mut warnings_box = v_flex()
+                .w_full()
+                .flex_col()
+                .gap(px(4.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(design::border_subtle())
+                .p(px(12.))
+                .child(
+                    div()
+                        .text_size(px(TYPE_SMALL))
+                        .font_medium()
+                        .text_color(design::text())
+                        .child(self.t("library:tuningPanel.reviewBeforeApplying")),
+                );
+            for warning in &self.tuning_warnings {
+                warnings_box = warnings_box.child(
+                    div()
+                        .text_size(px(TYPE_SMALL))
+                        .line_height(relative(1.5))
+                        .text_color(muted)
+                        .child(format!("• {warning}")),
+                );
+            }
+            panel = panel.child(warnings_box);
+        }
+        panel
+    }
+}
