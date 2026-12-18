@@ -28,6 +28,7 @@ impl GlacierApp {
         let content = v_flex()
             .id("device-content")
             .flex_1()
+            .h_full()
             .min_h(px(0.))
             .min_w(px(0.))
             .overflow_y_scroll()
