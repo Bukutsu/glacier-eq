@@ -261,8 +261,9 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
     val tuningSnackbar = remember { SnackbarHostState() }
     LaunchedEffect(editor.message) {
         if (editor.message.isNotEmpty()) {
-            tuningSnackbar.showSnackbar(editor.message)
+            val text = editor.message
             editor.updateMessage("")
+            tuningSnackbar.showSnackbar(text)
         }
     }
     var showTargetSheet by remember { mutableStateOf(false) }

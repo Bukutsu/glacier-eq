@@ -391,14 +391,14 @@ internal fun ResponseGraph(
             curves.filter { it.visible }.forEach { curve ->
                 val color = if (curve.kind == CurveKind.MEASUREMENT) colors.tertiary else colors.secondary
                 if (curve.kind == CurveKind.MEASUREMENT) {
-                    stroke(curve.points.map { it.first to it.second.toFloat() }, color, 1.5.dp.toPx(), PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
+                    stroke(curve.points.map { it.first to it.second.toFloat() }, color, 1.5.dp.toPx(), PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
                     if (response != null && !bypassed) {
                         stroke(curve.points.map { (freq, db) ->
                             freq to (db + interpolateResponse(shape, freq)).toFloat()
                         }, color, 2.5.dp.toPx())
                     }
                 } else {
-                    stroke(curve.points.map { it.first to it.second.toFloat() }, color, 2.dp.toPx(), PathEffect.dashPathEffect(floatArrayOf(2f, 9f)))
+                    stroke(curve.points.map { it.first to it.second.toFloat() }, color, 2.dp.toPx(), PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 3.5.dp.toPx())))
                 }
             }
             bands.forEachIndexed { index, band ->
@@ -419,7 +419,7 @@ internal fun ResponseGraph(
                 if (index == dragIndex) {
                     val text = band.hz.toString() + " Hz · " + Parameter.Gain.format(band.tenthsDb) + " dB"
                     val textWidth = labelPaint.measureText(text)
-                    val tx = tip.x.coerceIn(left + textWidth / 2, right - textWidth / 2)
+                    val tx = if (textWidth >= right - left) (left + right) / 2 else tip.x.coerceIn(left + textWidth / 2, right - textWidth / 2)
                     val ty = (tip.y - 18.dp.toPx()).coerceAtLeast(top + 12.sp.toPx())
                     drawContext.canvas.nativeCanvas.drawText(text, tx, ty, labelPaint)
                 }

@@ -126,8 +126,9 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
 
     LaunchedEffect(editor.message, tab) {
         if (editor.message.isNotEmpty() && (tab == "eq" || tab == "library" || tab == "device")) {
-            snackbar.showSnackbar(editor.message)
+            val text = editor.message
             editor.updateMessage("")
+            snackbar.showSnackbar(text)
         }
     }
 
@@ -294,12 +295,14 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                 onClose = { tab = lastMainTab },
             )
         } else if (tab == "tuning") {
-            TuningScreen(
-                usb = usb,
-                editor = editor,
-                onBack = { tab = tuningFrom },
-                onUseInEditor = { selectMain("eq") },
-            )
+            stateHolder.SaveableStateProvider("tuning") {
+                TuningScreen(
+                    usb = usb,
+                    editor = editor,
+                    onBack = { tab = tuningFrom },
+                    onUseInEditor = { selectMain("eq") },
+                )
+            }
         } else if (wideWindow) {
             Row(Modifier.fillMaxSize()) {
                 NavigationRail(
@@ -318,7 +321,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                                     }
                                 },
                                 modifier = Modifier.semantics {
-                                    contentDescription = if (session != null) "Save to DAC" else "Save profile"
+                                    contentDescription = if (session != null) "Write to DAC" else "Save profile"
                                 },
                             ) {
                                 Icon(Icons.Filled.Save, contentDescription = null)
