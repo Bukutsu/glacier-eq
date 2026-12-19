@@ -620,14 +620,19 @@ impl GlacierApp {
         let Some(chooser) = self.melody_ui.chooser.as_ref() else {
             return false;
         };
+        if self.hardware_busy {
+            return false;
+        }
         if !chooser.is_melody {
             return true;
         }
-        self.melody_ui.names_loaded && self.melody_ui.names_error.is_none()
+        self.melody_ui.names_loaded
+            && !self.melody_ui.names_loading
+            && self.melody_ui.names_error.is_none()
     }
 
     pub(super) fn confirm_bank_chooser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.bank_chooser_save_enabled() {
+        if self.hardware_busy || !self.bank_chooser_save_enabled() {
             return;
         }
         let Some(chooser) = self.melody_ui.chooser.take() else {

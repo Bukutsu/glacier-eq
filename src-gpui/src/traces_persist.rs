@@ -252,7 +252,11 @@ fn parse_points(value: Option<&Value>) -> Option<Vec<(f32, f32)>> {
         if !freq.is_finite() || !db.is_finite() {
             return None;
         }
-        points.push((freq as f32, db as f32));
+        let (freq, db) = (freq as f32, db as f32);
+        if !freq.is_finite() || !db.is_finite() {
+            return None;
+        }
+        points.push((freq, db));
     }
     let normalized = normalize_points(points);
     if normalized.len() < 2 {

@@ -123,6 +123,7 @@ fn validate_frequencies(frequencies: Vec<f64>) -> Result<Vec<f64>, String> {
         ));
     }
     let mut previous = f64::NEG_INFINITY;
+    let mut previous_f32 = f32::NEG_INFINITY;
     for frequency in &frequencies {
         if !frequency.is_finite() || !(MIN_FREQUENCY..=MAX_FREQUENCY).contains(frequency) {
             return Err(invalid(
@@ -133,6 +134,13 @@ fn validate_frequencies(frequencies: Vec<f64>) -> Result<Vec<f64>, String> {
         if *frequency <= previous {
             return Err(invalid("curves", "frequencies must be strictly increasing"));
         }
+        // Points are stored as f32: frequencies that collapse to the same
+        // f32 would produce duplicate-frequency curves that cannot persist.
+        let as_f32 = *frequency as f32;
+        if !as_f32.is_finite() || as_f32 <= previous_f32 {
+            return Err(invalid("curves", "frequencies must be strictly increasing"));
+        }
+        previous_f32 = as_f32;
         previous = *frequency;
     }
     Ok(frequencies)

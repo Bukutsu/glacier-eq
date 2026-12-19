@@ -436,6 +436,7 @@ pub struct GlacierApp {
     selected_preset: String,
     editor_clean_peq: PEQData,
     builtin_targets: Vec<TraceData>,
+    builtin_target_ids: std::collections::BTreeSet<String>,
     tuning_measurements: Vec<TraceData>,
     visible_measurement_ids: Vec<String>,
     active_target_ids: Vec<String>,
@@ -652,15 +653,33 @@ impl GlacierApp {
     }
 
     pub(super) fn fresh_measurement_id(&mut self) -> String {
-        let id = format!("measurement:{}", self.next_measurement_id);
-        self.next_measurement_id += 1;
-        id
+        loop {
+            let id = format!("measurement:{}", self.next_measurement_id);
+            self.next_measurement_id = self.next_measurement_id.wrapping_add(1);
+            if self.next_measurement_id == 0 {
+                self.next_measurement_id = 1;
+            }
+            if !self
+                .tuning_measurements
+                .iter()
+                .any(|measurement| measurement.id == id)
+            {
+                return id;
+            }
+        }
     }
 
     pub(super) fn fresh_target_id(&mut self) -> String {
-        let id = format!("custom-target:{}", self.next_target_id);
-        self.next_target_id += 1;
-        id
+        loop {
+            let id = format!("custom-target:{}", self.next_target_id);
+            self.next_target_id = self.next_target_id.wrapping_add(1);
+            if self.next_target_id == 0 {
+                self.next_target_id = 1;
+            }
+            if !self.builtin_targets.iter().any(|target| target.id == id) {
+                return id;
+            }
+        }
     }
 
     pub fn new(window: &mut Window, settings: AppSettings, cx: &mut Context<Self>) -> Self {
@@ -847,20 +866,21 @@ impl GlacierApp {
         let (mut persisted_traces, traces_load_report) =
             crate::traces_persist::load(&builtin_id_set);
         builtin_targets.append(&mut persisted_traces.user_targets);
+        let builtin_target_ids = builtin_id_set.clone();
         let next_measurement_id = persisted_traces
             .measurements
             .iter()
             .filter_map(|trace| trace.id.strip_prefix("measurement:"))
             .filter_map(|suffix| suffix.parse::<u64>().ok())
             .max()
-            .map(|max| max + 1)
+            .map(|max| max.saturating_add(1))
             .unwrap_or(1);
         let next_target_id = builtin_targets
             .iter()
             .filter_map(|trace| trace.id.strip_prefix("custom-target:"))
             .filter_map(|suffix| suffix.parse::<u64>().ok())
             .max()
-            .map(|max| max + 1)
+            .map(|max| max.saturating_add(1))
             .unwrap_or(1);
         let tuning_measurement_id = persisted_traces
             .measurements
@@ -1081,6 +1101,7 @@ impl GlacierApp {
             cayin_balance_slider,
             cayin_brightness_slider,
             builtin_targets,
+            builtin_target_ids,
             tuning_measurements: persisted_traces.measurements,
             visible_measurement_ids: persisted_traces.visible_measurement_ids,
             active_target_ids: persisted_traces.active_target_ids,
@@ -1637,7 +1658,7 @@ impl GlacierApp {
         subscriptions.push(cx.subscribe_in(
             &this.tuning_measurement_select,
             window,
-            |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
+            |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
                     && let Some(id) = tuning_view::measurement_id_from_label(
                         label.as_ref(),
@@ -1647,13 +1668,18 @@ impl GlacierApp {
                     this.tuning_measurement_id = Some(id.clone());
                     if this.tuning_reference_measurement_id.as_deref() == Some(id.as_str()) {
                         this.tuning_reference_measurement_id = None;
+                        if !this.tuning_target_id.is_empty() {
+                            this.active_target_ids = vec![this.tuning_target_id.clone()];
+                        }
                     }
                     let mut visible = vec![id];
                     if let Some(reference) = this.tuning_reference_measurement() {
                         visible.push(reference.id.clone());
                     }
                     this.visible_measurement_ids = visible;
+                    this.invalidate_tuning_request();
                     this.persist_traces_or_toast(cx);
+                    this.sync_tuning_target_select(window, cx);
                     cx.notify();
                 }
             },
@@ -1690,6 +1716,7 @@ impl GlacierApp {
                                 this.visible_measurement_ids = vec![measurement_id.clone()];
                             }
                         }
+                        this.invalidate_tuning_request();
                         this.persist_traces_or_toast(cx);
                         cx.notify();
                     }
@@ -2182,7 +2209,7 @@ impl GlacierApp {
             user_targets: self
                 .builtin_targets
                 .iter()
-                .filter(|target| target.id.starts_with("custom-target:"))
+                .filter(|target| !self.builtin_target_ids.contains(&target.id))
                 .cloned()
                 .collect(),
             active_target_ids: self.active_target_ids.clone(),

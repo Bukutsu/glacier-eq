@@ -20,26 +20,29 @@ impl GlacierApp {
         measurements + targets
     }
 
-    fn eq_db_at_frequency(&self, frequency: f32) -> f32 {
-        if self.curve.is_empty() {
+    fn measurement_db_at(points: &[(f32, f32)], frequency: f32) -> f32 {
+        if points.is_empty() {
             return 0.0;
         }
-        if frequency <= self.curve[0].0 {
-            return self.curve[0].1;
+        if frequency <= points[0].0 {
+            return points[0].1;
         }
-        let last = self.curve.len() - 1;
-        if frequency >= self.curve[last].0 {
-            return self.curve[last].1;
+        let last = points.len() - 1;
+        if frequency >= points[last].0 {
+            return points[last].1;
         }
-        let high = self.curve.partition_point(|point| point.0 < frequency);
-        let low = high.saturating_sub(1);
-        let (low_f, low_db) = self.curve[low];
-        let (high_f, high_db) = self.curve[high];
-        let span = high_f.log10() - low_f.log10();
+        let high = points.partition_point(|point| point.0 < frequency);
+        let low = high - 1;
+        let (low_freq, low_db) = points[low];
+        let (high_freq, high_db) = points[high];
+        if high_freq <= low_freq {
+            return high_db;
+        }
+        let span = high_freq.log10() - low_freq.log10();
         if span <= 0.0 {
-            return low_db;
+            return high_db;
         }
-        let ratio = (frequency.log10() - low_f.log10()) / span;
+        let ratio = (frequency.log10() - low_freq.log10()) / span;
         low_db + (high_db - low_db) * ratio
     }
 
@@ -65,10 +68,17 @@ impl GlacierApp {
                     width: 1.2,
                     dashed: false,
                 });
-                let applied = measurement
-                    .points
+                // Evaluate on the EQ response grid so narrow peaks
+                // between sparse measurement samples are not lost.
+                let applied = self
+                    .curve
                     .iter()
-                    .map(|&(frequency, db)| (frequency, db + self.eq_db_at_frequency(frequency)))
+                    .map(|&(frequency, eq_db)| {
+                        (
+                            frequency,
+                            Self::measurement_db_at(&measurement.points, frequency) + eq_db,
+                        )
+                    })
                     .collect();
                 traces.push(graph::GraphTrace {
                     points: applied,
@@ -213,6 +223,7 @@ impl GlacierApp {
         } else {
             self.active_target_ids.push(id.to_string());
         }
+        self.invalidate_tuning_request();
         self.persist_traces_or_toast(cx);
         cx.notify();
     }
@@ -227,6 +238,7 @@ impl GlacierApp {
         } else {
             self.visible_measurement_ids.push(id.to_string());
         }
+        self.invalidate_tuning_request();
         self.persist_traces_or_toast(cx);
         cx.notify();
     }
@@ -481,7 +493,7 @@ impl GlacierApp {
                 let label = self.tr_args("editor:curves.targetName", &[("name", &target.name)]);
                 let color = design::muted();
                 let id_for_toggle = target.id.clone();
-                let is_custom = target.id.starts_with("custom-target:");
+                let is_custom = !self.builtin_target_ids.contains(&target.id);
                 let id_for_delete = target.id.clone();
                 let checkbox = div()
                     .h(px(16.))

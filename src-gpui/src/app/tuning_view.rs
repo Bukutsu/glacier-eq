@@ -533,7 +533,7 @@ impl GlacierApp {
                 let custom_count = this
                     .builtin_targets
                     .iter()
-                    .filter(|target| target.id.starts_with("custom-target:"))
+                    .filter(|target| !this.builtin_target_ids.contains(&target.id))
                     .count();
                 if custom_count >= crate::traces_persist::TRACE_LIBRARY_LIMIT {
                     let limit = crate::traces_persist::TRACE_LIBRARY_LIMIT.to_string();
@@ -1000,7 +1000,7 @@ impl GlacierApp {
                         ),
                 ),
         );
-        let measurement_field = if self.tuning_measurement_id.is_some() {
+        let measurement_field = if !self.tuning_measurements.is_empty() {
             let aria = self.t("library:tuningPanel.measurement");
             measurement_field.child(tuning_select(
                 &self.tuning_measurement_select,
