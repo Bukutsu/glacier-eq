@@ -1,10 +1,14 @@
 package com.bukutsu.glaciereq.dev
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -24,10 +28,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 @Composable
-internal fun DeviceScreen(usb: UsbModel) {
+internal fun DeviceScreen(usb: UsbModel, bottomInset: androidx.compose.ui.unit.Dp = 0.dp) {
     val session = usb.current
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (session == null) {
@@ -46,6 +51,8 @@ private fun DisconnectedDevices(usb: UsbModel) {
     var catalog by remember { mutableStateOf(emptyList<CatalogDevice>()) }
     var catalogError by remember { mutableStateOf("") }
     var catalogDetail by remember { mutableStateOf<CatalogDevice?>(null) }
+    var showCatalog by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = showCatalog) { showCatalog = false }
 
     LaunchedEffect(Unit) {
         val result = withContext(Dispatchers.IO) {
@@ -119,55 +126,85 @@ private fun DisconnectedDevices(usb: UsbModel) {
     }
     HorizontalDivider(Modifier.padding(bottom = 8.dp))
 
-    SectionTitle("Supported devices")
-    Text("EQ support and extra sound controls are separate. A listed model does not guarantee every firmware works.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    OutlinedTextField(
-        value = query,
-        onValueChange = { query = it },
-        label = { Text("Search devices") },
-        placeholder = { Text("Model, family, chip, or USB ID") },
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search devices" },
-    )
-    if (catalogError.isNotEmpty()) Text(catalogError, color = MaterialTheme.colorScheme.error)
-    val shown = catalog.filter { device ->
-        query.isBlank() ||
-            device.name.contains(query, ignoreCase = true) ||
-            device.family.contains(query, ignoreCase = true) ||
-            device.spec?.optString("chip")?.contains(query, ignoreCase = true) == true ||
-            "${device.vid.toString(16)}:${device.pid?.toString(16) ?: ""}".contains(query.replace(":", ""), ignoreCase = true)
-    }
-    Text("${shown.size} of ${catalog.size} models", style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
-    shown.take(120).forEach { device ->
-        Column {
-            Row(
-                Modifier.fillMaxWidth().clickable { catalogDetail = device }
-                    .semantics { contentDescription = "Details for ${device.name}" }
-                    .padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(device.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                    Text(
-                        "${device.vid.toString(16).uppercase().padStart(4, '0')}:${device.pid?.toString(16)?.uppercase()?.padStart(4, '0') ?: "····"}" +
-                            " · " + if (device.hardwareEq) "${device.numBands} EQ bands" else "Sound controls only" +
-                            " · " + device.status.ifBlank { "Registered" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+    if (showCatalog) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { showCatalog = false },
+                modifier = Modifier.semantics { contentDescription = "Back" }) {
+                Icon(Icons.Filled.ArrowBack, contentDescription = null)
+            }
+            Text("Supported devices", style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold)
+        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Search devices") },
+            placeholder = { Text("Model, family, chip, or USB ID") },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search devices" },
+        )
+        if (catalogError.isNotEmpty()) Text(catalogError, color = MaterialTheme.colorScheme.error)
+        val shown = catalog.filter { device ->
+            query.isBlank() ||
+                device.name.contains(query, ignoreCase = true) ||
+                device.family.contains(query, ignoreCase = true) ||
+                device.spec?.optString("chip")?.contains(query, ignoreCase = true) == true ||
+                "${device.vid.toString(16)}:${device.pid?.toString(16) ?: ""}".contains(query.replace(":", ""), ignoreCase = true)
+        }
+        Text("${shown.size} of ${catalog.size} models", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        shown.take(120).forEach { device ->
+            val eqText = if (device.hardwareEq) "${device.numBands} EQ bands" else "Sound controls only"
+            val pidText = device.pid?.let { it.toString(16).uppercase().padStart(4, '0') } ?: "(any PID)"
+            Column {
+                Row(
+                    Modifier.fillMaxWidth().clickable { catalogDetail = device }
+                        .semantics { contentDescription = "Details for ${device.name}" }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(device.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        Text(
+                            "${device.vid.toString(16).uppercase().padStart(4, '0')}:$pidText · $eqText · ${device.status.ifBlank { "Registered" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                    Icon(
+                        Icons.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Icon(
-                    Icons.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                HorizontalDivider()
+            }
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth().clickable { showCatalog = true }
+                .semantics { contentDescription = "Open supported devices" }
+                .padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Supported devices", style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold)
+                Text(
+                    "${catalog.size} models · EQ support and sound controls listed separately",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            HorizontalDivider()
+            Icon(
+                Icons.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
+        HorizontalDivider()
     }
 
     catalogDetail?.let { device ->
@@ -176,7 +213,7 @@ private fun DisconnectedDevices(usb: UsbModel) {
             title = { Text(device.name) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    InfoRow("USB ID", "${device.vid.toString(16).uppercase().padStart(4, '0')}:${device.pid?.toString(16)?.uppercase()?.padStart(4, '0') ?: "····"}")
+                    InfoRow("USB ID", "${device.vid.toString(16).uppercase().padStart(4, '0')}:${device.pid?.toString(16)?.uppercase()?.padStart(4, '0') ?: "(any PID)"}")
                     InfoRow("Family", device.family.ifBlank { "—" })
                     InfoRow("Test status", device.status.ifBlank { "Registered" })
                     InfoRow("Hardware EQ", if (device.hardwareEq) "${device.numBands} bands" else "None")
@@ -206,12 +243,27 @@ private fun ConnectedDevice(usb: UsbModel, session: Connection) {
     var resetControlsConfirm by remember { mutableStateOf(false) }
     var factoryConfirm by remember { mutableStateOf(false) }
 
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "${dac.numBands} bands · ${(dac.sampleRate / 1000).toInt()} kHz",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = { usb.disconnect() }, enabled = !session.writing,
+            modifier = Modifier.heightIn(min = 48.dp)) { Text("Disconnect") }
+    }
+    SecondaryTabRow(selectedTabIndex = listOf("Overview", "Controls", "Maintenance").indexOf(section)) {
+        Tab(selected = section == "Overview", onClick = { section = "Overview" }, text = { Text("Overview") })
+        Tab(selected = section == "Controls", onClick = { section = "Controls" }, text = { Text("Controls") })
+        Tab(selected = section == "Maintenance", onClick = { section = "Maintenance" }, text = { Text("Maintenance") })
+    }
     if (session.controlMessage.isNotEmpty()) {
         Text(session.controlMessage, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    ChipRow(listOf("Overview", "Controls", "Maintenance"), listOf("Overview", "Controls", "Maintenance").indexOf(section)) {
-        section = listOf("Overview", "Controls", "Maintenance")[it]
     }
 
     when (section) {
@@ -282,7 +334,8 @@ private fun ConnectedDevice(usb: UsbModel, session: Connection) {
                 Column(Modifier.weight(1f)) {
                     Text("Reset device controls", style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold)
-                    Text("Resets filter mode, amplifier mode, gain and balance to defaults",
+                    Text("Resets filter mode, amplifier mode, gain and balance to defaults" +
+                        if (dac.simulated) ". Unavailable for the simulated DAC." else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -300,13 +353,19 @@ private fun ConnectedDevice(usb: UsbModel, session: Connection) {
                 Column(Modifier.weight(1f)) {
                     Text("Factory reset", style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold)
-                    Text("Restores the DAC to its factory defaults. This replaces the saved EQ.",
+                    Text("Restores the DAC to its factory defaults. This replaces the saved EQ." +
+                        if (dac.simulated) " Unavailable for the simulated DAC." else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                OutlinedButton(onClick = { factoryConfirm = true },
+                OutlinedButton(
+                    onClick = { factoryConfirm = true },
                     enabled = !session.writing && !dac.simulated,
-                    modifier = Modifier.heightIn(min = 48.dp)) { Text("Factory reset") }
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Factory reset") }
             }
             HorizontalDivider()
             Row(
@@ -322,10 +381,6 @@ private fun ConnectedDevice(usb: UsbModel, session: Connection) {
                 }
                 OutlinedButton(onClick = { usb.disconnect() }, enabled = !session.writing,
                     modifier = Modifier.heightIn(min = 48.dp)) { Text("Disconnect") }
-            }
-            if (dac.simulated) {
-                Text("Reset controls and factory reset are disabled for the simulated DAC.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -345,8 +400,16 @@ private fun ConnectedDevice(usb: UsbModel, session: Connection) {
                             val label = if (dac.controls == "melody") when (id) {
                                 160 -> "User 1"; 161 -> "User 2"; 162 -> "User 3"; else -> "Bank $id"
                             } else "Bank $id"
-                            TextButton(onClick = { resetEqSlot = id }) {
-                                Text(if (resetEqSlot == id) "$label selected" else label)
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .selectable(selected = resetEqSlot == id, role = Role.RadioButton) {
+                                        resetEqSlot = id
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = resetEqSlot == id, onClick = null)
+                                Text(label)
                             }
                         }
                     }

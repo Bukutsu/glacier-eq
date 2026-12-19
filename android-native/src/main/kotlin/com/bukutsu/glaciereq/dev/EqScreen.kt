@@ -1,6 +1,7 @@
 package com.bukutsu.glaciereq.dev
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -40,14 +41,13 @@ import org.json.JSONObject
 
 @Composable
 internal fun EqScreen(
-    usb: UsbModel, editor: EditorModel, onOpenProfiles: () -> Unit,
+    usb: UsbModel, editor: EditorModel, bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val settings = AppStores.settingsOrNull()
     val session = usb.current
     val dac = session?.dac
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    var saveConfirm by remember { mutableStateOf(false) }
     var resetConfirm by remember { mutableStateOf(false) }
     var importDialog by remember { mutableStateOf(false) }
     var curvesDialog by remember { mutableStateOf(false) }
@@ -91,9 +91,6 @@ internal fun EqScreen(
     val selected = editor.selected.coerceIn(0, editor.bands.lastIndex)
     val band = editor.bands[selected]
     val maxBands = dac?.numBands ?: 10
-    val unsavedToDac = session?.reading?.let { reading ->
-        editor.bands != reading.bands || editor.preampTenths != reading.preampTenths
-    } ?: false
 
     fun addBand() {
         if (editor.bands.size >= maxBands) return
@@ -103,35 +100,7 @@ internal fun EqScreen(
     }
 
     @Composable
-    fun GraphOnly() {
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            if (settings?.showGraph != false) {
-                ResponseGraph(
-                    bands = editor.bands,
-                    preampTenths = editor.preampTenths,
-                    bypassed = editor.bypassed,
-                    graphMode = settings?.graphMode ?: "shape",
-                    curves = editor.curves,
-                    dac = dac,
-                    selected = selected,
-                    onSelectBand = { editor.select(it) },
-                    snapFrequency = settings?.snapIso != false,
-                    onBeginBandDrag = { editor.beginTransientEdit() },
-                    onBandDragLive = { index, live -> editor.editBandLive(index, live) },
-                    onEndBandDrag = { editor.endTransientEdit() },
-                    onBypassChange = { editor.updateBypassed(it) },
-                )
-            } else {
-                TextButton(onClick = { settings?.updateShowGraph(true) }) { Text("Show graph") }
-            }
-            session?.reading?.warnings?.forEach { warning ->
-                Text(warning, color = MaterialTheme.colorScheme.error)
-            }
-        }
-    }
-
-    @Composable
-    fun PreampSection() {
+    fun PreampSection(modifier: Modifier = Modifier) {
         val preampRange = dac?.preamp ?: (-160..60)
         val integerPreamp = dac?.integerPreamp == true
         var preampSlider by remember(editor.preampTenths, preampRange) {
@@ -140,20 +109,20 @@ internal fun EqScreen(
             )
         }
         var editing by remember { mutableStateOf(false) }
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Preamp", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    "${Parameter.Gain.format(editor.preampTenths)} dB",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Enter exact value") {
-                        editing = true
-                    }.semantics { contentDescription = "Preamp value" },
-                )
-            }
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+            Text("Preamp", style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "${Parameter.Gain.format(editor.preampTenths)} dB",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.minimumInteractiveComponentSize()
+                    .clickable(role = Role.Button, onClickLabel = "Enter exact value") { editing = true }
+                    .semantics { contentDescription = "Preamp value" }
+                    .padding(horizontal = 8.dp),
+            )
+            Spacer(Modifier.width(4.dp))
             Slider(
                 value = preampSlider,
                 onValueChange = { preampSlider = it },
@@ -165,7 +134,7 @@ internal fun EqScreen(
                     )
                 },
                 valueRange = 0f..1f,
-                modifier = Modifier.fillMaxWidth().semantics {
+                modifier = Modifier.weight(1f).semantics {
                     contentDescription = "Preamp slider"
                     stateDescription = "${Parameter.Gain.format(editor.preampTenths)} dB"
                 },
@@ -211,6 +180,92 @@ internal fun EqScreen(
     }
 
     @Composable
+    fun DraftBanner() {
+            editor.pendingDraft?.let { draft ->
+                Surface(shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.History,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Unfinished EQ from last session",
+                                style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "${draft.bands.size} bands · preamp ${Parameter.Gain.format(draft.preampTenths)} dB",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = { editor.restorePendingDraft() }) { Text("Restore") }
+                        IconButton(
+                            onClick = { editor.discardPendingDraft() },
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .semantics { contentDescription = "Discard draft" },
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = null)
+                        }
+                    }
+                }
+            }
+    }
+
+    @Composable
+    fun GraphOnly() {
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DraftBanner()
+            if (settings?.showGraph != false) {
+                ResponseGraph(
+                    bands = editor.bands,
+                    preampTenths = editor.preampTenths,
+                    bypassed = editor.bypassed,
+                    graphMode = settings?.graphMode ?: "shape",
+                    curves = editor.curves,
+                    dac = dac,
+                    selected = selected,
+                    onSelectBand = { editor.select(it) },
+                    snapFrequency = settings?.snapIso != false,
+                    onBeginBandDrag = { editor.beginTransientEdit() },
+                    onBandDragLive = { index, live -> editor.editBandLive(index, live) },
+                    onEndBandDrag = { editor.endTransientEdit() },
+                )
+            } else {
+                TextButton(onClick = { settings?.updateShowGraph(true) }) { Text("Show graph") }
+            }
+            session?.reading?.warnings?.forEach { warning ->
+                Text(warning, color = MaterialTheme.colorScheme.error)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PreampSection(Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
+                Text("Bypass", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(4.dp))
+                Switch(
+                    checked = editor.bypassed,
+                    onCheckedChange = { editor.updateBypassed(it) },
+                    modifier = Modifier.semantics { contentDescription = "Bypass EQ" },
+                )
+            }
+            if (editor.curves.isNotEmpty()) {
+                AssistChip(
+                    onClick = { curvesDialog = true },
+                    label = { Text("${editor.curves.size} overlays") },
+                    modifier = Modifier.semantics { contentDescription = "Curves and overlays" },
+                )
+            }
+        }
+    }
+
+    @Composable
     fun BandStrip() {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -218,7 +273,7 @@ internal fun EqScreen(
                 BandPicker(editor.bands, selected) { editor.select(it) }
             }
             Spacer(Modifier.width(8.dp))
-            FilledIconButton(
+            FilledTonalIconButton(
                 onClick = { addBand() },
                 enabled = editor.bands.size < maxBands,
                 modifier = Modifier.size(48.dp).semantics { contentDescription = "Add band" },
@@ -232,9 +287,8 @@ internal fun EqScreen(
     fun BandHeader() {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Band ${selected + 1} · ${band.hz} Hz · ${filterTypeLabel(band.type)}",
+                    "Band ${selected + 1}",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
@@ -313,7 +367,7 @@ internal fun EqScreen(
     }
 
     @Composable
-    fun Inspector(modifier: Modifier = Modifier) {
+    fun Inspector(modifier: Modifier = Modifier, scrollable: Boolean = true) {
         val typeCodes = remember(dac) {
             if (dac == null) filterTypeLabels.map { it.first }
             else dac.filterTypes.map { filterTypeCode(it) }
@@ -321,45 +375,10 @@ internal fun EqScreen(
                 .ifEmpty { filterTypeLabels.map { it.first } }
         }
         Column(
-            modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier.then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            editor.pendingDraft?.let { draft ->
-                Surface(shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Filled.History,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Unfinished EQ from last session",
-                                style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "${draft.bands.size} bands · preamp ${Parameter.Gain.format(draft.preampTenths)} dB",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        TextButton(onClick = { editor.restorePendingDraft() }) { Text("Restore") }
-                        IconButton(
-                            onClick = { editor.discardPendingDraft() },
-                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .semantics { contentDescription = "Discard draft" },
-                        ) {
-                            Icon(Icons.Filled.Close, contentDescription = null)
-                        }
-                    }
-                }
-            }
-            PreampSection()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Type", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -394,22 +413,7 @@ internal fun EqScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (settings?.liveApply == true && dac != null) {
-                Text(
-                    if (dac.supportsRamApply) "Live apply is on: edits are auditioned in DAC RAM. Save stores them in flash."
-                    else "Live apply is on, but this DAC does not support RAM apply.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            OutlinedButton(onClick = { curvesDialog = true },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("Curves & overlays (${editor.curves.size})")
-            }
-            Text("Drag a band point on the graph to move it. Tap a value to type an exact number.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(96.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 
@@ -430,59 +434,24 @@ internal fun EqScreen(
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    GraphOnly()
-                    BandStrip()
-                    BandHeader()
-                    Inspector(Modifier.weight(1f))
-                }
-            }
-
-            if (session != null) {
-                val saveEnabled = unsavedToDac && !session.writing
-                ExtendedFloatingActionButton(
-                    onClick = { if (saveEnabled) saveConfirm = true },
-                    icon = {
-                        if (session.writing) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Filled.Save, contentDescription = null)
+                    if (settings?.floatingPreview == false) {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            GraphOnly()
+                            BandStrip()
+                            BandHeader()
+                            Inspector(scrollable = false)
                         }
-                    },
-                    text = { Text(if (session.writing) "Saving…" else "Save to DAC") },
-                    containerColor = if (saveEnabled) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainer,
-                    contentColor = if (saveEnabled) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp)
-                        .then(if (saveEnabled) Modifier else Modifier.semantics { disabled() })
-                        .semantics { contentDescription = "Save to DAC" },
-                )
-            } else {
-                ExtendedFloatingActionButton(
-                    onClick = onOpenProfiles,
-                    icon = { Icon(Icons.Filled.Save, contentDescription = null) },
-                    text = { Text("Save profile") },
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp)
-                        .semantics { contentDescription = "Save profile" },
-                )
+                    } else {
+                        GraphOnly()
+                        BandStrip()
+                        BandHeader()
+                        Inspector(Modifier.weight(1f))
+                    }
+                }
             }
+
     }
 
-    if (saveConfirm && session != null) {
-        SaveToDacDialog(
-            dac = session.dac,
-            verify = settings?.verifyWrites != false,
-            onDismiss = { saveConfirm = false },
-            onConfirm = { slot ->
-                saveConfirm = false
-                val reading = session.reading
-                if (reading != null) {
-                    usb.save(session, reading, editor.bands, editor.preampTenths, slot)
-                    editor.markSaved(editor.profileName)
-                }
-            },
-        )
-    }
     if (resetConfirm) {
         val flatBands = (dac?.let { List(it.numBands) { i -> Band(isoFrequencies.getOrElse(i * 3) { 1000 }, 0, 100) } }
             ?: editor.bands.map { it.copy(tenthsDb = 0, enabled = true) })
@@ -589,8 +558,14 @@ internal fun SaveToDacDialog(
                         val label = if (dac.controls == "melody") when (id) {
                             160 -> "User 1"; 161 -> "User 2"; 162 -> "User 3"; else -> "Bank $id"
                         } else "Bank $id"
-                        TextButton(onClick = { slot = id }) {
-                            Text(if (slot == id) "$label selected" else label)
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .selectable(selected = slot == id, role = Role.RadioButton) { slot = id }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = slot == id, onClick = null)
+                            Text(label)
                         }
                     }
                 }

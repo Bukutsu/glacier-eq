@@ -6,6 +6,9 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -13,9 +16,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -25,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.pow
@@ -79,8 +88,8 @@ internal fun shareText(context: Context, text: String, title: String) {
 
 @Composable
 internal fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+    Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
 }
 
 @Composable
@@ -88,22 +97,28 @@ internal fun SettingSwitchRow(
     title: String, description: String, checked: Boolean, enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, enabled = enabled, onValueChange = onChange)
+            .padding(vertical = 6.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(description, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
 @Composable
 internal fun InfoRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+        Text(label, Modifier.weight(0.4f), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(value, Modifier.weight(0.6f), style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
     }
 }
 
@@ -142,9 +157,9 @@ private fun interpolateResponse(values: FloatArray, freq: Double): Float {
 }
 
 /**
- * Frequency-response graph computed by glacier-core. A filled marker joins the
- * response; measurement curves show the raw trace and, unless bypassed, the
- * corrected trace. Tapping near a band selects it.
+ * Frequency-response graph computed by glacier-core. Axis labels are drawn
+ * on the canvas so they align with the gridlines. Tapping near a band
+ * selects it; dragging a band point moves its frequency and gain.
  */
 @Composable
 internal fun ResponseGraph(
@@ -160,7 +175,6 @@ internal fun ResponseGraph(
     onBeginBandDrag: () -> Unit = {},
     onBandDragLive: (Int, Band) -> Unit = { _, _ -> },
     onEndBandDrag: () -> Unit = {},
-    onBypassChange: ((Boolean) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val bandsState by rememberUpdatedState(bands)
@@ -194,145 +208,186 @@ internal fun ResponseGraph(
     val palette = listOf(colors.primary, Color(0xFFE8912D), Color(0xFF7BC47F), Color(0xFFB07FE8))
 
     Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
-        Column(Modifier.padding(16.dp).clearAndSetSemantics {
-            contentDescription = "Frequency response graph. ${bands.size} bands, preamp " +
-                "${Parameter.Gain.format(preampTenths)} dB${if (bypassed) ", bypassed" else ""}"
-        }) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text(
-                    if (bypassed) "Bypassed — no EQ applied" else "Frequency response",
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.weight(1f),
-                )
-                if (onBypassChange != null) {
-                    Switch(
-                        checked = bypassed,
-                        onCheckedChange = onBypassChange,
-                        modifier = Modifier.semantics { contentDescription = "Bypass EQ" },
-                    )
+        Canvas(
+            Modifier.fillMaxWidth().height(148.dp).padding(16.dp)
+                .clearAndSetSemantics {
+                    contentDescription = "Frequency response graph. ${bands.size} bands, preamp " +
+                        "${Parameter.Gain.format(preampTenths)} dB${if (bypassed) ", bypassed" else ""}. " +
+                        "Drag a band point to move it."
                 }
-            }
-            Row(Modifier.padding(top = 8.dp)) {
-                Column(Modifier.height(136.dp).width(36.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    horizontalAlignment = androidx.compose.ui.Alignment.End) {
-                    Text("+$extent", style = MaterialTheme.typography.labelMedium)
-                    Text("0", style = MaterialTheme.typography.labelMedium)
-                    Text("−$extent", style = MaterialTheme.typography.labelMedium)
-                }
-                Canvas(
-                    Modifier.weight(1f).height(116.dp).padding(horizontal = 8.dp)
-                        .pointerInput(bands) {
-                            detectTapGestures { offset ->
-                                val x = offset.x / size.width.coerceAtLeast(1)
-                                var best = -1
-                                var bestDistance = Double.MAX_VALUE
-                                bands.forEachIndexed { index, band ->
-                                    val bandX = log10(band.hz / 20.0) / 3.0
-                                    val distance = abs(bandX - x)
-                                    if (distance < bestDistance) { bestDistance = distance; best = index }
-                                }
-                                if (best >= 0) onSelectBand(best)
-                            }
+                .pointerInput(bandsState) {
+                    val left = 34.dp.toPx()
+                    val plotWidth = (size.width - left - 6.dp.toPx()).coerceAtLeast(1f)
+                    fun fractionX(offsetX: Float) = ((offsetX - left) / plotWidth).coerceIn(0f, 1f)
+                    detectTapGestures { offset ->
+                        val x = fractionX(offset.x)
+                        var best = -1
+                        var bestDistance = Double.MAX_VALUE
+                        bandsState.forEachIndexed { index, band ->
+                            val bandX = log10(band.hz / 20.0) / 3.0
+                            val distance = abs(bandX - x)
+                            if (distance < bestDistance) { bestDistance = distance; best = index }
                         }
-                        .pointerInput(bandsState) {
-                            detectDragGestures(
-                                onDragStart = { offset ->
-                                    val x = offset.x / size.width.coerceAtLeast(1)
-                                    var best = -1
-                                    var bestDistance = Double.MAX_VALUE
-                                    bandsState.forEachIndexed { index, band ->
-                                        val bandX = log10(band.hz / 20.0) / 3.0
-                                        val distance = kotlin.math.abs(bandX - x)
-                                        if (distance < bestDistance) { bestDistance = distance; best = index }
-                                    }
-                                    dragIndex = best.takeIf { it >= 0 }
-                                    if (best >= 0) {
-                                        onSelectBand(best)
-                                        onBeginBandDrag()
-                                    }
-                                },
-                                onDragEnd = {
-                                    dragIndex = null
-                                    onEndBandDrag()
-                                },
-                                onDragCancel = {
-                                    dragIndex = null
-                                    onEndBandDrag()
-                                },
-                            ) { change, dragAmount ->
-                                val index = dragIndex ?: return@detectDragGestures
-                                val band = bandsState.getOrNull(index) ?: return@detectDragGestures
-                                val width = size.width.coerceAtLeast(1)
-                                val height = size.height.coerceAtLeast(1)
-                                val gainLimits = dacState?.gain ?: Parameter.Gain.range
-                                val freqLimits = dacState?.frequency ?: Parameter.Frequency.range
-                                val gainDelta = (-dragAmount.y / height * 2 * extentState * 10).roundToInt()
-                                val freqFactor = 10.0.pow(dragAmount.x / width * 3.0)
-                                val newHz = (band.hz * freqFactor).roundToInt().coerceIn(freqLimits)
-                                val newBand = band.copy(
-                                    hz = if (snapState) snapToIso(newHz) else newHz,
-                                    tenthsDb = (band.tenthsDb + gainDelta).coerceIn(gainLimits),
-                                )
-                                if (newBand != band) onBandDragLive(index, newBand)
-                                change.consume()
+                        if (best >= 0) onSelectBand(best)
+                    }
+                }
+                .pointerInput(bandsState) {
+                    val left = 34.dp.toPx()
+                    val plotWidth = (size.width - left - 6.dp.toPx()).coerceAtLeast(1f)
+                    val plotHeight = (size.height - 10.dp.toPx() - 22.dp.toPx()).coerceAtLeast(1f)
+                    fun fractionX(offsetX: Float) = ((offsetX - left) / plotWidth).coerceIn(0f, 1f)
+                    detectDragGestures(
+                        onDragStart = { offset ->
+                            val x = fractionX(offset.x)
+                            var best = -1
+                            var bestDistance = Double.MAX_VALUE
+                            bandsState.forEachIndexed { index, band ->
+                                val bandX = log10(band.hz / 20.0) / 3.0
+                                val distance = kotlin.math.abs(bandX - x)
+                                if (distance < bestDistance) { bestDistance = distance; best = index }
+                            }
+                            dragIndex = best.takeIf { it >= 0 }
+                            if (best >= 0) {
+                                onSelectBand(best)
+                                onBeginBandDrag()
                             }
                         },
-                ) {
-                    val grid = colors.onSurface.copy(alpha = 0.16f)
-                    fun yFor(db: Float): Float = center.y * (1f - db / extent)
-                    for (i in 0..4) {
-                        val y = size.height * i / 4
-                        drawLine(if (i == 2) colors.onSurfaceVariant else grid,
-                            Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                        onDragEnd = {
+                            dragIndex = null
+                            onEndBandDrag()
+                        },
+                        onDragCancel = {
+                            dragIndex = null
+                            onEndBandDrag()
+                        },
+                    ) { change, dragAmount ->
+                        val index = dragIndex ?: return@detectDragGestures
+                        val band = bandsState.getOrNull(index) ?: return@detectDragGestures
+                        val gainLimits = dacState?.gain ?: Parameter.Gain.range
+                        val freqLimits = dacState?.frequency ?: Parameter.Frequency.range
+                        val gainDelta = (-dragAmount.y / plotHeight * 2 * extentState * 10).roundToInt()
+                        val freqFactor = 10.0.pow(dragAmount.x / plotWidth * 3.0)
+                        val newHz = (band.hz * freqFactor).roundToInt().coerceIn(freqLimits)
+                        val newBand = band.copy(
+                            hz = if (snapState) snapToIso(newHz) else newHz,
+                            tenthsDb = (band.tenthsDb + gainDelta).coerceIn(gainLimits),
+                        )
+                        if (newBand != band) onBandDragLive(index, newBand)
+                        change.consume()
                     }
-                    for (i in 0..3) {
-                        val x = size.width * i / 3
-                        drawLine(grid, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
-                    }
-                    fun xFor(freq: Double): Float = (size.width * log10(freq / 20.0) / 3.0).toFloat()
-                    fun stroke(pointsDb: List<Pair<Double, Float>>, color: androidx.compose.ui.graphics.Color, width: Float) {
-                        if (pointsDb.size < 2) return
-                        val path = Path()
-                        pointsDb.forEachIndexed { index, (freq, db) ->
-                            val point = Offset(xFor(freq), yFor(db))
-                            if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
-                        }
-                        drawPath(path, color, style = Stroke(width))
-                    }
+                },
+        ) {
+            val left = 34.dp.toPx()
+            val right = size.width - 6.dp.toPx()
+            val top = 10.dp.toPx()
+            val bottom = size.height - 22.dp.toPx()
+            val plotWidth = right - left
+            val plotHeight = bottom - top
+            val grid = colors.onSurface.copy(alpha = 0.16f)
+            fun yFor(db: Float): Float = top + plotHeight / 2 * (1f - db / extent)
+            fun xFor(freq: Double): Float = left + plotWidth * (log10(freq / 20.0) / 3.0).toFloat()
+            for (i in 0..4) {
+                val y = top + plotHeight * i / 4
+                drawLine(if (i == 2) colors.onSurfaceVariant else grid,
+                    Offset(left, y), Offset(right, y), 1.dp.toPx())
+            }
+            for (i in 0..3) {
+                val x = left + plotWidth * i / 3
+                drawLine(grid, Offset(x, top), Offset(x, bottom), 1.dp.toPx())
+            }
+            val labelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = colors.onSurfaceVariant.toArgb()
+                textSize = 11.sp.toPx()
+                typeface = android.graphics.Typeface.DEFAULT
+            }
+            for ((db, text) in listOf(extent.toFloat() to "+$extent", 0f to "0", -extent.toFloat() to "−$extent")) {
+                labelPaint.textAlign = android.graphics.Paint.Align.RIGHT
+                drawContext.canvas.nativeCanvas.drawText(
+                    text, left - 6.dp.toPx(), yFor(db) + labelPaint.textSize * 0.35f, labelPaint,
+                )
+            }
+            labelPaint.textAlign = android.graphics.Paint.Align.CENTER
+            for ((freq, text) in listOf(20.0 to "20 Hz", 200.0 to "200", 2000.0 to "2k", 20000.0 to "20 kHz")) {
+                drawContext.canvas.nativeCanvas.drawText(
+                    text, xFor(freq), size.height - 6.dp.toPx(), labelPaint,
+                )
+            }
+            fun stroke(pointsDb: List<Pair<Double, Float>>, color: Color, width: Float) {
+                if (pointsDb.size < 2) return
+                val path = Path()
+                pointsDb.forEachIndexed { index, (freq, db) ->
+                    val point = Offset(xFor(freq), yFor(db))
+                    if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+                }
+                drawPath(path, color, style = Stroke(width))
+            }
+            if (response != null && !bypassed) {
+                stroke(List(points) { graphFreq(it, points) to shape[it] }, colors.primary, 3.dp.toPx())
+            }
+            curves.filter { it.visible }.forEachIndexed { curveIndex, curve ->
+                val color = palette[(curveIndex + 1) % palette.size]
+                if (curve.kind == CurveKind.MEASUREMENT) {
+                    stroke(curve.points.map { it.first to it.second.toFloat() }, color, 1.5.dp.toPx())
                     if (response != null && !bypassed) {
-                        stroke(List(points) { graphFreq(it, points) to shape[it] }, colors.primary, 3.dp.toPx())
+                        stroke(curve.points.map { (freq, db) ->
+                            freq to (db + interpolateResponse(shape, freq)).toFloat()
+                        }, color, 2.5.dp.toPx())
                     }
-                    curves.filter { it.visible }.forEachIndexed { curveIndex, curve ->
-                        val color = palette[(curveIndex + 1) % palette.size]
-                        if (curve.kind == CurveKind.MEASUREMENT) {
-                            stroke(curve.points.map { it.first to it.second.toFloat() }, color, 1.5.dp.toPx())
-                            if (response != null && !bypassed) {
-                                stroke(curve.points.map { (freq, db) ->
-                                    freq to (db + interpolateResponse(shape, freq)).toFloat()
-                                }, color, 2.5.dp.toPx())
-                            }
-                        } else {
-                            stroke(curve.points.map { it.first to it.second.toFloat() }, color, 2.dp.toPx())
-                        }
-                    }
-                    bands.forEachIndexed { index, band ->
-                        val x = xFor(band.hz.toDouble())
-                        val tip = Offset(x, yFor(shape.getOrElse(
-                            (log10(band.hz / 20.0) / 3.0 * (points - 1)).toInt().coerceIn(0, points - 1)) { 0f }))
-                        val active = index == selected
-                        val color = if (!band.enabled) colors.outline else if (active) colors.primary else colors.onSurfaceVariant
-                        drawCircle(color, if (active) 6.dp.toPx() else 3.5.dp.toPx(), tip,
-                            style = if (band.enabled) androidx.compose.ui.graphics.drawscope.Fill else Stroke(2.dp.toPx()))
-                        if (active) drawCircle(color, 10.dp.toPx(), tip, style = Stroke(2.dp.toPx()))
-                    }
+                } else {
+                    stroke(curve.points.map { it.first to it.second.toFloat() }, color, 2.dp.toPx())
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(start = 36.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("20 Hz", style = MaterialTheme.typography.labelMedium)
-                Text("200", style = MaterialTheme.typography.labelMedium)
-                Text("2k", style = MaterialTheme.typography.labelMedium)
-                Text("20 kHz", style = MaterialTheme.typography.labelMedium)
+            bands.forEachIndexed { index, band ->
+                val x = xFor(band.hz.toDouble())
+                val tip = Offset(x, yFor(shape.getOrElse(
+                    (log10(band.hz / 20.0) / 3.0 * (points - 1)).toInt().coerceIn(0, points - 1)) { 0f }))
+                val active = index == selected
+                val color = if (!band.enabled) colors.outline else if (active) colors.primary else colors.onSurfaceVariant
+                drawCircle(color, if (active) 6.dp.toPx() else 3.5.dp.toPx(), tip,
+                    style = if (band.enabled) androidx.compose.ui.graphics.drawscope.Fill else Stroke(2.dp.toPx()))
+                if (active) drawCircle(color, 10.dp.toPx(), tip, style = Stroke(2.dp.toPx()))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BandPicker(bands: List<Band>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        bands.forEachIndexed { index, band ->
+            val active = index == selected
+            val colors = MaterialTheme.colorScheme
+            Surface(
+                shape = if (active) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.large,
+                color = if (active) colors.primary else colors.surfaceContainer,
+            ) {
+                Box(
+                    Modifier.width(76.dp).height(56.dp)
+                        .selectable(active, role = Role.RadioButton) { onSelect(index) }
+                        .semantics {
+                            contentDescription = "Band ${index + 1}, ${band.hz} Hz, " +
+                                "${Parameter.Gain.format(band.tenthsDb)} dB"
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        Modifier.clearAndSetSemantics {},
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            "${index + 1}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active) colors.onPrimary else colors.onSurface,
+                        )
+                        Text(
+                            if (band.hz >= 1000) "${band.hz / 1000.0}k Hz".replace(".0k", "k") else "${band.hz} Hz",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (active) colors.onPrimary else colors.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }

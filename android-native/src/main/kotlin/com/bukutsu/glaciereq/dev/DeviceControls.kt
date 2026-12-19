@@ -1,9 +1,13 @@
 package com.bukutsu.glaciereq.dev
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
@@ -279,19 +283,20 @@ private fun MelodyControls(
         "Switches playback immediately and keeps the editor unchanged. The device cannot reliably report its current preset.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    presets.chunked(3).forEach { row ->
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            row.forEach { (value, label) ->
-                OutlinedButton(
-                    onClick = {
-                        usb.executeControl(
-                            session,
-                            JSONObject().put("command", "melody_control").put("value", value),
-                        ) { }
-                    },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text(label) }
-            }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        presets.forEach { (value, label) ->
+            AssistChip(
+                onClick = {
+                    usb.executeControl(
+                        session,
+                        JSONObject().put("command", "melody_control").put("value", value),
+                    ) { }
+                },
+                label = { Text(label) },
+            )
         }
     }
     SectionTitle("User banks")
@@ -305,8 +310,23 @@ private fun MelodyControls(
                 Text(names[slot]?.takeIf { it.isNotBlank() } ?: "No name read yet",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onClick = { renameSlot = slot }) { Text("Rename") }
-            TextButton(onClick = { resetSlot = slot }) { Text("Reset to flat") }
+            var bankMenu by remember(slot) { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { bankMenu = true },
+                    modifier = Modifier.semantics { contentDescription = "Bank actions" }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = null)
+                }
+                DropdownMenu(expanded = bankMenu, onDismissRequest = { bankMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Rename") },
+                        onClick = { bankMenu = false; renameSlot = slot },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Reset to flat") },
+                        onClick = { bankMenu = false; resetSlot = slot },
+                    )
+                }
+            }
         }
     }
     renameSlot?.let { slot ->

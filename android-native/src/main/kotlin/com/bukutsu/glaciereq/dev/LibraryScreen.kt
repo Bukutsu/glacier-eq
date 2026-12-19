@@ -18,31 +18,21 @@ internal fun LibraryScreen(
     editor: EditorModel,
     section: String,
     onSectionChange: (String) -> Unit,
+    bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     onOpenEq: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = section == "Profiles",
-                onClick = { onSectionChange("Profiles") },
-                label = { Text("Profiles") },
-                modifier = Modifier.weight(1f).semantics { contentDescription = "Profiles" },
-            )
-            FilterChip(
-                selected = section == "Tuning",
-                onClick = { onSectionChange("Tuning") },
-                label = { Text("Tuning") },
-                modifier = Modifier.weight(1f).semantics { contentDescription = "Tuning" },
-            )
+        SecondaryTabRow(selectedTabIndex = if (section == "Tuning") 1 else 0) {
+            Tab(selected = section == "Profiles", onClick = { onSectionChange("Profiles") },
+                text = { Text("Profiles") })
+            Tab(selected = section == "Tuning", onClick = { onSectionChange("Tuning") },
+                text = { Text("Tuning") })
         }
         Box(Modifier.weight(1f)) {
             if (section == "Tuning") {
-                TuningScreen(usb, editor)
+                TuningScreen(usb, editor, bottomInset)
             } else {
-                ProfilesScreen(usb, editor, onOpenEq)
+                ProfilesScreen(usb, editor, onOpenEq, bottomInset)
             }
         }
     }

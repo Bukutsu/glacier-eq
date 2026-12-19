@@ -25,19 +25,17 @@ internal fun BandControls(
     band: Band, dac: Dac?, snapFrequency: Boolean = false, onChange: (Band) -> Unit,
 ) {
     val snap: (Int) -> Int = { if (snapFrequency) snapToIso(it) else it }
-    var tab by rememberSaveable { mutableIntStateOfCompat(0) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ChipRow(listOf("Frequency", "Gain", "Q factor"), tab) { tab = it }
-        when (tab) {
-            0 -> Control(Parameter.Frequency, band.hz, dac?.frequency ?: Parameter.Frequency.range, logScale = true) {
-                onChange(band.copy(hz = snap(it)))
-            }
-            1 -> Control(Parameter.Gain, band.tenthsDb, dac?.gain ?: Parameter.Gain.range) {
-                onChange(band.copy(tenthsDb = it))
-            }
-            else -> Control(Parameter.Quality, band.hundredthsQ, dac?.quality ?: Parameter.Quality.range, logScale = true) {
-                onChange(band.copy(hundredthsQ = it))
-            }
+    Column {
+        Control(Parameter.Frequency, band.hz, dac?.frequency ?: Parameter.Frequency.range, logScale = true) {
+            onChange(band.copy(hz = snap(it)))
+        }
+        HorizontalDivider()
+        Control(Parameter.Gain, band.tenthsDb, dac?.gain ?: Parameter.Gain.range) {
+            onChange(band.copy(tenthsDb = it))
+        }
+        HorizontalDivider()
+        Control(Parameter.Quality, band.hundredthsQ, dac?.quality ?: Parameter.Quality.range, logScale = true) {
+            onChange(band.copy(hundredthsQ = it))
         }
     }
 }
@@ -68,8 +66,10 @@ private fun Control(
                 Modifier.weight(1f).heightIn(min = 48.dp)
                     .clickable(role = Role.Button, onClickLabel = "Enter exact value") { editing = true },
             ) {
-                Text(parameter.label, style = MaterialTheme.typography.labelLarge)
-                Text(value, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                Text(parameter.label, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value, style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface)
             }
         }
         Slider(

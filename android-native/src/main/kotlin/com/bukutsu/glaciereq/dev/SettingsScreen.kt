@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,7 +19,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -42,14 +46,45 @@ private fun setUsbAttachAlias(context: Context, enabled: Boolean) {
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit) {
+internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose: () -> Unit) {
     val settings = AppStores.settingsOrNull()
     var section by rememberSaveable { mutableStateOf("root") }
     BackHandler(enabled = section != "root") { section = "root" }
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val sectionTitle = when (section) {
+        "general" -> "Behavior & audio"
+        "appearance" -> "Interface & theme"
+        "diagnostics" -> "Diagnostics & permissions"
+        "about" -> "About"
+        else -> "Settings"
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(sectionTitle) },
+                navigationIcon = {
+                    IconButton(
+                        onClick = { if (section != "root") section = "root" else onClose() },
+                        modifier = Modifier.semantics { contentDescription = "Back" },
+                    ) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = null)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+                scrollBehavior = scrollBehavior,
+            )
+        },
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+    ) { padding ->
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         when (section) {
@@ -97,6 +132,7 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit) {
         }
         Spacer(Modifier.height(24.dp))
     }
+    }
 }
 
 @Composable
@@ -122,25 +158,12 @@ private fun SettingsLink(title: String, description: String, onClick: () -> Unit
 }
 
 @Composable
-private fun SectionHeader(title: String, onBack: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack,
-            modifier = Modifier.semantics { contentDescription = "Back" }) {
-            Icon(Icons.Filled.ArrowBack, contentDescription = null)
-        }
-        Text(title, style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
 private fun GeneralSection(settings: SettingsStore?, dac: Dac?, onBack: () -> Unit) {
     val context = LocalContext.current
     if (settings == null) {
         Text("Settings unavailable.")
         return
     }
-    SectionHeader("Behavior & audio", onBack)
     SettingSwitchRow(
         title = "Read EQ on connection",
         description = "Read EQ automatically when a DAC connects.",
@@ -197,15 +220,6 @@ private fun GeneralSection(settings: SettingsStore?, dac: Dac?, onBack: () -> Un
         checked = settings.floatingPreview,
         onChange = { settings.updateFloatingPreview(it) },
     )
-    SectionTitle("Keyboard shortcuts")
-    listOf(
-        "Ctrl/⌘ Z" to "Undo",
-        "Ctrl/⌘ Shift Z or Ctrl/⌘ Y" to "Redo",
-        "Ctrl/⌘ S" to "Save profile",
-        "Ctrl/⌘ R" to "Read EQ from DAC",
-        "Ctrl/⌘ Shift R" to "Reset EQ",
-        "Ctrl/⌘ Enter" to "Write EQ to DAC",
-    ).forEach { (keys, label) -> InfoRow(label, keys) }
 }
 
 @Composable
@@ -214,19 +228,20 @@ private fun AppearanceSection(settings: SettingsStore?, onBack: () -> Unit) {
         Text("Settings unavailable.")
         return
     }
-    SectionHeader("Interface & theme", onBack)
-    Text("Color theme", style = MaterialTheme.typography.titleMedium)
+    SectionTitle("Color theme")
     Text("Select the app color scheme. Material You uses your wallpaper colors on Android 12 and newer.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Column(Modifier.padding(vertical = 4.dp)) {
+    Column(Modifier.padding(vertical = 4.dp).selectableGroup()) {
         themeOptions.forEach { option ->
             Row(
                 Modifier.fillMaxWidth()
-                    .clickable { settings.updateTheme(option.id) }
-                    .semantics { contentDescription = option.label },
+                    .selectable(
+                        selected = settings.theme == option.id,
+                        role = Role.RadioButton,
+                    ) { settings.updateTheme(option.id) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RadioButton(selected = settings.theme == option.id, onClick = { settings.updateTheme(option.id) })
+                RadioButton(selected = settings.theme == option.id, onClick = null)
                 Column(Modifier.weight(1f)) {
                     Text(option.label)
                     Text(option.description, style = MaterialTheme.typography.bodySmall,
@@ -235,7 +250,7 @@ private fun AppearanceSection(settings: SettingsStore?, onBack: () -> Unit) {
             }
         }
     }
-    Text("Graph view mode", style = MaterialTheme.typography.titleMedium)
+    SectionTitle("Graph view mode")
     Text("Shape normalizes curves at 1 kHz. Level shows absolute dB output.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     ChipRow(listOf("Shape", "Level"), if (settings.graphMode == "level") 1 else 0) { index ->
@@ -252,7 +267,6 @@ private fun DiagnosticsSection(usb: UsbModel, onBack: () -> Unit) {
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
     val manager = remember { context.getSystemService(android.hardware.usb.UsbManager::class.java) }
 
-    SectionHeader("Diagnostics & permissions", onBack)
     Text("USB host mode", style = MaterialTheme.typography.titleMedium)
     Text(
         if (manager != null) "Available on this device. Glacier asks Android for permission before opening a DAC."
@@ -307,7 +321,6 @@ private fun DiagnosticsSection(usb: UsbModel, onBack: () -> Unit) {
 @Composable
 private fun AboutSection(onOpenDeviceTab: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
-    SectionHeader("About", onBack)
     Text("About Glacier EQ", style = MaterialTheme.typography.titleLarge)
     Text("Parametric equalizer and hardware DSP controller for USB DACs.",
         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -338,22 +351,5 @@ private fun AboutSection(onOpenDeviceTab: () -> Unit, onBack: () -> Unit) {
 
 @Composable
 private fun LinkRow(title: String, description: String, onClick: () -> Unit) {
-    Column {
-        Row(
-            Modifier.fillMaxWidth().clickable(onClick = onClick)
-                .semantics { contentDescription = title }
-                .padding(vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold)
-                Text(description, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        HorizontalDivider()
-    }
+    SettingsLink(title, description, onClick)
 }

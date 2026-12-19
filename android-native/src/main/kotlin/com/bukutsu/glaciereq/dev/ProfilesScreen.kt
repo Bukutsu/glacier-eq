@@ -36,7 +36,7 @@ private fun profileSummary(profile: StoredProfile): String {
 }
 
 @Composable
-internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> Unit) {
+internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> Unit, bottomInset: androidx.compose.ui.unit.Dp = 0.dp) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -78,7 +78,7 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         // Current editor EQ as one quiet row. Primary action is Save;
@@ -142,9 +142,9 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
 
         var libraryMenu by remember { mutableStateOf(false) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Your library", style = MaterialTheme.typography.titleMedium,
+            Text("Saved profiles", style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("${profiles.size} saved", style = MaterialTheme.typography.bodySmall,
+            Text("${profiles.size}", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Box {
                 IconButton(onClick = { libraryMenu = true },
@@ -167,6 +167,7 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
                 }
             }
         }
+        if (profiles.size > 5) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
@@ -182,21 +183,20 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
             singleLine = true,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search profiles" },
         )
+        }
 
         // Built-in flat profile, as a plain list row.
         Row(
             Modifier.fillMaxWidth().clickable {
-                editor.load(flatBands, 0, "Flat (bypass)")
-                editor.updateMessage("Flat EQ loaded into the editor.")
+                loadTarget = StoredProfile("Flat", 0, bandsToJson(flatBands, 0).toString())
             }.padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Flat (bypass)", style = MaterialTheme.typography.titleSmall)
-                Text("All bands at 0 dB · Built in", style = MaterialTheme.typography.bodySmall,
+                Text("Flat", style = MaterialTheme.typography.titleSmall)
+                Text("Built in · all bands 0 dB", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("Load", color = MaterialTheme.colorScheme.primary)
         }
         HorizontalDivider()
 
@@ -207,6 +207,12 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 16.dp),
             )
+            if (profiles.isEmpty()) {
+                Row {
+                    TextButton(onClick = { importFile() }) { Text("Import file") }
+                    TextButton(onClick = { pasteDialog = true }) { Text("Paste EQ") }
+                }
+            }
             if (query.isNotEmpty()) {
                 TextButton(onClick = { query = "" }) { Text("Clear search") }
             }
@@ -406,7 +412,7 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
 }
 
 @Composable
-private fun ProfileNameDialog(
+internal fun ProfileNameDialog(
     title: String, initial: String, help: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf(initial) }

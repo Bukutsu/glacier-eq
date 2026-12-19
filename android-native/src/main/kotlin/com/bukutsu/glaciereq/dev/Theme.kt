@@ -5,6 +5,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 
 internal data class ThemeOption(val id: String, val label: String, val description: String)
@@ -24,17 +25,53 @@ internal val themeOptions = listOf(
 
 private fun palette(
     primary: Color, onPrimary: Color, surface: Color, onSurface: Color, dark: Boolean,
-): ColorScheme = if (dark) darkColorScheme(
-    primary = primary, onPrimary = onPrimary, background = surface, onBackground = onSurface,
-    surface = surface, onSurface = onSurface, surfaceContainer = surface.copy(alpha = 0.92f),
-    onSurfaceVariant = onSurface.copy(alpha = 0.72f), secondary = primary.copy(alpha = 0.8f),
-    tertiary = primary.copy(alpha = 0.65f),
-) else lightColorScheme(
-    primary = primary, onPrimary = onPrimary, background = surface, onBackground = onSurface,
-    surface = surface, onSurface = onSurface, surfaceContainer = surface.copy(alpha = 0.96f),
-    onSurfaceVariant = onSurface.copy(alpha = 0.72f), secondary = primary.copy(alpha = 0.8f),
-    tertiary = primary.copy(alpha = 0.65f),
-)
+): ColorScheme {
+    fun blend(target: Color, fraction: Float) = lerp(surface, target, fraction)
+    val primaryContainer = blend(primary, 0.25f)
+    val onPrimaryContainer = lerp(onSurface, primary, 0.3f)
+    val secondaryContainer = blend(primary, 0.12f)
+    val tertiaryContainer = blend(primary, 0.18f)
+    val surfaceVariant = blend(onSurface, 0.06f)
+    val onSurfaceVariant = blend(onSurface, 0.72f)
+    val outline = blend(onSurface, 0.35f)
+    val outlineVariant = blend(onSurface, 0.18f)
+    val containerLowest = blend(onSurface, 0.02f)
+    val containerLow = blend(onSurface, 0.04f)
+    val container = blend(onSurface, 0.06f)
+    val containerHigh = blend(onSurface, 0.09f)
+    val containerHighest = blend(onSurface, 0.12f)
+    return if (dark) darkColorScheme(
+        primary = primary, onPrimary = onPrimary,
+        primaryContainer = primaryContainer, onPrimaryContainer = onPrimaryContainer,
+        secondary = blend(primary, 0.55f), onSecondary = onPrimary,
+        secondaryContainer = secondaryContainer, onSecondaryContainer = onSurface,
+        tertiary = blend(primary, 0.35f), onTertiary = onPrimary,
+        tertiaryContainer = tertiaryContainer, onTertiaryContainer = onSurface,
+        background = surface, onBackground = onSurface,
+        surface = surface, onSurface = onSurface,
+        surfaceVariant = surfaceVariant, onSurfaceVariant = onSurfaceVariant,
+        surfaceContainerLowest = containerLowest, surfaceContainerLow = containerLow,
+        surfaceContainer = container, surfaceContainerHigh = containerHigh,
+        surfaceContainerHighest = containerHighest,
+        outline = outline, outlineVariant = outlineVariant,
+        inverseSurface = onSurface, inverseOnSurface = surface,
+    ) else lightColorScheme(
+        primary = primary, onPrimary = onPrimary,
+        primaryContainer = primaryContainer, onPrimaryContainer = onPrimaryContainer,
+        secondary = blend(primary, 0.55f), onSecondary = onPrimary,
+        secondaryContainer = secondaryContainer, onSecondaryContainer = onSurface,
+        tertiary = blend(primary, 0.35f), onTertiary = onPrimary,
+        tertiaryContainer = tertiaryContainer, onTertiaryContainer = onSurface,
+        background = surface, onBackground = onSurface,
+        surface = surface, onSurface = onSurface,
+        surfaceVariant = surfaceVariant, onSurfaceVariant = onSurfaceVariant,
+        surfaceContainerLowest = containerLowest, surfaceContainerLow = containerLow,
+        surfaceContainer = container, surfaceContainerHigh = containerHigh,
+        surfaceContainerHighest = containerHighest,
+        outline = outline, outlineVariant = outlineVariant,
+        inverseSurface = onSurface, inverseOnSurface = surface,
+    )
+}
 
 @Composable
 internal fun glacierScheme(theme: String): ColorScheme {

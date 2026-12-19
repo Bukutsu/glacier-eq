@@ -6,12 +6,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -48,8 +48,9 @@ private fun normalizeAt1k(points: List<Pair<Double, Double>>): List<Pair<Double,
     return points.map { it.first to it.second - reference }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TuningScreen(usb: UsbModel, editor: EditorModel) {
+internal fun TuningScreen(usb: UsbModel, editor: EditorModel, bottomInset: androidx.compose.ui.unit.Dp = 0.dp) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dac = usb.current?.dac
@@ -156,7 +157,6 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel) {
         }
     }
 
-    var pickerFor by remember { mutableStateOf<CurveKind?>(null) }
 
     fun generate() {
         val meas = measurement ?: return
@@ -179,10 +179,10 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel) {
     Column(Modifier.fillMaxSize()) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Headphone tuning", style = MaterialTheme.typography.titleMedium,
+            Text("Headphone tuning", style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold)
             Text(
                 "Moves a measurement toward a target curve, fitted to your DAC when one is connected.",
@@ -190,48 +190,72 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Measurement", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(104.dp))
-                OutlinedButton(
-                    onClick = { pickerFor = CurveKind.MEASUREMENT },
-                    modifier = Modifier.weight(1f).semantics { contentDescription = "Measurement picker" },
-                ) {
-                    Text(
-                        measurement?.name ?: "None loaded",
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f),
+            var measExpanded by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(expanded = measExpanded, onExpandedChange = { measExpanded = it }) {
+                OutlinedTextField(
+                    value = measurement?.name ?: "None loaded",
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Measurement") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = measExpanded) },
+                    modifier = Modifier.fillMaxWidth()
+                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        .semantics { contentDescription = "Measurement picker" },
+                    singleLine = true,
+                )
+                ExposedDropdownMenu(expanded = measExpanded, onDismissRequest = { measExpanded = false }) {
+                    measurements.forEach { curve ->
+                        DropdownMenuItem(
+                            text = { Text(curve.name, maxLines = 1) },
+                            onClick = {
+                                measurementName = curve.name
+                                measExpanded = false
+                            },
+                        )
+                    }
+                    if (measurements.isNotEmpty()) HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Import file…") },
+                        onClick = {
+                            measExpanded = false
+                            importKind = CurveKind.MEASUREMENT
+                            importFile()
+                        },
                     )
-                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
-                }
-                IconButton(
-                    onClick = { importKind = CurveKind.MEASUREMENT; importFile() },
-                    modifier = Modifier.semantics { contentDescription = "Import measurement file" },
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Target curve", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(104.dp))
-                OutlinedButton(
-                    onClick = { pickerFor = CurveKind.TARGET },
-                    modifier = Modifier.weight(1f).semantics { contentDescription = "Target picker" },
-                ) {
-                    Text(
-                        target?.name ?: "None loaded",
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f),
+            var targetExpanded by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(expanded = targetExpanded, onExpandedChange = { targetExpanded = it }) {
+                OutlinedTextField(
+                    value = target?.name ?: "None loaded",
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Target curve") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = targetExpanded) },
+                    modifier = Modifier.fillMaxWidth()
+                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        .semantics { contentDescription = "Target picker" },
+                    singleLine = true,
+                )
+                ExposedDropdownMenu(expanded = targetExpanded, onDismissRequest = { targetExpanded = false }) {
+                    targets.forEach { curve ->
+                        DropdownMenuItem(
+                            text = { Text(curve.name, maxLines = 1) },
+                            onClick = {
+                                targetName = curve.name
+                                targetExpanded = false
+                            },
+                        )
+                    }
+                    if (targets.isNotEmpty()) HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Import file…") },
+                        onClick = {
+                            targetExpanded = false
+                            importKind = CurveKind.TARGET
+                            importFile()
+                        },
                     )
-                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
-                }
-                IconButton(
-                    onClick = { importKind = CurveKind.TARGET; importFile() },
-                    modifier = Modifier.semantics { contentDescription = "Import target file" },
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
                 }
             }
 
@@ -245,13 +269,11 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (onlineMessage.isNotEmpty()) Text(onlineMessage, style = MaterialTheme.typography.bodySmall)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = { downloadDatabase() }, enabled = !onlineBusy,
-                    modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(if (onlineReady) "Download again" else "Download database")
-                }
-                if (onlineBusy) CircularProgressIndicator(Modifier.size(24.dp))
+            OutlinedButton(onClick = { downloadDatabase() }, enabled = !onlineBusy,
+                modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(if (onlineReady) "Download again" else "Download database")
             }
+            if (onlineBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (onlineReady) {
                 OutlinedTextField(
                     value = onlineQuery,
@@ -273,7 +295,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel) {
             }
 
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            Text("Settings", style = MaterialTheme.typography.titleMedium,
+            Text("Fit options", style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Filter bands", Modifier.weight(1f))
@@ -292,12 +314,19 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel) {
             )
             if (dac != null && bands < dac.numBands) {
                 Text("Fewer bands than your DAC supports — the fit will be rougher.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().clickable { advanced = !advanced }.padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text("Advanced settings", Modifier.weight(1f))
-                TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide" else "Show") }
+                Icon(
+                    Icons.Filled.KeyboardArrowDown,
+                    contentDescription = if (advanced) "Hide advanced settings" else "Show advanced settings",
+                    modifier = Modifier.graphicsLayer(rotationZ = if (advanced) 180f else 0f),
+                )
             }
             if (advanced) {
                 Text("Treble smoothing", style = MaterialTheme.typography.labelLarge)
@@ -347,7 +376,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
             shadowElevation = 3.dp,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(bottom = bottomInset),
         ) {
             Row(
                 Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -380,52 +409,4 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel) {
         }
     }
 
-    pickerFor?.let { kind ->
-        val options = if (kind == CurveKind.MEASUREMENT) measurements else targets
-        val effective = if (kind == CurveKind.MEASUREMENT) measurement else target
-        AlertDialog(
-            onDismissRequest = { pickerFor = null },
-            title = { Text(if (kind == CurveKind.MEASUREMENT) "Measurement" else "Target curve") },
-            text = {
-                Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).selectableGroup(),
-                ) {
-                    if (options.isEmpty()) {
-                        Text(
-                            "No ${if (kind == CurveKind.MEASUREMENT) "measurement" else "target"} loaded yet.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    options.forEach { curve ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable {
-                                if (kind == CurveKind.MEASUREMENT) measurementName = curve.name
-                                else targetName = curve.name
-                                pickerFor = null
-                            },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = effective?.name == curve.name,
-                                onClick = {
-                                    if (kind == CurveKind.MEASUREMENT) measurementName = curve.name
-                                    else targetName = curve.name
-                                    pickerFor = null
-                                },
-                            )
-                            Text(curve.name, Modifier.weight(1f), maxLines = 1)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    pickerFor = null
-                    importKind = kind
-                    importFile()
-                }) { Text("Import file…") }
-            },
-            dismissButton = { TextButton(onClick = { pickerFor = null }) { Text("Close") } },
-        )
-    }
 }
