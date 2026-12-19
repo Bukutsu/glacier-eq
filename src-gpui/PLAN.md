@@ -147,7 +147,13 @@ around each of those failure modes instead of rediscovering them.
   catalogs (namespace keys, interpolation, plural rules, English fallback);
   `assets/glacier-themes.json` and `src/themes.rs` are checked-in static theme
   definitions mirrored from the TS CSS custom properties for all 8 desktop
-  themes (no generator step required).
+  themes (no generator step required). All scrolling goes through the shared
+  `design::v_scroll` helper (visible scrollbar, bounded-height invariant
+  documented on the helper); `scripts/check-scrolling.sh` bans raw GPUI
+  overflow scrolling, and the headless harness in `src/headless_tests.rs`
+  (`cargo test headless_scroll`, GPUI test platform — no display or window)
+  verifies Tuning scrolling at short heights in both layouts, graph-legend
+  placement above the plot, and draft-popover anchoring under its chip.
   Theme selection updates both GPUI Kit controls and custom-painted surfaces,
   with Auto following window appearance. `settings.rs` reads/writes the same
   `settings.json` shape/location as Tauri (atomic write, lock, extra fields,

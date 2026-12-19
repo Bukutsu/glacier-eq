@@ -2459,12 +2459,10 @@ impl GlacierApp {
                             ),
                     )
                     .child(
-                        v_flex()
-                            .id("device-chooser-scroll")
+                        design::v_scroll("device-chooser-scroll")
                             .w_full()
                             .flex_1()
                             .min_h(px(0.))
-                            .overflow_y_scroll()
                             .p(px(16.))
                             .gap(px(16.))
                             .child(

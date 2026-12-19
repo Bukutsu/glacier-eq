@@ -25,13 +25,11 @@ fn signed_range_number(value: f64) -> String {
 impl GlacierApp {
     pub(super) fn render_device_main(&self, cx: &mut Context<Self>) -> Div {
         let summary = self.render_device_summary(cx);
-        let content = v_flex()
-            .id("device-content")
+        let content = design::v_scroll("device-content")
             .flex_1()
             .h_full()
             .min_h(px(0.))
             .min_w(px(0.))
-            .overflow_y_scroll()
             .gap(px(24.))
             .child(summary)
             .child(self.render_device_section_content(cx));

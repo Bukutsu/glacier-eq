@@ -637,17 +637,12 @@ impl GlacierApp {
 
             let results = self.online.results.clone();
             let loading_device = self.online.loading_device.clone();
-            let mut results_box = v_flex()
-                .id("trace-results-scroll")
+            let mut results_scroll = design::v_scroll("trace-results-scroll")
                 .w_full()
-                .h(px(240.))
-                .overflow_y_scroll()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(design::border_subtle())
-                .bg(design::bg_dark());
+                .flex_1()
+                .min_h(px(0.));
             if loading_manifest || search_pending {
-                results_box = results_box.child(
+                results_scroll = results_scroll.child(
                     div()
                         .w_full()
                         .py(px(24.))
@@ -661,7 +656,7 @@ impl GlacierApp {
                         }),
                 );
             } else if query_empty {
-                results_box = results_box.child(
+                results_scroll = results_scroll.child(
                     v_flex()
                         .w_full()
                         .items_center()
@@ -692,7 +687,7 @@ impl GlacierApp {
                         ),
                 );
             } else if results.is_empty() {
-                results_box = results_box.child(
+                results_scroll = results_scroll.child(
                     v_flex()
                         .w_full()
                         .items_center()
@@ -719,7 +714,7 @@ impl GlacierApp {
                 );
             } else {
                 if results.iter().any(|device| device.quality.is_some()) {
-                    results_box = results_box.child(
+                    results_scroll = results_scroll.child(
                         div()
                             .w_full()
                             .px(px(10.))
@@ -818,10 +813,23 @@ impl GlacierApp {
                                 }))
                                 .child(button_text),
                         );
-                    results_box = results_box.child(row);
+                    results_scroll = results_scroll.child(row);
                 }
             }
-            search_children.push(results_box.into_any_element());
+            search_children.push(
+                v_flex()
+                    .w_full()
+                    .h(px(240.))
+                    .flex_none()
+                    .flex_col()
+                    .overflow_hidden()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(design::border_subtle())
+                    .bg(design::bg_dark())
+                    .child(results_scroll)
+                    .into_any_element(),
+            );
         } else if loading_manifest {
             search_children.push(
                 div()
@@ -1123,7 +1131,7 @@ impl GlacierApp {
                     .w(px(640.))
                     .max_w(px(640.))
                     .max_h(relative(0.85))
-                    .overflow_y_scroll()
+                    .overflow_hidden()
                     .rounded(px(10.))
                     .border_1()
                     .border_color(design::border())
@@ -1165,7 +1173,12 @@ impl GlacierApp {
                                     ),
                             ),
                     )
-                    .child(body),
+                    .child(
+                        design::v_scroll("trace-modal-scroll")
+                            .flex_1()
+                            .min_h(px(0.))
+                            .child(body),
+                    ),
             )
             .into_any_element()
     }

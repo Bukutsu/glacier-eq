@@ -12,6 +12,7 @@
 
 use std::sync::{LazyLock, RwLock};
 
+use gpui_kit::component::scroll::{Scrollable, ScrollableElement as _};
 use gpui_kit::*;
 
 use crate::themes::{self, PaletteDef as Palette, THEMES};
@@ -37,6 +38,21 @@ pub fn set_palette(palette: Palette) {
     *ACTIVE_PALETTE
         .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = palette;
+}
+
+/// Bounded vertical scroll region with a visible scrollbar.
+///
+/// INVARIANT: the region must have a bounded height — flex_1 + min_h(0)
+/// inside a bounded column, h_full inside a bounded parent, a fixed h,
+/// or max_h. An auto-height region grows with its content and never
+/// scrolls, silently clipping whatever overflows. Keep border/background
+/// chrome on a parent wrapper so it stays fixed while the content scrolls.
+///
+/// Every scrolling area in this app must go through this helper; raw GPUI
+/// overflow scroll calls are banned outside this function (enforced by
+/// scripts/check-scrolling.sh).
+pub fn v_scroll(id: &'static str) -> Scrollable<Stateful<Div>> {
+    div().id(id).flex_col().overflow_y_scrollbar().id(id)
 }
 
 pub fn current_theme_id() -> &'static str {

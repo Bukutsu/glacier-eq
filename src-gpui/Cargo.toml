@@ -19,6 +19,9 @@ minisign-verify = "0.2"
 base64 = "0.22"
 semver = "1"
 
+[dev-dependencies]
+gpui-kit = { version = "1.0.0", features = ["test-support"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

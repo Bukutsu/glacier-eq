@@ -532,13 +532,11 @@ impl GlacierApp {
             .child(self.render_header(cx))
             .child({
                 if self.compact {
-                    let mut content = v_flex()
-                        .id("tuning-compact-scroll")
+                    let mut content = design::v_scroll("tuning-compact-scroll")
                         .flex_1()
                         .min_h(px(0.))
                         .w_full()
-                        .gap(px(16.))
-                        .overflow_y_scroll();
+                        .gap(px(16.));
                     if self.show_graph {
                         content = content.child(
                             div()
@@ -1108,19 +1106,9 @@ impl GlacierApp {
                     .child(destination),
             );
 
-        let mut panel = v_flex();
-        panel = if self.compact {
-            panel.w_full()
-        } else {
-            panel.w(px(340.))
-        };
-        panel = panel
-            .flex_none()
-            .min_h(px(0.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(design::border())
-            .bg(design::card())
+        let mut content = v_flex()
+            .w_full()
+            .flex_col()
             .p(px(16.))
             .gap(px(16.))
             .child(heading)
@@ -1131,7 +1119,7 @@ impl GlacierApp {
             .child(advanced)
             .child(generate);
         if let Some(error) = &self.tuning_error {
-            panel = panel.child(
+            content = content.child(
                 div()
                     .w_full()
                     .rounded(px(6.))
@@ -1170,8 +1158,41 @@ impl GlacierApp {
                         .child(format!("• {warning}")),
                 );
             }
-            panel = panel.child(warnings_box);
+            content = content.child(warnings_box);
         }
-        panel
+        if self.compact {
+            // The compact page scroller owns scrolling; the card just clips
+            // its rounded corners to the content.
+            v_flex()
+                .w_full()
+                .flex_none()
+                .overflow_hidden()
+                .rounded(px(10.))
+                .border_1()
+                .border_color(design::border())
+                .bg(design::card())
+                .child(content)
+        } else {
+            // Bounded card: the panel owns its own scroll region so a tall
+            // panel (e.g. Advanced open) scrolls inside the card instead of
+            // overflowing the window.
+            v_flex()
+                .w(px(340.))
+                .h_full()
+                .min_h(px(0.))
+                .flex_none()
+                .flex_col()
+                .overflow_hidden()
+                .rounded(px(10.))
+                .border_1()
+                .border_color(design::border())
+                .bg(design::card())
+                .child(
+                    design::v_scroll("tuning-panel-scroll")
+                        .flex_1()
+                        .min_h(px(0.))
+                        .child(content),
+                )
+        }
     }
 }

@@ -16,6 +16,8 @@ mod eq;
 mod fsutil;
 mod graph;
 mod hardware;
+#[cfg(test)]
+mod headless_tests;
 mod i18n;
 mod online_db;
 mod settings;

@@ -92,15 +92,14 @@ impl GlacierApp {
         }
         let palette = design::plot_colors();
         let mut legend = h_flex()
-            .absolute()
-            .top(px(12.))
-            .left(px(16.))
-            .max_w(px(620.))
+            .id("graph-legend")
+            .test_support()
+            .flex_1()
+            .min_w(px(0.))
             .flex_wrap()
             .items_center()
             .gap(px(6.))
-            .gap_x(px(12.))
-            .py(px(4.));
+            .gap_x(px(12.));
         let item = |color: Hsla, dashed: bool, label: SharedString, muted_text: bool| {
             h_flex()
                 .items_center()
@@ -272,13 +271,10 @@ impl GlacierApp {
             .filter(|(_, target)| query.is_empty() || target.name.to_lowercase().contains(&query))
             .collect();
         let palette = design::plot_colors();
-        let mut body = v_flex()
+        let mut body = design::v_scroll("curves-popup-body")
             .w_full()
-            .id("curves-popup-body")
             .max_h(px(240.))
-            .flex_col()
             .gap(px(6.))
-            .overflow_y_scroll()
             .px(px(6.))
             .pb(px(6.));
         if measurements.is_empty() && targets.is_empty() {

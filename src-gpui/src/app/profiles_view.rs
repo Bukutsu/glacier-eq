@@ -1080,12 +1080,9 @@ impl GlacierApp {
             .filter(|filter| filter.enabled)
             .collect();
         if !active_filters.is_empty() {
-            let mut list = v_flex()
-                .id("import-filter-list")
+            let mut list = design::v_scroll("import-filter-list")
                 .w_full()
-                .flex_col()
                 .max_h(px(160.))
-                .overflow_y_scroll()
                 .gap(px(4.));
             for filter in active_filters {
                 let type_name = self.import_type_name(filter.filter_type);
@@ -1123,12 +1120,9 @@ impl GlacierApp {
             );
         }
         if !import.warnings.is_empty() {
-            let mut warnings_list = v_flex()
-                .id("import-warnings-list")
+            let mut warnings_list = design::v_scroll("import-warnings-list")
                 .w_full()
-                .flex_col()
                 .max_h(px(120.))
-                .overflow_y_scroll()
                 .gap(px(4.));
             for warning in &import.warnings {
                 warnings_list = warnings_list.child(
@@ -1261,7 +1255,12 @@ impl GlacierApp {
                                     ),
                             ),
                     )
-                    .child(body),
+                    .child(
+                        design::v_scroll("import-profile-scroll")
+                            .flex_1()
+                            .min_h(px(0.))
+                            .child(body),
+                    ),
             )
             .into_any_element()
     }
@@ -1586,12 +1585,10 @@ impl GlacierApp {
             .gap(px(24.))
             .child(self.render_header(cx))
             .child(
-                v_flex()
-                    .id("profiles-scroll")
+                design::v_scroll("profiles-scroll")
                     .flex_1()
                     .min_h(px(0.))
                     .w_full()
-                    .overflow_y_scroll()
                     .child(if self.compact {
                         v_flex()
                             .w_full()
@@ -1868,11 +1865,9 @@ impl GlacierApp {
         let _ = has_dac_banks;
         library
             .child(
-                v_flex()
+                design::v_scroll("profile-list-scroll")
                     .w_full()
-                    .id("profile-list-scroll")
                     .max_h(px(440.))
-                    .overflow_y_scroll()
                     .child(list),
             )
             .child(
@@ -2518,7 +2513,12 @@ impl GlacierApp {
                                     ),
                             ),
                     )
-                    .child(body),
+                    .child(
+                        design::v_scroll("rename-profile-scroll")
+                            .flex_1()
+                            .min_h(px(0.))
+                            .child(body),
+                    ),
             )
             .into_any_element()
     }

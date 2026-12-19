@@ -56,11 +56,6 @@ impl GlacierApp {
         }
     }
 
-    fn close_draft_popover(&mut self, cx: &mut Context<Self>) {
-        self.draft_popover_open = false;
-        cx.notify();
-    }
-
     fn restore_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pending) = self.draft_recovery.pending().cloned() else {
             return;
@@ -140,7 +135,7 @@ impl GlacierApp {
         } else {
             self.t("editor:draft.unfinished")
         };
-        Button::new("draft-recovery-chip")
+        let chip = Button::new("draft-recovery-chip")
             .ghost()
             .h(px(22.))
             .px(px(8.))
@@ -151,10 +146,7 @@ impl GlacierApp {
             .flex_none()
             .accessibility_label(label)
             .tooltip(title)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.draft_popover_open = !this.draft_popover_open;
-                cx.notify();
-            }))
+            .selected(self.draft_popover_open)
             .child(
                 h_flex()
                     .items_center()
@@ -191,87 +183,78 @@ impl GlacierApp {
                             .with_size(px(13.))
                             .text_color(warning),
                     ),
-            )
-            .into_any_element()
-    }
-
-    pub(super) fn render_draft_popover(&self, cx: &mut Context<Self>) -> AnyElement {
-        if !self.draft_popover_open || !self.draft_recovery.is_pending() {
-            return div().into_any_element();
-        }
-        let invalid = matches!(self.draft_recovery, draft::DraftRecovery::Invalid);
-        let title = if invalid {
+            );
+        let panel_title = if invalid {
             self.t("editor:draft.unreadableTitle")
         } else {
             self.t("editor:draft.restoreTitle")
         };
-        let description = if invalid {
+        let panel_description = if invalid {
             self.t("editor:draft.unreadableDescription")
         } else {
             self.t("editor:draft.description")
         };
         let restore_label = self.t("editor:draft.restore");
         let discard_label = self.t("editor:draft.discard");
-        let mut buttons = h_flex().items_center().gap(px(8.)).mt(px(12.));
-        if !invalid {
-            buttons = buttons.child(
-                Button::new("draft-restore")
-                    .secondary()
-                    .h(px(36.))
-                    .px(px(12.))
-                    .rounded(px(6.))
-                    .accessibility_label(restore_label.clone())
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.restore_draft(window, cx);
-                    }))
-                    .child(restore_label),
-            );
-        }
-        buttons = buttons.child(
-            Button::new("draft-discard")
-                .ghost()
-                .h(px(36.))
-                .px(px(12.))
-                .rounded(px(6.))
-                .accessibility_label(discard_label.clone())
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.discard_draft(cx);
-                }))
-                .child(discard_label),
-        );
-        div()
-            .id("draft-backdrop")
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .occlude()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.close_draft_popover(cx)),
-            )
-            .child(
+        let weak = cx.weak_entity();
+        let weak_open = weak.clone();
+        let weak_restore = weak.clone();
+        let weak_discard = weak.clone();
+        let focus_handle = self.draft_popover_focus.clone();
+        Popover::new("draft-recovery")
+            .open(self.draft_popover_open)
+            .on_open_change(move |open, _, cx| {
+                let _ = weak_open.update(cx, |app, cx| {
+                    app.draft_popover_open = *open;
+                    cx.notify();
+                });
+            })
+            .track_focus(&focus_handle)
+            .offset(px(8.))
+            .trigger(chip)
+            .content(move |_, _, _| {
+                let mut buttons = h_flex().items_center().gap(px(8.)).mt(px(12.));
+                if !invalid {
+                    let weak_restore = weak_restore.clone();
+                    buttons = buttons.child(
+                        Button::new("draft-restore")
+                            .secondary()
+                            .h(px(36.))
+                            .px(px(12.))
+                            .rounded(px(6.))
+                            .accessibility_label(restore_label.clone())
+                            .on_click(move |_, window, cx| {
+                                let _ = weak_restore.update(cx, |app, cx| {
+                                    app.restore_draft(window, cx);
+                                });
+                            })
+                            .child(restore_label.clone()),
+                    );
+                }
+                let weak_discard = weak_discard.clone();
+                buttons = buttons.child(
+                    Button::new("draft-discard")
+                        .ghost()
+                        .h(px(36.))
+                        .px(px(12.))
+                        .rounded(px(6.))
+                        .accessibility_label(discard_label.clone())
+                        .on_click(move |_, _, cx| {
+                            let _ = weak_discard.update(cx, |app, cx| {
+                                app.discard_draft(cx);
+                            });
+                        })
+                        .child(discard_label.clone()),
+                );
                 v_flex()
-                    .focus_trap("draft-popover", &self.draft_popover_focus)
-                    .absolute()
-                    .left(px(350.))
-                    .top(px(105.))
-                    .w(px(300.))
-                    .flex_col()
-                    .p(px(16.))
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(design::border_medium())
-                    .bg(design::popover())
-                    .shadow_md()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .w(px(276.))
+                    .track_focus(&focus_handle)
                     .child(
                         div()
                             .text_size(px(TYPE_LABEL))
                             .font_semibold()
                             .text_color(design::popover_foreground())
-                            .child(title),
+                            .child(panel_title.clone()),
                     )
                     .child(
                         div()
@@ -279,10 +262,10 @@ impl GlacierApp {
                             .text_size(px(TYPE_SMALL))
                             .line_height(relative(1.5))
                             .text_color(design::muted())
-                            .child(description),
+                            .child(panel_description.clone()),
                     )
-                    .child(buttons),
-            )
+                    .child(buttons)
+            })
             .into_any_element()
     }
 }

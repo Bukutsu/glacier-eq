@@ -37,6 +37,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants},
     h_flex,
     input::{Input, InputEvent, InputState},
+    popover::Popover,
     select::{Select, SelectEvent, SelectState},
     slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
@@ -2288,6 +2289,8 @@ impl GlacierApp {
                     .aria_label(title.clone())
                     .w(px(480.))
                     .max_w(px(480.))
+                    .max_h(relative(0.85))
+                    .overflow_hidden()
                     .rounded(px(10.))
                     .border_1()
                     .border_color(design::border())
@@ -2328,40 +2331,43 @@ impl GlacierApp {
                             ),
                     )
                     .child(
-                        v_flex()
-                            .w_full()
-                            .pt(px(12.))
-                            .px(px(24.))
-                            .pb(px(24.))
-                            .gap(px(16.))
+                        design::v_scroll("confirm-scroll")
+                            .flex_1()
+                            .min_h(px(0.))
                             .child(
-                                div()
-                                    .text_size(px(TYPE_LABEL))
-                                    .line_height(relative(1.6))
-                                    .text_color(design::muted())
-                                    .child(message),
-                            )
-                            .child(
-                                h_flex()
+                                v_flex()
                                     .w_full()
-                                    .items_center()
-                                    .justify_end()
-                                    .gap(px(8.))
+                                    .pt(px(12.))
+                                    .px(px(24.))
+                                    .pb(px(24.))
+                                    .gap(px(16.))
                                     .child(
-                                        Button::new("confirm-cancel")
-                                            .secondary()
-                                            .h(px(36.))
-                                            .px(px(12.))
-                                            .rounded(px(6.))
-                                            .accessibility_label(cancel_label.clone())
-                                            .on_click(
-                                                cx.listener(|this, _, _, cx| {
-                                                    this.cancel_confirm(cx)
-                                                }),
-                                            )
-                                            .child(cancel_label),
+                                        div()
+                                            .text_size(px(TYPE_LABEL))
+                                            .line_height(relative(1.6))
+                                            .text_color(design::muted())
+                                            .child(message),
                                     )
-                                    .child(confirm_button),
+                                    .child(
+                                        h_flex()
+                                            .w_full()
+                                            .items_center()
+                                            .justify_end()
+                                            .gap(px(8.))
+                                            .child(
+                                                Button::new("confirm-cancel")
+                                                    .secondary()
+                                                    .h(px(36.))
+                                                    .px(px(12.))
+                                                    .rounded(px(6.))
+                                                    .accessibility_label(cancel_label.clone())
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.cancel_confirm(cx)
+                                                    }))
+                                                    .child(cancel_label),
+                                            )
+                                            .child(confirm_button),
+                                    ),
                             ),
                     ),
             )
@@ -3361,13 +3367,10 @@ impl GlacierApp {
             .gap(px(24.))
             .child(self.render_settings_header(cx))
             .child(
-                v_flex()
+                design::v_scroll("settings-content")
                     .w_full()
                     .flex_1()
                     .min_h(px(0.))
-                    .flex_col()
-                    .id("settings-content")
-                    .overflow_y_scroll()
                     .child(self.render_settings_layout(cx)),
             )
     }
@@ -4659,9 +4662,8 @@ impl GlacierApp {
         let curves_count = self.curves_visible_count();
 
         let mut toolbar = h_flex()
-            .absolute()
-            .top(px(8.))
-            .right(px(8.))
+            .relative()
+            .flex_none()
             .items_center()
             .gap(px(2.))
             .child(
@@ -4733,7 +4735,7 @@ impl GlacierApp {
             toolbar = toolbar.child(self.render_curves_popup(cx));
         }
 
-        let card = v_flex()
+        let mut card = v_flex()
             .flex_1()
             .min_h(px(280.))
             .min_w(px(0.))
@@ -4744,25 +4746,27 @@ impl GlacierApp {
             .border_color(design::border())
             .bg(design::card())
             .p(px(16.))
-            .pt(px(48.))
+            .pt(px(12.))
             .gap(px(12.))
-            .child(self.render_graph_area(colors, cx))
-            .child(toolbar);
-
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_h(px(36.))
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(self.render_graph_legend())
+                    .child(toolbar),
+            );
         if self.graph_error.is_some() {
-            card.child(
+            card = card.child(
                 div()
-                    .absolute()
-                    .left(px(16.))
-                    .right(px(16.))
-                    .top(px(48.))
                     .text_size(px(TYPE_SMALL))
                     .text_color(design::error())
                     .child(self.t("editor:graph.invalidShelfSlope")),
-            )
-        } else {
-            card
+            );
         }
+        card.child(self.render_graph_area(colors, cx))
     }
 
     fn render_graph_area(&self, colors: GraphColors, cx: &mut Context<Self>) -> impl IntoElement {
@@ -4794,7 +4798,7 @@ impl GlacierApp {
         )
         .size_full();
 
-        let mut area = div()
+        div()
             .id("eq-graph")
             .test_support()
             .role(Role::Group)
@@ -4811,16 +4815,7 @@ impl GlacierApp {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_graph_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_graph_mouse_up))
             .on_key_down(cx.listener(Self::on_graph_key_down))
-            .on_scroll(cx.listener(Self::on_graph_scroll));
-        if !self.active_target_ids.is_empty()
-            || self
-                .tuning_measurements
-                .iter()
-                .any(|trace| self.visible_measurement_ids.contains(&trace.id))
-        {
-            area = area.child(self.render_graph_legend());
-        }
-        area
+            .on_scroll(cx.listener(Self::on_graph_scroll))
     }
 
     fn render_preamp_card(&self, cx: &mut Context<Self>) -> Div {
@@ -5497,14 +5492,11 @@ impl GlacierApp {
     }
 
     fn render_main(&self, cx: &mut Context<Self>) -> Div {
-        let mut left_pane = v_flex()
-            .id("left-pane")
+        let mut left_pane = design::v_scroll("left-pane")
             .flex_1()
             .min_h(px(0.))
             .min_w(px(0.))
-            .flex_col()
-            .gap(px(16.))
-            .overflow_y_scroll();
+            .gap(px(16.));
         if self.show_graph {
             left_pane = left_pane.child(self.render_graph_card(cx));
         }
@@ -5744,7 +5736,6 @@ impl Render for GlacierApp {
             .child(self.render_diagnostics_dialog(cx))
             .child(self.render_trace_modal(cx))
             .child(self.render_device_chooser(cx))
-            .child(self.render_draft_popover(cx))
             .child(self.render_bank_chooser_modal(cx))
             .child(self.render_melody_rename_modal(cx))
             .child(self.render_profile_import_dialog(cx))

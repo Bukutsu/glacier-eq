@@ -1241,7 +1241,12 @@ impl GlacierApp {
                                     ),
                             ),
                     )
-                    .child(body),
+                    .child(
+                        design::v_scroll("melody-rename-scroll")
+                            .flex_1()
+                            .min_h(px(0.))
+                            .child(body),
+                    ),
             )
             .into_any_element()
     }
@@ -1464,7 +1469,12 @@ impl GlacierApp {
                                     ),
                             ),
                     )
-                    .child(body),
+                    .child(
+                        design::v_scroll("bank-chooser-scroll")
+                            .flex_1()
+                            .min_h(px(0.))
+                            .child(body),
+                    ),
             )
             .into_any_element()
     }

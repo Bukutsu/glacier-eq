@@ -158,25 +158,14 @@ impl GlacierApp {
             .child(severity_group)
             .child(search_box);
 
-        let mut log_box = v_flex()
-            .id("diagnostics-log")
-            .role(Role::Log)
-            .aria_label(self.t("editor:diagnostics.log"))
-            .flex_1()
-            .min_h(px(120.))
-            .w_full()
-            .overflow_y_scroll()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(design::border())
-            .bg(design::card());
+        let mut log_scroll = design::v_scroll("diagnostics-log").flex_1().min_h(px(0.));
         if filtered.is_empty() {
             let empty_text = if events.is_empty() {
                 self.t("editor:diagnostics.empty")
             } else {
                 self.t("editor:diagnostics.noMatch")
             };
-            log_box = log_box.child(
+            log_scroll = log_scroll.child(
                 div()
                     .w_full()
                     .min_h(px(120.))
@@ -230,9 +219,24 @@ impl GlacierApp {
                 if index + 1 < filtered.len() {
                     row = row.border_b_1().border_color(design::border_subtle());
                 }
-                log_box = log_box.child(row);
+                log_scroll = log_scroll.child(row);
             }
         }
+
+        let log_box = v_flex()
+            .id("diagnostics-log-box")
+            .role(Role::Log)
+            .aria_label(self.t("editor:diagnostics.log"))
+            .flex_1()
+            .min_h(px(120.))
+            .w_full()
+            .flex_col()
+            .overflow_hidden()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(design::border())
+            .bg(design::card())
+            .child(log_scroll);
 
         let count_label = self.tr_args(
             "editor:diagnostics.eventCount",
