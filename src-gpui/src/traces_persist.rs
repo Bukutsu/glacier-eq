@@ -233,6 +233,34 @@ fn stored_points(points: &[(f32, f32)]) -> Vec<StoredPoint> {
         .collect()
 }
 
+/// Log-domain interpolation of a trace's dB value at a frequency,
+/// clamped to the end points (TS interpolateMeasurementDb semantics).
+pub(super) fn measurement_db_at(points: &[(f32, f32)], frequency: f32) -> f32 {
+    if points.is_empty() {
+        return 0.0;
+    }
+    if frequency <= points[0].0 {
+        return points[0].1;
+    }
+    let last = points.len() - 1;
+    if frequency >= points[last].0 {
+        return points[last].1;
+    }
+    let high = points.partition_point(|point| point.0 < frequency);
+    let low = high - 1;
+    let (low_freq, low_db) = points[low];
+    let (high_freq, high_db) = points[high];
+    if high_freq <= low_freq {
+        return high_db;
+    }
+    let span = high_freq.log10() - low_freq.log10();
+    if span <= 0.0 {
+        return high_db;
+    }
+    let ratio = (frequency.log10() - low_freq.log10()) / span;
+    low_db + (high_db - low_db) * ratio
+}
+
 fn normalize_points(mut points: Vec<(f32, f32)>) -> (Vec<(f32, f32)>, bool) {
     points.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut normalized: Vec<(f32, f32)> = Vec::with_capacity(points.len());
@@ -274,6 +302,19 @@ fn parse_points(value: Option<&Value>) -> Option<(Vec<(f32, f32)>, bool)> {
     }
     let (normalized, damaged) = normalize_points(points);
     if normalized.len() < 2 {
+        return None;
+    }
+    // Persisted traces are stored 1 kHz-normalized; renormalizing on load
+    // recovers traces whose reference offset drifted (TS parity).
+    let reference = measurement_db_at(&normalized, 1_000.0);
+    if !reference.is_finite() {
+        return None;
+    }
+    let normalized: Vec<(f32, f32)> = normalized
+        .into_iter()
+        .map(|(freq, db)| (freq, db - reference))
+        .collect();
+    if normalized.iter().any(|(_, db)| !db.is_finite()) {
         return None;
     }
     Some((normalized, damaged))
@@ -453,6 +494,38 @@ mod recovery_tests {
         assert_eq!(loaded.measurements.len(), 1);
         assert_eq!(loaded.measurements[0].points.len(), 2);
         assert!(report.malformed && report.backed_up);
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+#[cfg(test)]
+mod reference_tests {
+    use super::*;
+
+    #[test]
+    fn persisted_points_renormalize_at_1khz() {
+        let path = std::env::temp_dir().join(format!(
+            "glacier-eq-traces-r7-{}-ref.json",
+            std::process::id()
+        ));
+        std::fs::write(
+            &path,
+            "{\"measurements\":[{\"id\":\"m1\",\"name\":\"Mic\",\"visible\":true,\"points\":[{\"freq\":100,\"db\":0},{\"freq\":10000,\"db\":10}]}]}",
+        )
+        .expect("seed");
+        let (loaded, _) = load_from(&path, &BTreeSet::new());
+        assert_eq!(loaded.measurements.len(), 1);
+        let points = &loaded.measurements[0].points;
+        assert!(
+            (points[0].1 + 5.0).abs() < 0.01,
+            "low point: {}",
+            points[0].1
+        );
+        assert!(
+            (points[1].1 - 5.0).abs() < 0.01,
+            "high point: {}",
+            points[1].1
+        );
         let _ = std::fs::remove_file(&path);
     }
 }

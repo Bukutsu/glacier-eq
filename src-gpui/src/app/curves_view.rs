@@ -20,32 +20,6 @@ impl GlacierApp {
         measurements + targets
     }
 
-    fn measurement_db_at(points: &[(f32, f32)], frequency: f32) -> f32 {
-        if points.is_empty() {
-            return 0.0;
-        }
-        if frequency <= points[0].0 {
-            return points[0].1;
-        }
-        let last = points.len() - 1;
-        if frequency >= points[last].0 {
-            return points[last].1;
-        }
-        let high = points.partition_point(|point| point.0 < frequency);
-        let low = high - 1;
-        let (low_freq, low_db) = points[low];
-        let (high_freq, high_db) = points[high];
-        if high_freq <= low_freq {
-            return high_db;
-        }
-        let span = high_freq.log10() - low_freq.log10();
-        if span <= 0.0 {
-            return high_db;
-        }
-        let ratio = (frequency.log10() - low_freq.log10()) / span;
-        low_db + (high_db - low_db) * ratio
-    }
-
     pub(super) fn editor_graph_traces(&self) -> Vec<graph::GraphTrace> {
         let mut traces = Vec::new();
         let palette = design::plot_colors();
@@ -76,7 +50,10 @@ impl GlacierApp {
                     .map(|&(frequency, eq_db)| {
                         (
                             frequency,
-                            Self::measurement_db_at(&measurement.points, frequency) + eq_db,
+                            crate::traces_persist::measurement_db_at(
+                                &measurement.points,
+                                frequency,
+                            ) + eq_db,
                         )
                     })
                     .collect();

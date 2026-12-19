@@ -308,16 +308,15 @@ impl GlacierApp {
         if !current {
             return;
         }
-        if self.editor_revision != expected_revision {
-            self.melody_ui.switching = false;
-            self.melody_ui.bank = None;
-            self.last_pushed_peq = None;
-            cx.notify();
-            return;
-        }
         self.melody_ui.switching = false;
         match result {
             Ok((raw, warnings)) => {
+                if self.editor_revision != expected_revision {
+                    self.melody_ui.bank = None;
+                    self.last_pushed_peq = None;
+                    cx.notify();
+                    return;
+                }
                 let caps = self.active_caps();
                 let normalized = normalize_to_caps(raw, &caps);
                 self.push_undo_snapshot();
