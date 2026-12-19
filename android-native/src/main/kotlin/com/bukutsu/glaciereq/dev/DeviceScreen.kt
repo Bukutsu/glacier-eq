@@ -33,7 +33,7 @@ internal fun DeviceScreen(usb: UsbModel, bottomInset: androidx.compose.ui.unit.D
     val deviceScroll = rememberScrollState()
     LaunchedEffect(resetCounter) { if (resetCounter > 0) deviceScroll.animateScrollTo(0) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(deviceScroll)
+        Modifier.fillMaxWidth().widthIn(max = 640.dp).verticalScroll(deviceScroll)
             .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

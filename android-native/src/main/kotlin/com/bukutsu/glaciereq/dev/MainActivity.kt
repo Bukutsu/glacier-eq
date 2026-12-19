@@ -143,41 +143,10 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     val fabVisible = tab == "eq" && (session == null || unsaved || session.writing == true)
 
     @Composable
-    fun SaveAction() {
-        if (session != null) {
-            val saveEnabled = unsaved && !session.writing
-            ExtendedFloatingActionButton(
-                onClick = { if (saveEnabled) saveConfirm = true },
-                icon = {
-                    if (session.writing) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Filled.Save, contentDescription = null)
-                    }
-                },
-                text = { Text(if (session.writing) "Saving…" else "Save to DAC") },
-                containerColor = if (saveEnabled) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainer,
-                contentColor = if (saveEnabled) MaterialTheme.colorScheme.onPrimaryContainer
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .then(if (saveEnabled) Modifier else Modifier.semantics { disabled() })
-                    .semantics { contentDescription = "Save to DAC" },
-            )
-        } else {
-            ExtendedFloatingActionButton(
-                onClick = { profileDialog = true },
-                icon = { Icon(Icons.Filled.Save, contentDescription = null) },
-                text = { Text("Save profile") },
-                modifier = Modifier.semantics { contentDescription = "Save profile" },
-            )
-        }
-    }
-
-    @Composable
     fun Header() {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 64.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val dotColor = when {
@@ -187,16 +156,14 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             }
             Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
             Spacer(Modifier.width(10.dp))
-            Column(
-                Modifier.weight(1f).clickable(onClickLabel = "Open device") { selectMain("device") },
-            ) {
+            Column(Modifier.weight(1f)) {
                 Text(
                     when (tab) {
                         "library" -> "Library"
                         "device" -> "Device"
                         else -> "Equalizer"
                     },
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                 )
@@ -208,6 +175,13 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                 )
             }
             if (tab == "eq") {
+                if (session == null) {
+                    TextButton(onClick = { profileDialog = true }) { Text("Save profile") }
+                } else if (unsaved && !session.writing) {
+                    TextButton(onClick = { saveConfirm = true }) { Text("Save") }
+                } else if (session.writing) {
+                    TextButton(onClick = {}, enabled = false) { Text("Saving…") }
+                }
                 IconButton(onClick = { editor.undo() }, enabled = editor.canUndo,
                     modifier = Modifier.semantics { contentDescription = "Undo" }) {
                     Icon(Icons.Filled.Undo, contentDescription = null)
@@ -273,7 +247,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             },
             label = "destination",
         ) { destination ->
-            key(resetCounter) {
+            key(destination) {
                 when (destination) {
                     "library" -> LibraryScreen(
                         usb = usb,
@@ -370,19 +344,10 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                         }
                     }
                 },
-                floatingActionButton = {
-                    AnimatedVisibility(
-                        visible = fabVisible,
-                        enter = fadeIn(tween(180)) + scaleIn(tween(180)),
-                        exit = fadeOut(tween(120)) + scaleOut(tween(120)),
-                    ) {
-                        SaveAction()
-                    }
-                },
                 snackbarHost = { SnackbarHost(snackbar) },
             ) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding)) {
-                    TabContent(padding.calculateBottomPadding() + 16.dp)
+                    TabContent(16.dp)
                 }
             }
         }

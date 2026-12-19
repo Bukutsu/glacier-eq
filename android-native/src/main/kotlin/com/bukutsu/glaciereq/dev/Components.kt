@@ -13,6 +13,9 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -214,7 +217,7 @@ internal fun ResponseGraph(
 
     Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
         Canvas(
-            Modifier.fillMaxWidth().height(148.dp).padding(16.dp)
+            Modifier.fillMaxWidth().height(168.dp).padding(16.dp)
                 .clearAndSetSemantics {
                     contentDescription = "Frequency response graph. ${bands.size} bands, preamp " +
                         "${Parameter.Gain.format(preampTenths)} dB${if (bypassed) ", bypassed" else ""}. " +
@@ -222,7 +225,7 @@ internal fun ResponseGraph(
                 }
                 .pointerInput(Unit) {
                     detectTapGestures { offset ->
-                        val left = 34.dp.toPx()
+                        val left = 44.dp.toPx()
                         val plotWidth = (size.width - left - 6.dp.toPx()).coerceAtLeast(1f)
                         val x = ((offset.x - left) / plotWidth).coerceIn(0f, 1f)
                         var best = -1
@@ -242,7 +245,7 @@ internal fun ResponseGraph(
                     var lastSnapHz = -1
                     detectDragGestures(
                         onDragStart = { offset ->
-                            val left = 34.dp.toPx()
+                            val left = 44.dp.toPx()
                             val plotWidth = (size.width - left - 6.dp.toPx()).coerceAtLeast(1f)
                             val top = 10.dp.toPx()
                             val plotHeight = (size.height - top - 22.dp.toPx()).coerceAtLeast(1f)
@@ -286,7 +289,7 @@ internal fun ResponseGraph(
                     ) { change, _ ->
                         val index = dragIndex ?: return@detectDragGestures
                         val start = startBand ?: return@detectDragGestures
-                        val left = 34.dp.toPx()
+                        val left = 44.dp.toPx()
                         val plotWidth = (size.width - left - 6.dp.toPx()).coerceAtLeast(1f)
                         val plotHeight = (size.height - 10.dp.toPx() - 22.dp.toPx()).coerceAtLeast(1f)
                         val gainLimits = dacState?.gain ?: Parameter.Gain.range
@@ -313,7 +316,7 @@ internal fun ResponseGraph(
                     }
                 },
         ) {
-            val left = 34.dp.toPx()
+            val left = 44.dp.toPx()
             val right = size.width - 6.dp.toPx()
             val top = 10.dp.toPx()
             val bottom = size.height - 22.dp.toPx()
@@ -396,9 +399,17 @@ internal fun ResponseGraph(
 
 @Composable
 internal fun BandPicker(bands: List<Band>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        bands.forEachIndexed { index, band ->
+    val listState = rememberLazyListState()
+    LaunchedEffect(selected) {
+        val visible = listState.layoutInfo.visibleItemsInfo.map { it.index }
+        if (selected !in visible) listState.animateScrollToItem(selected)
+    }
+    LazyRow(
+        state = listState,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        itemsIndexed(bands) { index, band ->
             val active = index == selected
             val colors = MaterialTheme.colorScheme
             Surface(
@@ -406,11 +417,12 @@ internal fun BandPicker(bands: List<Band>, selected: Int, onSelect: (Int) -> Uni
                 color = if (active) colors.primary else colors.surfaceContainer,
             ) {
                 Box(
-                    Modifier.width(76.dp).height(56.dp)
+                    Modifier.width(76.dp).heightIn(min = 56.dp)
                         .selectable(active, role = Role.RadioButton) { onSelect(index) }
                         .semantics {
                             contentDescription = "Band ${index + 1}, ${band.hz} Hz, " +
-                                "${Parameter.Gain.format(band.tenthsDb)} dB"
+                                "${Parameter.Gain.format(band.tenthsDb)} dB" +
+                                if (band.enabled) "" else ", disabled"
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -425,7 +437,12 @@ internal fun BandPicker(bands: List<Band>, selected: Int, onSelect: (Int) -> Uni
                             color = if (active) colors.onPrimary else colors.onSurface,
                         )
                         Text(
-                            if (band.hz >= 1000) "${band.hz / 1000.0}k Hz".replace(".0k", "k") else "${band.hz} Hz",
+                            if (band.hz >= 1000) {
+                                val k = band.hz / 1000.0
+                                (if (k % 1.0 == 0.0) k.toInt().toString() else k.toString()) + " kHz"
+                            } else {
+                                "${band.hz} Hz"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (active) colors.onPrimary else colors.onSurfaceVariant,
                         )

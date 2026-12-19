@@ -82,7 +82,7 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     ) { padding ->
     Column(
-        Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
+        Modifier.fillMaxWidth().widthIn(max = 640.dp).padding(padding).verticalScroll(rememberScrollState())
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -101,8 +101,7 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
                 val session = usb.current
                 Row(
                     Modifier.fillMaxWidth().clickable { onOpenDeviceTab() }
-                        .semantics { contentDescription = "Open device" }
-                        .padding(vertical = 14.dp),
+                                                .padding(vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -140,8 +139,7 @@ private fun SettingsLink(title: String, description: String, onClick: () -> Unit
     Column {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onClick)
-                .semantics { contentDescription = title }
-                .padding(vertical = 14.dp),
+                                .padding(vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {

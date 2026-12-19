@@ -291,7 +291,7 @@ internal fun EqScreen(
     fun BandHeader() {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Band ${selected + 1}",
+                    "Band ${selected + 1} of ${editor.bands.size}",
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
