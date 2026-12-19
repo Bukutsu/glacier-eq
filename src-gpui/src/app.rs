@@ -6184,6 +6184,7 @@ impl GlacierApp {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.floating_preview_shown = false;
                         this.floating_preview_seq = this.floating_preview_seq.wrapping_add(1);
+                        this.left_pane_scroll.set_offset(point(px(0.), px(0.)));
                         cx.notify();
                     }))
                     .child(canvas),

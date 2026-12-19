@@ -101,6 +101,9 @@ pub fn load_from(path: &Path, builtin_ids: &BTreeSet<String>) -> (PersistedTrace
             Value::Null
         }
     };
+    if !value.is_object() {
+        malformed = true;
+    }
     let mut measurements = Vec::new();
     let mut visible_ids = Vec::new();
     let mut seen_measurements: BTreeSet<String> = BTreeSet::new();
@@ -109,7 +112,10 @@ pub fn load_from(path: &Path, builtin_ids: &BTreeSet<String>) -> (PersistedTrace
         Some(Value::Array(items)) => {
             for item in items {
                 match parse_measurement(item, &mut seen_measurements) {
-                    Some((trace, visible)) => {
+                    Some((trace, visible, damaged)) => {
+                        if damaged {
+                            malformed = true;
+                        }
                         if visible {
                             visible_ids.push(trace.id.clone());
                         }
@@ -128,7 +134,12 @@ pub fn load_from(path: &Path, builtin_ids: &BTreeSet<String>) -> (PersistedTrace
         Some(Value::Array(items)) => {
             for item in items {
                 match parse_target(item, &mut seen_targets) {
-                    Some(trace) => user_targets.push(trace),
+                    Some((trace, damaged)) => {
+                        if damaged {
+                            malformed = true;
+                        }
+                        user_targets.push(trace);
+                    }
                     None => malformed = true,
                 }
             }
@@ -222,25 +233,28 @@ fn stored_points(points: &[(f32, f32)]) -> Vec<StoredPoint> {
         .collect()
 }
 
-fn normalize_points(mut points: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
+fn normalize_points(mut points: Vec<(f32, f32)>) -> (Vec<(f32, f32)>, bool) {
     points.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut normalized: Vec<(f32, f32)> = Vec::with_capacity(points.len());
+    let mut damaged = false;
     for point in points {
-        if point.0 <= 0.0 {
+        if !(20.0..=20_000.0).contains(&point.0) {
+            damaged = true;
             continue;
         }
         if let Some(last) = normalized.last_mut()
             && last.0 == point.0
         {
             *last = point;
+            damaged = true;
             continue;
         }
         normalized.push(point);
     }
-    normalized
+    (normalized, damaged)
 }
 
-fn parse_points(value: Option<&Value>) -> Option<Vec<(f32, f32)>> {
+fn parse_points(value: Option<&Value>) -> Option<(Vec<(f32, f32)>, bool)> {
     let items = value?.as_array()?;
     if items.len() > MAX_PERSISTED_POINTS {
         return None;
@@ -258,11 +272,11 @@ fn parse_points(value: Option<&Value>) -> Option<Vec<(f32, f32)>> {
         }
         points.push((freq, db));
     }
-    let normalized = normalize_points(points);
+    let (normalized, damaged) = normalize_points(points);
     if normalized.len() < 2 {
         return None;
     }
-    Some(normalized)
+    Some((normalized, damaged))
 }
 
 /// Validate imported points as they will be stored: f32-representable,
@@ -276,21 +290,21 @@ pub(super) fn validate_import_points(points: &[(f64, f64)]) -> Result<Vec<(f32, 
         }
         converted.push((freq, db));
     }
-    let normalized = normalize_points(converted);
+    let (normalized, _) = normalize_points(converted);
     if normalized.len() < 2 {
         return Err("at least two distinct frequencies required".to_string());
     }
     Ok(normalized)
 }
 
-fn parse_measurement(item: &Value, seen: &mut BTreeSet<String>) -> Option<(TraceData, bool)> {
+fn parse_measurement(item: &Value, seen: &mut BTreeSet<String>) -> Option<(TraceData, bool, bool)> {
     let id = item.get("id")?.as_str()?;
     let name = item.get("name")?.as_str()?;
     let visible = item.get("visible")?.as_bool()?;
+    let (points, damaged) = parse_points(item.get("points"))?;
     if id.is_empty() || !seen.insert(id.to_string()) {
         return None;
     }
-    let points = parse_points(item.get("points"))?;
     Some((
         TraceData {
             id: id.to_string(),
@@ -298,21 +312,25 @@ fn parse_measurement(item: &Value, seen: &mut BTreeSet<String>) -> Option<(Trace
             points,
         },
         visible,
+        damaged,
     ))
 }
 
-fn parse_target(item: &Value, seen: &mut BTreeSet<String>) -> Option<TraceData> {
+fn parse_target(item: &Value, seen: &mut BTreeSet<String>) -> Option<(TraceData, bool)> {
     let id = item.get("id")?.as_str()?;
     let name = item.get("name")?.as_str()?;
+    let (points, damaged) = parse_points(item.get("points"))?;
     if id.is_empty() || !seen.insert(id.to_string()) {
         return None;
     }
-    let points = parse_points(item.get("points"))?;
-    Some(TraceData {
-        id: id.to_string(),
-        name: name.to_string(),
-        points,
-    })
+    Some((
+        TraceData {
+            id: id.to_string(),
+            name: name.to_string(),
+            points,
+        },
+        damaged,
+    ))
 }
 
 #[cfg(test)]
@@ -382,6 +400,59 @@ mod tests {
         assert!(loaded.measurements.is_empty());
         assert!(report.malformed);
         assert!(report.backed_up);
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    fn temp_path(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "glacier-eq-traces-r6-{}-{}.json",
+            std::process::id(),
+            tag
+        ))
+    }
+
+    #[test]
+    fn non_object_root_quarantines() {
+        let path = temp_path("root");
+        std::fs::write(&path, "[1,2,3]").expect("seed");
+        let (loaded, report) = load_from(&path, &BTreeSet::new());
+        assert!(loaded.measurements.is_empty());
+        assert!(report.malformed && report.backed_up && !report.blocked);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn invalid_entry_does_not_shadow_valid_duplicate() {
+        let path = temp_path("mask");
+        std::fs::write(
+            &path,
+            "{\"measurements\":[{\"id\":\"m1\",\"name\":\"Bad\",\"visible\":true,\"points\":[]},{\"id\":\"m1\",\"name\":\"Good\",\"visible\":true,\"points\":[{\"freq\":20,\"db\":0},{\"freq\":1000,\"db\":1}]}],\"activeTargetIds\":[]}",
+        )
+        .expect("seed");
+        let (loaded, report) = load_from(&path, &BTreeSet::new());
+        assert_eq!(loaded.measurements.len(), 1);
+        assert_eq!(loaded.measurements[0].name, "Good");
+        assert!(report.malformed);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn partial_damage_recovers_and_reports_malformed() {
+        let path = temp_path("partial");
+        std::fs::write(
+            &path,
+            "{\"measurements\":[{\"id\":\"m1\",\"name\":\"Mic\",\"visible\":true,\"points\":[{\"freq\":0,\"db\":9},{\"freq\":5,\"db\":9},{\"freq\":1000,\"db\":1},{\"freq\":20000,\"db\":0}]}]}",
+        )
+        .expect("seed");
+        let (loaded, report) = load_from(&path, &BTreeSet::new());
+        assert_eq!(loaded.measurements.len(), 1);
+        assert_eq!(loaded.measurements[0].points.len(), 2);
+        assert!(report.malformed && report.backed_up);
         let _ = std::fs::remove_file(&path);
     }
 }
