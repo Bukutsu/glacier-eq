@@ -1,0 +1,467 @@
+package com.bukutsu.glaciereq.dev
+
+import android.app.Application
+import android.app.PendingIntent
+import android.content.*
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.*
+import android.os.Build
+import androidx.core.content.IntentCompat
+import androidx.lifecycle.AndroidViewModel
+import org.json.JSONObject
+import uk.redfern.tauri.plugin.hid.HidDevice
+import uk.redfern.tauri.plugin.hid.HidResult
+import uk.redfern.tauri.plugin.hid.sameUsbDevice
+import java.util.UUID
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+private fun <T> HidResult<T>.checked(): T = when (this) {
+    is HidResult.Success -> data
+    is HidResult.Error -> throw IllegalStateException(message, exception)
+}
+
+internal class Connection(val dac: Dac, val id: Long) {
+    var status by mutableStateOf("Connecting…")
+    var reading by mutableStateOf<Reading?>(null)
+    var edited by mutableStateOf(emptyList<Band>())
+    var writing by mutableStateOf(false)
+    var controlMessage by mutableStateOf("")
+    var permissionToken: String? = null
+    @Volatile var cancelled = false
+    // Only the serial worker opens, uses or closes this handle.
+    var hid: HidDevice? = null
+    var simIo: SimulatedWalkplayIo? = null
+
+    fun port(): ReportIo {
+        val sim = simIo
+        if (sim != null) {
+            return object : ReportIo {
+                override fun read(timeout: Int): ByteArray {
+                    check(!cancelled) { "USB session ended" }
+                    return sim.read(timeout)
+                }
+                override fun write(reportId: Int, payload: ByteArray) {
+                    check(!cancelled) { "USB session ended" }
+                    sim.write(reportId, payload)
+                }
+            }
+        }
+        return object : ReportIo {
+            private fun active(): HidDevice {
+                check(!cancelled) { "USB session ended" }
+                return checkNotNull(hid)
+            }
+            override fun read(timeout: Int) = active().read(timeout).checked()
+            override fun write(reportId: Int, payload: ByteArray) = active().write(reportId, payload).checked()
+        }
+    }
+}
+
+internal class UsbModel @JvmOverloads constructor(
+    private val app: Application,
+    private val worker: ExecutorService = Executors.newSingleThreadExecutor(),
+) : AndroidViewModel(app) {
+    private val manager = app.getSystemService(UsbManager::class.java)
+    private val main = Handler(Looper.getMainLooper())
+    private val core by lazy { AppStores.core }
+    private val permissionAction = "${app.packageName}.USB_PERMISSION"
+    private var nextId = 0L
+    private var cleared = false
+    var devices by mutableStateOf(emptyList<Dac>())
+        private set
+    var notice by mutableStateOf("")
+        private set
+    var current by mutableStateOf<Connection?>(null)
+        private set
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val session = current
+            when (intent.action) {
+                permissionAction -> {
+                    val token = session?.permissionToken ?: return
+                    if (intent.getStringExtra("token") != token) return
+                    session.permissionToken = null
+                    AppStores.log("info", "usb", "Permission callback for ${session.dac.name}")
+                    open(session, requested = true)
+                }
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    val usb = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+                    if (session != null && usb != null && sameUsbDevice(session.dac.usb ?: return, usb)) {
+                        disconnect(session.lostMessage())
+                    } else scan()
+                }
+                UsbManager.ACTION_USB_DEVICE_ATTACHED -> scan()
+            }
+        }
+    }
+
+    init {
+        AppStores.init(app)
+        val filter = IntentFilter().apply {
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+            addAction(permissionAction)
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            app.registerReceiver(receiver, filter)
+        }
+    }
+
+    fun scan() {
+        if (cleared) return
+        if (manager == null) {
+            notice = "This phone doesn’t support USB host mode."
+            return
+        }
+        worker.execute {
+            val found = runCatching {
+                manager.deviceList.values.mapNotNull { core.identify(it) }
+            }
+            main.post {
+                if (!cleared) {
+                    devices = found.getOrElse {
+                        AppStores.log("error", "usb", "Scan failed: ${it.message}")
+                        notice = "USB scan failed: ${it.message}"
+                        emptyList()
+                    }
+                    if (devices.isNotEmpty()) {
+                        AppStores.log("info", "usb", "Found ${devices.size} supported DAC(s)")
+                    }
+                }
+            }
+        }
+    }
+
+    fun connect(dac: Dac) {
+        if (current != null || !dac.hardwareEq || dac.simulated || cleared) return
+        notice = ""
+        val session = Connection(dac, ++nextId)
+        current = session
+        AppStores.log("info", "usb", "Connecting to ${dac.name}")
+        open(session, requested = false)
+    }
+
+    fun connectSimulated() {
+        if (current != null || cleared) return
+        notice = ""
+        worker.execute {
+            val dac = core.identifySimulated()
+            val session = Connection(dac, ++nextId)
+            session.simIo = SimulatedWalkplayIo()
+            main.post {
+                if (!cleared) {
+                    current = session
+                    AppStores.log("info", "usb", "Connected simulated ${dac.name}")
+                }
+            }
+            if (AppStores.settingsOrNull()?.autoRead == false) {
+                main.post { if (current === session) session.status = "Connected (simulated). Tap Read EQ." }
+                return@execute
+            }
+            try {
+                val reading = core.transact(dac, session.port(), null, -1)
+                main.post {
+                    if (current === session) {
+                        session.edited = reading.bands
+                        session.reading = reading
+                        session.status = ""
+                    }
+                }
+            } catch (e: Exception) {
+                main.post {
+                    if (current === session) disconnect("Simulated DAC read failed: ${e.message}")
+                }
+            }
+        }
+    }
+
+    private fun Connection.lostMessage() = when {
+        writing && dac.restart -> "DAC restarted or disconnected. Reconnect and read the EQ to check the save."
+        writing -> "Disconnected during write. Reconnect to check the EQ."
+        else -> "USB device disconnected."
+    }
+
+    private fun run(session: Connection, operation: () -> Unit) {
+        worker.execute {
+            if (session.cancelled) return@execute
+            try {
+                operation()
+            } catch (e: Exception) {
+                AppStores.log("error", "usb", "${session.dac.name}: ${e.message}")
+                main.post {
+                    if (current === session) {
+                        val hint = if (session.writing) " Reconnect and read the EQ before retrying." else ""
+                        disconnect("${e.message}$hint")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun open(session: Connection, requested: Boolean) = run(session) {
+        val manager = checkNotNull(manager) { "USB host mode unavailable" }
+        val usb = session.dac.usb ?: error("Simulated device has no USB connection")
+        val attached = manager.deviceList[usb.deviceName]
+        check(attached != null && sameUsbDevice(usb, attached)) { "Device unplugged" }
+        if (!manager.hasPermission(attached)) {
+            check(!requested) { "USB permission denied. Tap the device to retry." }
+            val token = UUID.randomUUID().toString()
+            // Immutable callback: trust only a fresh UsbManager permission check, never broadcast extras.
+            val intent = Intent(permissionAction).setPackage(app.packageName).putExtra("token", token)
+            val callback = PendingIntent.getBroadcast(app, session.id.toInt(), intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_CANCEL_CURRENT)
+            main.post {
+                if (current === session) {
+                    session.permissionToken = token
+                    session.status = "Waiting for USB permission…"
+                    run(session) { manager.requestPermission(attached, callback) }
+                } else callback.cancel()
+            }
+            return@run
+        }
+        check(attached.productName.orEmpty() == session.dac.product) { "USB device changed. Scan again." }
+        if (session.cancelled) return@run
+        val connection = checkNotNull(manager.openDevice(attached)) { "Cannot open USB device" }
+        val hid = HidDevice(attached, connection, session.id) {
+            main.post { if (current === session) disconnect(session.lostMessage()) }
+        }
+        session.hid = hid
+        if (session.cancelled) return@run
+        hid.initialize().checked()
+        hid.startReading().checked()
+        if (AppStores.settingsOrNull()?.autoRead == false) {
+            main.post {
+                if (current === session) session.status = "Connected. Tap Read EQ to load its settings."
+            }
+            return@run
+        }
+        main.post { if (current === session) session.status = "Reading EQ…" }
+        val reading = core.transact(session.dac, session.port(), null, -1)
+        main.post {
+            if (current === session) {
+                session.edited = reading.bands
+                session.reading = reading
+                session.status = ""
+            }
+        }
+    }
+
+    fun reread(session: Connection) {
+        if (current !== session || session.writing) return
+        session.status = "Reading EQ…"
+        run(session) {
+            val reading = core.transact(session.dac, session.port(), null, -1)
+            main.post {
+                if (current === session) {
+                    session.edited = reading.bands
+                    session.reading = reading
+                    session.status = ""
+                }
+            }
+        }
+    }
+
+    fun save(
+        session: Connection, reading: Reading, edited: List<Band>, preampTenths: Int, slot: Int,
+    ) {
+        if (current !== session || session.reading !== reading || session.writing) return
+        val skipVerification = AppStores.settingsOrNull()?.verifyWrites == false
+        session.writing = true
+        session.status = if (skipVerification) "Writing EQ…" else "Writing and verifying EQ…"
+        run(session) {
+            val verified = core.transact(
+                session.dac, session.port(), reading.encode(edited, preampTenths), slot, skipVerification,
+            )
+            main.post {
+                if (current !== session) return@post
+                if (session.dac.restart && !skipVerification) {
+                    disconnect("RAM verified before restart. Reconnect to check the saved EQ. " +
+                        verified.warnings.joinToString(" "))
+                } else {
+                    session.edited = verified.bands
+                    session.reading = verified
+                    session.status = if (skipVerification) {
+                        "Saved to DAC (not verified)."
+                    } else {
+                        "Saved and verified on the DAC."
+                    }
+                    session.writing = false
+                }
+            }
+        }
+    }
+
+    /** Save a complete EQ document (for example a stored profile) to the DAC. */
+    fun saveDraft(session: Connection, draftJson: String, slot: Int) {
+        if (current !== session || session.writing || session.reading == null) return
+        val skipVerification = AppStores.settingsOrNull()?.verifyWrites == false
+        session.writing = true
+        session.status = if (skipVerification) "Writing EQ…" else "Writing and verifying EQ…"
+        run(session) {
+            val verified = core.transact(session.dac, session.port(), draftJson, slot, skipVerification)
+            main.post {
+                if (current !== session) return@post
+                session.edited = verified.bands
+                session.reading = verified
+                session.status = if (skipVerification) "Saved to DAC (not verified)." else "Saved and verified on the DAC."
+                session.writing = false
+            }
+        }
+    }
+
+    /** Write EQ to RAM only, without saving to flash. */
+    fun applyTemporary(session: Connection, eqJson: String, onDone: (Reading) -> Unit) {
+        if (current !== session || session.writing) return
+        session.controlMessage = "Applying EQ to DAC RAM…"
+        worker.execute {
+            try {
+                val command = JSONObject().put("command", "apply_eq_state").put("peq", JSONObject(eqJson))
+                val outcome = core.execute(session.dac, session.port(), command)
+                val reading = Reading(JSONObject(outcome))
+                main.post {
+                    if (current === session) {
+                        session.controlMessage = "EQ applied to DAC RAM until restart."
+                        onDone(reading)
+                    }
+                }
+            } catch (e: Exception) {
+                controlFailed(session, e)
+            }
+        }
+    }
+
+    fun liveApply(session: Connection, eqJson: String) {
+        if (current !== session || session.writing || session.cancelled) return
+        worker.execute {
+            try {
+                val command = JSONObject().put("command", "live_apply_eq_state")
+                    .put("peq", JSONObject(eqJson))
+                    .put("melody_slot", JSONObject.NULL)
+                core.execute(session.dac, session.port(), command)
+            } catch (e: Exception) {
+                AppStores.log("error", "usb", "Live apply failed: ${e.message}")
+                main.post {
+                    if (current === session) session.controlMessage = "Live apply failed: ${e.message}"
+                }
+            }
+        }
+    }
+
+    private fun controlFailed(session: Connection, e: Exception) {
+        AppStores.log("error", "usb", "${session.dac.name} control: ${e.message}")
+        main.post {
+            if (current === session) session.controlMessage = e.message ?: "Device control failed"
+        }
+    }
+
+    /** Run a typed glacier-core command; outcome handling stays in the caller. */
+    fun executeControl(
+        session: Connection, command: JSONObject, onOutcome: (String) -> Unit,
+    ) {
+        if (current !== session || session.cancelled) return
+        worker.execute {
+            try {
+                val outcome = core.execute(session.dac, session.port(), command)
+                main.post { if (current === session) onOutcome(outcome) }
+            } catch (e: Exception) {
+                controlFailed(session, e)
+            }
+        }
+    }
+
+    fun dawnControl(
+        session: Connection, command: JSONObject, onOutcome: (JSONObject) -> Unit,
+    ) {
+        if (current !== session || session.cancelled) return
+        worker.execute {
+            try {
+                val outcome = core.dawnCommand(session.dac, session.port(), command)
+                main.post { if (current === session) onOutcome(outcome) }
+            } catch (e: Exception) {
+                controlFailed(session, e)
+            }
+        }
+    }
+
+    fun resetEq(session: Connection, slot: Int) {
+        if (current !== session || session.writing) return
+        session.controlMessage = "Resetting device EQ…"
+        val command = JSONObject().put("command", "reset_device_eq")
+        if (session.dac.controls == "melody") {
+            command.put("melody_slot", slot)
+            command.put("fiio_slot", JSONObject.NULL)
+        } else {
+            command.put("melody_slot", JSONObject.NULL)
+            if (slot >= 0) command.put("fiio_slot", slot) else command.put("fiio_slot", JSONObject.NULL)
+        }
+        executeControl(session, command) { outcome ->
+            if (outcome == "true" || session.dac.restart) {
+                disconnect("Device EQ reset to flat. The DAC restarted; reconnect to read its EQ.")
+            } else {
+                session.controlMessage = "Device EQ reset to flat."
+                reread(session)
+            }
+        }
+    }
+
+    fun resetControls(session: Connection, onDone: () -> Unit) {
+        if (current !== session || session.writing) return
+        session.controlMessage = "Resetting device controls…"
+        val command = if (session.dac.controls == "cayin") {
+            JSONObject().put("command", "cayin_reset").put("factory", false)
+        } else {
+            JSONObject().put("command", "reset_device_controls")
+        }
+        executeControl(session, command) {
+            session.controlMessage = "Device controls reset to defaults."
+            onDone()
+        }
+    }
+
+    fun factoryReset(session: Connection) {
+        if (current !== session || session.writing) return
+        session.controlMessage = "Restoring factory defaults…"
+        val command = if (session.dac.controls == "cayin") {
+            JSONObject().put("command", "cayin_reset").put("factory", true)
+        } else {
+            JSONObject().put("command", "execute_factory_reset")
+        }
+        executeControl(session, command) {
+            disconnect("Factory defaults restored. Reconnect the DAC to read its EQ.")
+        }
+    }
+
+    fun setUserBank(session: Connection, slot: Int) {
+        if (current !== session || session.writing) return
+        session.controlMessage = "Selecting EQ bank $slot…"
+        executeControl(session, JSONObject().put("command", "set_user_eq_bank").put("slot", slot)) {
+            session.controlMessage = "Reading bank $slot…"
+            reread(session)
+        }
+    }
+
+    fun disconnect(message: String = "") {
+        val session = current ?: return
+        session.cancelled = true
+        current = null
+        notice = message
+        AppStores.log("info", "usb", "Disconnected ${session.dac.name}: $message")
+        worker.execute { session.hid?.closeConnection() }
+        scan()
+    }
+
+    override fun onCleared() {
+        cleared = true
+        app.unregisterReceiver(receiver)
+        disconnect()
+        worker.shutdown()
+    }
+}
