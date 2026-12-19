@@ -588,8 +588,7 @@ impl GlacierApp {
                     .timer(Duration::from_millis(1_000))
                     .await;
                 let Ok(should_reclaim) = this.read_with(cx, |this, _| {
-                    !this.idle_reclaimed
-                        && this.last_activity.elapsed() >= Duration::from_secs(5)
+                    !this.idle_reclaimed && this.last_activity.elapsed() >= Duration::from_secs(5)
                 }) else {
                     break;
                 };
