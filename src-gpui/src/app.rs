@@ -501,6 +501,8 @@ pub struct GlacierApp {
     input_edit: Option<NumField>,
     slider_gesture: Option<NumField>,
     last_wheel: Option<(usize, Instant)>,
+    last_activity: Instant,
+    idle_reclaimed: bool,
     snap_to_iso: bool,
     translator: Translator,
     pub(super) graph_bounds: Rc<Cell<Bounds<Pixels>>>,
@@ -1169,6 +1171,8 @@ impl GlacierApp {
             input_edit: None,
             slider_gesture: None,
             last_wheel: None,
+            last_activity: Instant::now(),
+            idle_reclaimed: false,
             snap_to_iso,
             translator,
             graph_bounds: Rc::new(Cell::new(Bounds::default())),
@@ -1817,6 +1821,7 @@ impl GlacierApp {
         if !cx.is_test() {
             this.start_initial_device_scan(window, cx);
             this.start_device_poll(cx);
+            this.start_idle_reclaim(cx);
         }
         this.check_update_on_launch(cx);
         this
@@ -5989,6 +5994,8 @@ impl GlacierApp {
 
 impl Render for GlacierApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.last_activity = Instant::now();
+        self.idle_reclaimed = false;
         let compact = window.viewport_size().width < px(850.0);
         self.compact = compact;
         self.window_width = window.viewport_size().width;
