@@ -316,7 +316,7 @@ impl GlacierApp {
             )
             .child(
                 v_flex()
-                    .id("diagnostics-modal")
+                    .focus_trap("diagnostics-modal", &self.diagnostics_focus)
                     .role(Role::Dialog)
                     .aria_label(title.clone())
                     .w(px(800.))

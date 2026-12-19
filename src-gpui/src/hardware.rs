@@ -10,6 +10,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
+use glacier_core::device::dawn_pro::{DawnPro, DawnProIo, INPUT_LEN, OUTPUT_LEN};
+use glacier_core::device::families::cayin::Ru3Control;
 use glacier_core::device::profile::SupportedDeviceInfo;
 use glacier_core::device::session::{BlockingIo, HID_READ_BUFFER_BYTES};
 use glacier_core::device::{
@@ -38,6 +40,59 @@ pub struct PushOutcome {
     pub restarts: bool,
 }
 
+pub type Ja11ReadResults = Vec<(String, Result<u8, String>)>;
+pub type CayinReadResults = Vec<(String, Result<i16, String>)>;
+
+pub struct DawnSnapshot {
+    pub filter: u8,
+    pub high_gain: bool,
+    pub led: u8,
+    pub volume_step: u8,
+    pub volume_raw: u8,
+}
+
+struct HidDawnIo<'a> {
+    device: &'a hidapi::HidDevice,
+}
+
+impl DawnProIo for HidDawnIo<'_> {
+    fn write(&mut self, report: &[u8; OUTPUT_LEN]) -> Result<(), String> {
+        let _ = self
+            .device
+            .write(report)
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    fn get_input_report(&mut self, report: &mut [u8; INPUT_LEN]) -> Result<usize, String> {
+        match self.device.get_input_report(report) {
+            Ok(length) if length <= report.len() => Ok(length),
+            Ok(length) => Err(format!(
+                "Oversized Dawn Pro reply: expected at most {} bytes, got {length}",
+                report.len()
+            )),
+            Err(error) => {
+                let length =
+                    self.device
+                        .read_timeout(&mut report[1..], 500)
+                        .map_err(|read_error| {
+                            format!("Dawn Pro report: {error}; interrupt read: {read_error}")
+                        })?;
+                if length == 0 {
+                    return Err(error.to_string());
+                }
+                if length >= report.len() {
+                    return Err(format!(
+                        "Oversized Dawn Pro interrupt reply: expected at most {} bytes, got {length}",
+                        report.len() - 1
+                    ));
+                }
+                Ok(length + 1)
+            }
+        }
+    }
+}
+
 struct HidBlockingIo<'a> {
     device: &'a hidapi::HidDevice,
     protocol: &'static glacier_core::device::Protocol,
@@ -50,6 +105,7 @@ impl BlockingDeviceIoTrait for HidBlockingIo<'_> {
             return self
                 .device
                 .send_output_report(data)
+                .map(|_| ())
                 .map_err(|error| error.to_string());
         }
         #[cfg(not(target_os = "windows"))]
@@ -209,9 +265,15 @@ pub fn persistent_push(
     path: &str,
     peq: PEQData,
     skip_verification: bool,
+    melody_slot: Option<u8>,
+    fiio_slot: Option<u8>,
 ) -> Result<PushOutcome, String> {
     with_session(path, |session, profile| {
-        if profile.controls == Some(Controls::Melody) {
+        if let Some(slot) = fiio_slot {
+            session.set_fiio_write_slot(slot)?;
+        } else if let Some(slot) = melody_slot {
+            session.set_melody_write_slot(slot)?;
+        } else if profile.controls == Some(Controls::Melody) {
             let slot = profile
                 .protocol
                 .user_eq_slots()
@@ -230,6 +292,17 @@ pub fn persistent_push(
             warnings,
             restarts: session.save_restarts_device(),
         })
+    })
+}
+
+pub fn live_apply(
+    path: &str,
+    peq: PEQData,
+    melody_slot: Option<u8>,
+) -> Result<(PEQData, Vec<String>), String> {
+    with_session(path, |session, _profile| {
+        session.set_live_melody_slot(melody_slot)?;
+        glacier_core::device::block_on(session.live_apply(peq))
     })
 }
 
@@ -286,8 +359,17 @@ pub fn set_balance(path: &str, balance: i8) -> Result<UtilitySnapshot, String> {
     })
 }
 
-pub fn reset_eq(path: &str) -> Result<bool, String> {
+pub fn reset_eq(
+    path: &str,
+    melody_slot: Option<u8>,
+    fiio_slot: Option<u8>,
+) -> Result<bool, String> {
     with_session(path, |session, _profile| {
+        if let Some(slot) = fiio_slot {
+            session.set_fiio_write_slot(slot)?;
+        } else if let Some(slot) = melody_slot {
+            session.set_melody_write_slot(slot)?;
+        }
         glacier_core::device::block_on(session.reset_eq())
     })
 }
@@ -305,5 +387,179 @@ pub fn reset_controls(path: &str) -> Result<UtilitySnapshot, String> {
 pub fn factory_reset(path: &str) -> Result<(), String> {
     with_session(path, |session, _profile| {
         glacier_core::device::block_on(session.factory_reset())
+    })
+}
+
+pub fn melody_name(path: &str, slot: u8) -> Result<String, String> {
+    with_session(path, |session, _profile| {
+        glacier_core::device::block_on(session.melody_name(slot))
+    })
+}
+
+pub fn set_melody_name(path: &str, slot: u8, name: &str) -> Result<String, String> {
+    with_session(path, |session, _profile| {
+        glacier_core::device::block_on(session.set_melody_name(slot, name))
+    })
+}
+
+pub fn melody_preset(path: &str, preset: Option<u8>) -> Result<Option<u8>, String> {
+    with_session(path, |session, profile| {
+        if let Some(preset) = preset {
+            glacier_core::device::block_on(session.set_melody_preset(preset)).map(Some)
+        } else {
+            let _ = profile;
+            session.require_melody()?;
+            Ok(None)
+        }
+    })
+}
+
+pub fn select_user_bank_and_read(
+    path: &str,
+    slot: u8,
+    is_melody: bool,
+) -> Result<(PEQData, Vec<String>), String> {
+    with_session(path, |session, _profile| {
+        glacier_core::device::block_on(async {
+            if is_melody {
+                session.set_melody_preset(slot).await?;
+            } else {
+                session.set_user_eq_bank(slot).await?;
+            }
+            session.read_eq().await
+        })
+    })
+}
+
+pub fn ja11_read_all(path: &str) -> Result<Ja11ReadResults, String> {
+    with_session(path, |session, _profile| {
+        let mut results = Vec::new();
+        for key in ["microphone", "uac", "volume"] {
+            let mut last_error = String::from("JA11 read timeout");
+            let mut outcome = None;
+            for attempt in 0..3 {
+                if attempt > 0 {
+                    std::thread::sleep(Duration::from_millis(400));
+                }
+                match glacier_core::device::block_on(session.ja11_control(key)) {
+                    Ok(value) => {
+                        outcome = Some(Ok(value));
+                        break;
+                    }
+                    Err(error) => last_error = error,
+                }
+            }
+            results.push((key.to_string(), outcome.unwrap_or(Err(last_error))));
+        }
+        Ok(results)
+    })
+}
+
+pub fn ja11_control(path: &str, control: &str, value: Option<u8>) -> Result<Option<u8>, String> {
+    with_session(path, |session, _profile| {
+        glacier_core::device::block_on(async {
+            match value {
+                Some(value) => session.set_ja11_control(control, value).await,
+                None => session.ja11_control(control).await.map(Some),
+            }
+        })
+    })
+}
+
+fn parse_cayin_control(control: &str) -> Result<Ru3Control, String> {
+    match control {
+        "eq_mode" => Ok(Ru3Control::EqMode),
+        "volume" => Ok(Ru3Control::Volume),
+        "work_mode" => Ok(Ru3Control::WorkMode),
+        "output_mode" => Ok(Ru3Control::OutputMode),
+        "gain" => Ok(Ru3Control::Gain),
+        "balance" => Ok(Ru3Control::Balance),
+        "filter" => Ok(Ru3Control::Filter),
+        "brightness" => Ok(Ru3Control::Brightness),
+        "auto_off" => Ok(Ru3Control::AutoOff),
+        "theme" => Ok(Ru3Control::Theme),
+        "uac" => Ok(Ru3Control::Uac),
+        _ => Err(format!("Unknown Cayin control: {control}")),
+    }
+}
+
+pub fn cayin_read_all(path: &str) -> Result<CayinReadResults, String> {
+    with_session(path, |session, _profile| {
+        let mut results = Vec::new();
+        for (key, control) in [
+            ("eq_mode", Ru3Control::EqMode),
+            ("volume", Ru3Control::Volume),
+            ("output_mode", Ru3Control::OutputMode),
+            ("gain", Ru3Control::Gain),
+            ("balance", Ru3Control::Balance),
+            ("filter", Ru3Control::Filter),
+            ("brightness", Ru3Control::Brightness),
+            ("auto_off", Ru3Control::AutoOff),
+            ("theme", Ru3Control::Theme),
+            ("uac", Ru3Control::Uac),
+        ] {
+            let result = glacier_core::device::block_on(session.cayin_control(control));
+            results.push((key.to_string(), result));
+        }
+        Ok(results)
+    })
+}
+
+pub fn cayin_control(path: &str, control: &str, value: Option<i16>) -> Result<Option<i16>, String> {
+    let control = parse_cayin_control(control)?;
+    with_session(path, |session, _profile| {
+        glacier_core::device::block_on(async {
+            match value {
+                Some(value) => session.set_cayin_control(control, value).await,
+                None => session.cayin_control(control).await.map(Some),
+            }
+        })
+    })
+}
+
+fn read_dawn_state(dawn: &mut DawnPro<'_>) -> Result<DawnSnapshot, String> {
+    let settings = dawn.settings()?;
+    let volume = dawn.volume()?;
+    Ok(DawnSnapshot {
+        filter: settings.filter,
+        high_gain: settings.high_gain,
+        led: settings.led,
+        volume_step: volume.step,
+        volume_raw: volume.raw,
+    })
+}
+
+fn with_dawn<T>(
+    path: &str,
+    operation: impl FnOnce(&mut DawnPro<'_>) -> Result<T, String>,
+) -> Result<T, String> {
+    let _guard = HID_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (hid, profile) = open_device(path)?;
+    if profile.controls != Some(Controls::DawnPro) {
+        return Err("These controls require the original Dawn Pro (2FC6:F06A)".to_string());
+    }
+    let mut io = HidDawnIo { device: &hid };
+    operation(&mut DawnPro::new(&mut io))
+}
+
+pub fn dawn_state(path: &str) -> Result<DawnSnapshot, String> {
+    with_dawn(path, read_dawn_state)
+}
+
+pub fn set_dawn_control(path: &str, control: &str, value: u8) -> Result<DawnSnapshot, String> {
+    with_dawn(path, |dawn| {
+        match control {
+            "filter" => dawn.set_filter(value)?,
+            "gain" => {
+                if value > 1 {
+                    return Err("Dawn Pro gain must be 0 or 1".into());
+                }
+                dawn.set_gain(value == 1)?;
+            }
+            "volume" => dawn.set_volume(value)?,
+            "led" => dawn.set_led(value)?,
+            _ => return Err("Unknown Dawn Pro control".into()),
+        }
+        read_dawn_state(dawn)
     })
 }

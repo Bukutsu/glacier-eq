@@ -35,7 +35,16 @@ impl GlacierApp {
             .gap(px(24.))
             .child(summary)
             .child(self.render_device_section_content(cx));
-        let body = if self.connected {
+        let body = if self.connected && self.compact {
+            v_flex()
+                .flex_1()
+                .min_h(px(0.))
+                .w_full()
+                .items_start()
+                .gap(px(16.))
+                .child(self.render_device_nav_compact(cx))
+                .child(content)
+        } else if self.connected {
             h_flex()
                 .flex_1()
                 .min_h(px(0.))
@@ -63,6 +72,68 @@ impl GlacierApp {
             .gap(px(24.))
             .child(self.render_config_header(self.t("shell:navigation.device"), cx))
             .child(body)
+    }
+
+    fn render_device_nav_compact(&self, cx: &mut Context<Self>) -> Div {
+        let sections = [
+            (
+                DeviceSection::Overview,
+                self.t("shell:sections.overview.label"),
+                AssetIcon::Cpu,
+            ),
+            (
+                DeviceSection::Controls,
+                self.t("shell:sections.controls.label"),
+                AssetIcon::SlidersVertical,
+            ),
+            (
+                DeviceSection::Maintenance,
+                self.t("shell:sections.maintenance.label"),
+                AssetIcon::Wrench,
+            ),
+        ];
+        let mut nav = h_flex().w_full().flex_none().items_center().gap(px(4.));
+        for (index, (section, label, icon)) in sections.into_iter().enumerate() {
+            let active = self.device_section == section;
+            let color = if active {
+                design::text()
+            } else {
+                design::muted()
+            };
+            nav = nav.child(
+                Button::new(("device-nav-compact", index))
+                    .ghost()
+                    .selected(active)
+                    .flex_1()
+                    .h(px(38.))
+                    .rounded(px(6.))
+                    .accessibility_label(label.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.device_section = section;
+                        cx.notify();
+                    }))
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(8.))
+                            .child(Icon::new(icon).with_size(px(16.)).text_color(color))
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_LABEL))
+                                    .font_weight(if active {
+                                        FontWeight(600.)
+                                    } else {
+                                        FontWeight(400.)
+                                    })
+                                    .text_color(color)
+                                    .child(label),
+                            ),
+                    ),
+            );
+        }
+        nav
     }
 
     fn render_device_nav(&self, cx: &mut Context<Self>) -> Div {
@@ -547,17 +618,17 @@ impl GlacierApp {
                 Some(glacier_core::device::Controls::Walkplay) => {
                     return self.render_sim_controls(cx);
                 }
-                Some(glacier_core::device::Controls::DawnPro) if simulated => {
-                    return self.render_sim_dawn_controls(cx);
+                Some(glacier_core::device::Controls::DawnPro) => {
+                    return self.render_dawn_controls(cx);
                 }
-                Some(glacier_core::device::Controls::Ja11) if simulated => {
-                    return self.render_sim_ja11_controls(cx);
+                Some(glacier_core::device::Controls::Ja11) => {
+                    return self.render_ja11_controls(cx);
                 }
-                Some(glacier_core::device::Controls::Melody) if simulated => {
-                    return self.render_sim_melody_controls(cx);
+                Some(glacier_core::device::Controls::Melody) => {
+                    return self.render_melody_controls(cx);
                 }
-                Some(glacier_core::device::Controls::Cayin) if simulated => {
-                    return self.render_sim_cayin_controls(cx);
+                Some(glacier_core::device::Controls::Cayin) => {
+                    return self.render_cayin_controls(cx);
                 }
                 None if simulated => {
                     return self.render_device_empty_card(

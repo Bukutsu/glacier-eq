@@ -130,10 +130,6 @@ pub(super) fn cayin_auto_off_items(translator: &Translator) -> Vec<SharedString>
     items
 }
 
-pub(super) fn selected_label(items: Vec<SharedString>, index: usize) -> SharedString {
-    items.get(index).cloned().unwrap_or_default()
-}
-
 enum RealConnectFailure {
     Probe(String),
     Read(String),
@@ -164,7 +160,7 @@ impl GlacierApp {
             .or_else(|| self.sim_devices.iter().find(|device| device.path == path))
     }
 
-    fn selected_sim_device_index(&self) -> Option<usize> {
+    pub(super) fn selected_sim_device_index(&self) -> Option<usize> {
         let path = self.selected_device.as_deref()?;
         self.sim_devices
             .iter()
@@ -178,7 +174,7 @@ impl GlacierApp {
             .position(|device| device.path == path)
     }
 
-    fn selected_real_identity(&self) -> Option<(u16, u16)> {
+    pub(super) fn selected_real_identity(&self) -> Option<(u16, u16)> {
         let index = self.selected_real_device_index()?;
         self.real_devices
             .get(index)
@@ -304,7 +300,7 @@ impl GlacierApp {
         normalize_to_caps(peq.clone(), &self.active_caps())
     }
 
-    pub(super) fn retarget_editor_to_active_caps(&mut self, _cx: &mut Context<Self>) -> bool {
+    pub(super) fn retarget_editor_to_active_caps(&mut self, cx: &mut Context<Self>) -> bool {
         let caps = self.active_caps();
         let constrained = normalize_to_caps(self.peq.clone(), &caps);
         let clean = normalize_to_caps(self.editor_clean_peq.clone(), &caps);
@@ -319,7 +315,7 @@ impl GlacierApp {
             .active_band
             .min(self.peq.filters.len().saturating_sub(1));
         if changed {
-            self.recompute();
+            self.recompute(cx);
         }
         changed
     }
@@ -460,89 +456,10 @@ impl GlacierApp {
         self.device_mic_slider.update(cx, |slider, cx| {
             slider.set_value(mic, window, cx);
         });
-        let device = self.selected_sim_device().cloned();
-        let dawn = device.as_ref().map(|d| d.dawn.clone());
-        let ja11 = device.as_ref().map(|d| d.ja11.clone());
-        let melody = device.as_ref().map(|d| d.melody.clone());
-        let cayin = device.as_ref().map(|d| d.cayin.clone());
-        let dawn_filters = dawn_filter_items(&self.translator);
-        let dawn_filter_label = selected_label(
-            dawn_filters.clone(),
-            dawn.as_ref().map_or(2, |d| d.filter as usize),
-        );
-        self.dawn_filter_select.update(cx, |select, cx| {
-            select.set_items(dawn_filters, window, cx);
-            select.set_selected_value(&dawn_filter_label, window, cx);
-        });
-        let dawn_leds = dawn_led_items(&self.translator);
-        let dawn_led_label = selected_label(
-            dawn_leds.clone(),
-            dawn.as_ref().map_or(0, |d| d.led as usize),
-        );
-        self.dawn_led_select.update(cx, |select, cx| {
-            select.set_items(dawn_leds, window, cx);
-            select.set_selected_value(&dawn_led_label, window, cx);
-        });
-        let dawn_volume = dawn.as_ref().map_or(45, |d| d.volume_step) as f32;
-        self.dawn_volume_slider.update(cx, |slider, cx| {
-            slider.set_value(dawn_volume, window, cx);
-        });
-        let ja11_volume = ja11.as_ref().map_or(30, |d| d.volume) as f32;
-        self.ja11_volume_slider.update(cx, |slider, cx| {
-            slider.set_value(ja11_volume, window, cx);
-        });
-        let melody_items = melody_preset_items(&self.translator);
-        let melody_value = melody.as_ref().map_or(160, |m| i32::from(m.preset));
-        let melody_label = selected_label(
-            melody_items.clone(),
-            MELODY_PRESETS
-                .iter()
-                .position(|v| *v == melody_value)
-                .unwrap_or(7),
-        );
-        self.melody_preset_select.update(cx, |select, cx| {
-            select.set_items(melody_items, window, cx);
-            select.set_selected_value(&melody_label, window, cx);
-        });
-        let eq_items = cayin_eq_mode_items(&self.translator);
-        let eq_label = selected_label(
-            eq_items.clone(),
-            cayin.as_ref().map_or(9, |c| c.eq_mode as usize),
-        );
-        self.cayin_eq_mode_select.update(cx, |select, cx| {
-            select.set_items(eq_items, window, cx);
-            select.set_selected_value(&eq_label, window, cx);
-        });
-        let filter_items = cayin_filter_items(&self.translator);
-        let filter_label = selected_label(
-            filter_items.clone(),
-            cayin.as_ref().map_or(0, |c| c.filter as usize),
-        );
-        self.cayin_filter_select.update(cx, |select, cx| {
-            select.set_items(filter_items, window, cx);
-            select.set_selected_value(&filter_label, window, cx);
-        });
-        let auto_off_items = cayin_auto_off_items(&self.translator);
-        let auto_off_label = selected_label(
-            auto_off_items.clone(),
-            cayin.as_ref().map_or(2, |c| c.auto_off as usize),
-        );
-        self.cayin_auto_off_select.update(cx, |select, cx| {
-            select.set_items(auto_off_items, window, cx);
-            select.set_selected_value(&auto_off_label, window, cx);
-        });
-        let cayin_volume = cayin.as_ref().map_or(50, |c| c.volume) as f32;
-        self.cayin_volume_slider.update(cx, |slider, cx| {
-            slider.set_value(cayin_volume, window, cx);
-        });
-        let cayin_balance = cayin.as_ref().map_or(0, |c| c.balance) as f32;
-        self.cayin_balance_slider.update(cx, |slider, cx| {
-            slider.set_value(cayin_balance, window, cx);
-        });
-        let cayin_brightness = cayin.as_ref().map_or(5, |c| c.brightness) as f32;
-        self.cayin_brightness_slider.update(cx, |slider, cx| {
-            slider.set_value(cayin_brightness, window, cx);
-        });
+        self.sync_dawn_ui(window, cx);
+        self.sync_ja11_ui(window, cx);
+        self.sync_cayin_ui(window, cx);
+        self.sync_melody_ui(window, cx);
     }
 
     pub(super) fn rebuild_sim_selects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -887,10 +804,12 @@ impl GlacierApp {
         self.ensure_device_in_list(path);
         self.selected_device = Some(path.to_string());
         self.connected = true;
+        self.stop_live_apply();
         self.last_pushed_peq = None;
         self.firmware_version = data.firmware;
         self.device_chooser_open = false;
         self.device_choice = None;
+        self.initialize_controls_for_connection(true, window, cx);
         let warnings = if let Some((raw, warnings)) = data.raw {
             let normalized = normalize_to_caps(raw, &caps);
             self.push_undo_snapshot();
@@ -927,7 +846,7 @@ impl GlacierApp {
         self.rebuild_editor_sliders(window, cx);
         self.sync_controls_to_active(window, cx);
         self.sync_preamp_controls(window, cx);
-        self.recompute();
+        self.recompute(cx);
         self.sync_sim_controls(window, cx);
         crate::diagnostics::record(
             crate::diagnostics::Level::Info,
@@ -976,10 +895,12 @@ impl GlacierApp {
             device.read_eq(),
         );
         self.connected = true;
+        self.stop_live_apply();
         self.last_pushed_peq = None;
         self.firmware_version = Some("DEV".to_string());
         self.device_chooser_open = false;
         self.device_choice = None;
+        self.initialize_controls_for_connection(false, window, cx);
         if hardware_eq && !self.draft_pending() {
             let normalized = normalize_to_caps(raw_peq, &caps);
             self.push_undo_snapshot();
@@ -1014,7 +935,7 @@ impl GlacierApp {
         self.rebuild_editor_sliders(window, cx);
         self.sync_controls_to_active(window, cx);
         self.sync_preamp_controls(window, cx);
-        self.recompute();
+        self.recompute(cx);
         self.sync_sim_controls(window, cx);
         crate::diagnostics::record(
             crate::diagnostics::Level::Info,
@@ -1044,7 +965,7 @@ impl GlacierApp {
         }
     }
 
-    fn handle_hardware_failure(
+    pub(super) fn handle_hardware_failure(
         &mut self,
         message_key: &str,
         disconnected_key: &str,
@@ -1083,6 +1004,8 @@ impl GlacierApp {
             return;
         }
         self.connected = false;
+        self.stop_live_apply();
+        self.reset_controls_ui();
         self.last_pushed_peq = None;
         self.firmware_version = None;
         self.device_section = DeviceSection::Overview;
@@ -1092,7 +1015,7 @@ impl GlacierApp {
         self.rebuild_editor_sliders(window, cx);
         self.sync_controls_to_active(window, cx);
         self.sync_preamp_controls(window, cx);
-        self.recompute();
+        self.recompute(cx);
         self.sync_sim_controls(window, cx);
         let message = if self.is_simulated_selected() {
             self.t("device:useDeviceSession.disconnected")
@@ -1132,6 +1055,7 @@ impl GlacierApp {
         if self.hardware_busy {
             return;
         }
+        self.pause_live_apply_for_operation();
         let Some(device) = self.selected_sim_device().cloned() else {
             return;
         };
@@ -1199,6 +1123,7 @@ impl GlacierApp {
         self.peq = normalized.clone();
         self.editor_clean_peq = normalized.clone();
         self.last_pushed_peq = Some(normalized);
+        self.live_apply_diverged = false;
         self.selected_preset = matched;
         self.active_band = self
             .peq
@@ -1213,7 +1138,7 @@ impl GlacierApp {
         self.slider_gesture = None;
         self.sync_controls_to_active(window, cx);
         self.sync_preamp_controls(window, cx);
-        self.recompute();
+        self.recompute(cx);
         let message = if real {
             self.t("device:pullEq.loadedEqFromDac")
         } else {
@@ -1239,19 +1164,50 @@ impl GlacierApp {
         cx.notify();
     }
 
-    pub(super) fn request_sim_push(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn request_sim_push(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.connected || !self.sim_hardware_eq() || self.draft_pending() || self.hardware_busy
         {
             return;
         }
-        let active = self
-            .peq
+        let snapshot = self.peq.clone();
+        let active = snapshot
             .filters
             .iter()
             .filter(|filter| filter.enabled)
             .count()
             .to_string();
-        let preamp = format_db(self.peq.global_gain);
+        let preamp = format_db(snapshot.global_gain);
+        if self.melody_banks_available() {
+            let is_melody = self.is_melody_control();
+            if let Some(slot) = self.melody_ui.bank {
+                let number = self.slot_bank_number(slot).to_string();
+                let title =
+                    self.tr_args("device:pushEq.writeMelodyBankTitle", &[("bank", &number)]);
+                let message = self.tr_args(
+                    "device:pushEq.confirmWriteToMelodyBank",
+                    &[("bank", &number), ("count", &active), ("preamp", &preamp)],
+                );
+                let confirm_label =
+                    self.tr_args("device:pushEq.writeMelodyBankAction", &[("bank", &number)]);
+                self.open_confirm(
+                    ConfirmState {
+                        title,
+                        message,
+                        confirm_label,
+                        cancel_label: self.t("shell:actions.cancel"),
+                        danger: true,
+                        action: ConfirmAction::PushToBank {
+                            slot,
+                            melody: is_melody,
+                        },
+                    },
+                    cx,
+                );
+            } else {
+                self.open_bank_chooser(snapshot, window, cx);
+            }
+            return;
+        }
         let message = self.tr_args(
             "device:pushEq.confirmWrite",
             &[("count", &active), ("preamp", &preamp)],
@@ -1270,10 +1226,34 @@ impl GlacierApp {
     }
 
     pub(super) fn apply_push_sim(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.hardware_busy {
+        let snapshot = self.peq.clone();
+        self.apply_push_selected(snapshot, None, false, window, cx);
+    }
+
+    pub(super) fn apply_push_to_bank(
+        &mut self,
+        peq: PEQData,
+        slot: u8,
+        melody: bool,
+        mark_bank_saved: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_push_selected(peq, Some((slot, melody)), mark_bank_saved, window, cx);
+    }
+
+    fn apply_push_selected(
+        &mut self,
+        snapshot: PEQData,
+        bank: Option<(u8, bool)>,
+        mark_bank_saved: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.hardware_busy || !self.connected || self.draft_pending() {
             return;
         }
-        let snapshot = self.peq.clone();
+        self.pause_live_apply_for_operation();
         let real = self.selected_real_device_index().is_some();
         if real {
             let Some(path) = self.selected_device.clone() else {
@@ -1284,12 +1264,20 @@ impl GlacierApp {
             let Some((vendor_id, product_id)) = self.selected_real_identity() else {
                 return;
             };
+            let melody_slot = bank.and_then(|(slot, melody)| melody.then_some(slot));
+            let fiio_slot = bank.and_then(|(slot, melody)| (!melody).then_some(slot));
             self.run_hardware_task(
                 window,
                 cx,
                 move || {
                     crate::hardware::verify_identity(&path, vendor_id, product_id)?;
-                    crate::hardware::persistent_push(&path, snapshot, skip_verification)
+                    crate::hardware::persistent_push(
+                        &path,
+                        snapshot,
+                        skip_verification,
+                        melody_slot,
+                        fiio_slot,
+                    )
                 },
                 move |this, result, window, cx| {
                     if !this.connected
@@ -1298,10 +1286,12 @@ impl GlacierApp {
                         return;
                     }
                     match result {
-                        Ok(outcome) => this.finish_push(
+                        Ok(outcome) => this.finish_push_bank(
                             outcome.committed,
                             outcome.warnings,
                             outcome.restarts,
+                            bank,
+                            mark_bank_saved,
                             true,
                             window,
                             cx,
@@ -1323,20 +1313,33 @@ impl GlacierApp {
         let Some(index) = self.selected_sim_device_index() else {
             return;
         };
+        let destination_slot = bank.map(|(slot, _)| slot);
         let committed = {
             let Some(device) = self.sim_devices.get_mut(index) else {
                 return;
             };
-            device.write_eq(&snapshot, true, None)
+            device.write_eq(&snapshot, true, destination_slot)
         };
-        self.finish_push(committed, Vec::new(), false, false, window, cx);
+        self.finish_push_bank(
+            committed,
+            Vec::new(),
+            false,
+            bank,
+            mark_bank_saved,
+            false,
+            window,
+            cx,
+        );
     }
 
-    fn finish_push(
+    #[allow(clippy::too_many_arguments)]
+    fn finish_push_bank(
         &mut self,
         committed: PEQData,
         warnings: Vec<String>,
         restarts: bool,
+        bank: Option<(u8, bool)>,
+        mark_bank_saved: bool,
         real: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1356,17 +1359,28 @@ impl GlacierApp {
             self.slider_gesture = None;
             self.sync_controls_to_active(window, cx);
             self.sync_preamp_controls(window, cx);
-            self.recompute();
+            self.recompute(cx);
         }
-        if warnings.is_empty() {
-            self.last_pushed_peq = Some(normalized);
-        } else {
+        if !warnings.is_empty() {
             crate::diagnostics::record(
                 crate::diagnostics::Level::Info,
                 "device",
                 format!("DAC EQ write warnings: {}", warnings.join("; ")),
             );
-            self.last_pushed_peq = Some(normalized);
+        }
+        self.last_pushed_peq = Some(normalized.clone());
+        self.live_apply_diverged = false;
+        if let Some((slot, melody)) = bank {
+            if mark_bank_saved || self.melody_ui.bank.is_some() {
+                self.melody_ui.bank = Some(slot);
+            }
+            if melody {
+                self.melody_ui.preset = Some(slot);
+            }
+            if mark_bank_saved {
+                self.editor_clean_peq = normalized;
+                self.selected_preset = self.melody_editor_name(slot).to_string();
+            }
         }
         if restarts {
             self.disconnect_simulated(window, cx);
@@ -1388,8 +1402,33 @@ impl GlacierApp {
         } else {
             self.t("device:pushEq.eqWriteSimulated")
         };
+        self.sync_sim_controls(window, cx);
         self.show_toast(message, ToastKind::Success, cx);
         cx.notify();
+    }
+
+    pub(super) fn refresh_utility_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hardware_busy || !self.connected {
+            return;
+        }
+        let Some(path) = self.selected_device.clone() else {
+            return;
+        };
+        let Some((vendor_id, product_id)) = self.selected_real_identity() else {
+            return;
+        };
+        let path_done = path.clone();
+        self.run_hardware_task(
+            window,
+            cx,
+            move || {
+                crate::hardware::verify_identity(&path, vendor_id, product_id)?;
+                crate::hardware::utility_status(&path)
+            },
+            move |this, result, window, cx| {
+                this.finish_utility_update(&path_done, result, window, cx);
+            },
+        );
     }
 
     fn finish_utility_update(
@@ -1617,63 +1656,31 @@ impl GlacierApp {
         cx.notify();
     }
 
-    pub(super) fn set_sim_dawn_control(
-        &mut self,
-        control: &str,
-        value: i32,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(index) = self.selected_sim_device_index()
-            && let Some(device) = self.sim_devices.get_mut(index)
-        {
-            let _ = device.set_dawn_control(control, value);
-        }
-        cx.notify();
-    }
-
-    pub(super) fn set_sim_ja11_control(
-        &mut self,
-        control: &str,
-        value: i32,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(index) = self.selected_sim_device_index()
-            && let Some(device) = self.sim_devices.get_mut(index)
-        {
-            let _ = device.set_ja11(control, Some(value));
-        }
-        cx.notify();
-    }
-
-    pub(super) fn set_sim_melody_preset(&mut self, preset: i32, cx: &mut Context<Self>) {
-        let Some(index) = self.selected_sim_device_index() else {
-            return;
-        };
-        if let Some(device) = self.sim_devices.get_mut(index) {
-            let _ = device.melody_preset(Some(preset));
-        }
-        cx.notify();
-    }
-
-    pub(super) fn set_sim_cayin_control(
-        &mut self,
-        control: &str,
-        value: i32,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(index) = self.selected_sim_device_index()
-            && let Some(device) = self.sim_devices.get_mut(index)
-        {
-            let _ = device.cayin_control(control, Some(value));
-        }
-        cx.notify();
-    }
-
     pub(super) fn request_sim_reset_eq(&mut self, cx: &mut Context<Self>) {
+        if self.draft_pending() || self.hardware_busy {
+            return;
+        }
+        let mut message = self.t("device:resetDeviceEq.confirmation");
+        if self.melody_banks_available() {
+            let Some(slot) = self.melody_ui.bank else {
+                self.show_toast(
+                    self.t("device:melodyBanks.chooseFirst"),
+                    ToastKind::Error,
+                    cx,
+                );
+                return;
+            };
+            let number = self.slot_bank_number(slot).to_string();
+            let bands = self.active_caps().num_bands.to_string();
+            message = self.tr_args(
+                "device:melodyControls.resetConfirmation",
+                &[("slot", &number), ("bands", &bands)],
+            );
+        }
         self.open_confirm(
             ConfirmState {
                 title: self.t("device:resetDeviceEq.resetDeviceEq"),
-                message: self.t("device:resetDeviceEq.confirmation"),
+                message,
                 confirm_label: self.t("device:resetDeviceEq.reset"),
                 cancel_label: self.t("shell:actions.cancel"),
                 danger: true,
@@ -1684,10 +1691,17 @@ impl GlacierApp {
     }
 
     pub(super) fn request_sim_reset_controls(&mut self, cx: &mut Context<Self>) {
+        let cayin = self
+            .selected_sim_device()
+            .is_some_and(|device| device.controls == Some(glacier_core::device::Controls::Cayin));
         self.open_confirm(
             ConfirmState {
                 title: self.t("device:deviceView.resetControlsTitle"),
-                message: self.t("device:deviceView.resetControlsConfirmation"),
+                message: self.t(if cayin {
+                    "device:cayinControls.resetControlsConfirmation"
+                } else {
+                    "device:deviceView.resetControlsConfirmation"
+                }),
                 confirm_label: self.t("device:deviceView.resetControls"),
                 cancel_label: self.t("shell:actions.cancel"),
                 danger: true,
@@ -1698,10 +1712,17 @@ impl GlacierApp {
     }
 
     pub(super) fn request_sim_factory_reset(&mut self, cx: &mut Context<Self>) {
+        let cayin = self
+            .selected_sim_device()
+            .is_some_and(|device| device.controls == Some(glacier_core::device::Controls::Cayin));
         self.open_confirm(
             ConfirmState {
                 title: self.t("device:deviceView.factoryResetTitle"),
-                message: self.t("device:deviceView.factoryResetConfirmation"),
+                message: self.t(if cayin {
+                    "device:cayinControls.factoryResetConfirmation"
+                } else {
+                    "device:deviceView.factoryResetConfirmation"
+                }),
                 confirm_label: self.t("device:deviceView.factoryReset"),
                 cancel_label: self.t("shell:actions.cancel"),
                 danger: true,
@@ -1712,9 +1733,14 @@ impl GlacierApp {
     }
 
     pub(super) fn apply_sim_reset_eq(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.hardware_busy {
+        if self.hardware_busy || self.draft_pending() {
             return;
         }
+        self.pause_live_apply_for_operation();
+        let is_melody = self.is_melody_control();
+        let bank = self.melody_ui.bank;
+        let melody_slot = if is_melody { bank } else { None };
+        let fiio_slot = if is_melody { None } else { bank };
         if self.selected_real_device_index().is_some() {
             let Some(path) = self.selected_device.clone() else {
                 return;
@@ -1728,7 +1754,7 @@ impl GlacierApp {
                 cx,
                 move || -> Result<ResetEqOutcome, String> {
                     crate::hardware::verify_identity(&path, vendor_id, product_id)?;
-                    let restarts = crate::hardware::reset_eq(&path)?;
+                    let restarts = crate::hardware::reset_eq(&path, melody_slot, fiio_slot)?;
                     if restarts {
                         return Ok(ResetEqOutcome {
                             restarts: true,
@@ -1754,6 +1780,7 @@ impl GlacierApp {
                                 let message = this.t("device:deviceOperations.resetRestarting");
                                 this.show_toast(message, ToastKind::Success, cx);
                             } else {
+                                this.reload_controls_after_reset(false, cx);
                                 if let Some((raw, warnings)) = outcome.read {
                                     this.finish_pull(raw, warnings, true, window, cx);
                                     let message = this.t("device:deviceOperations.resetComplete");
@@ -1784,11 +1811,17 @@ impl GlacierApp {
             );
             return;
         }
-        if let Some(index) = self.selected_sim_device_index()
-            && let Some(device) = self.sim_devices.get_mut(index)
-        {
-            device.reset_eq();
-        }
+        let Some(index) = self.selected_sim_device_index() else {
+            return;
+        };
+        let raw = if let Some(device) = self.sim_devices.get_mut(index) {
+            device.reset_eq_with_slots(melody_slot, fiio_slot);
+            device.read_eq()
+        } else {
+            return;
+        };
+        self.reload_controls_after_reset(false, cx);
+        self.finish_pull(raw, Vec::new(), false, window, cx);
         self.show_toast(
             self.t("device:deviceOperations.resetComplete"),
             ToastKind::Success,
@@ -1831,6 +1864,7 @@ impl GlacierApp {
                                     &snapshot,
                                 );
                             }
+                            this.reload_controls_after_reset(true, cx);
                             this.sync_sim_controls(window, cx);
                             let message = this.t("device:deviceView.controlsReset");
                             this.show_toast(message, ToastKind::Success, cx);
@@ -1854,6 +1888,8 @@ impl GlacierApp {
         {
             device.reset_controls();
         }
+        self.reload_controls_after_reset(true, cx);
+        self.sync_sim_controls(window, cx);
         self.show_toast(
             self.t("device:deviceView.controlsReset"),
             ToastKind::Success,
@@ -1902,6 +1938,7 @@ impl GlacierApp {
                                 );
                                 this.sync_sim_controls(window, cx);
                             }
+                            this.reload_controls_after_reset(true, cx);
                             match outcome.read {
                                 Ok((raw, warnings)) => {
                                     this.finish_pull(raw, warnings, true, window, cx);
@@ -1931,11 +1968,19 @@ impl GlacierApp {
             );
             return;
         }
-        if let Some(index) = self.selected_sim_device_index()
+        let raw = if let Some(index) = self.selected_sim_device_index()
             && let Some(device) = self.sim_devices.get_mut(index)
         {
             device.factory_reset();
+            Some(device.read_eq())
+        } else {
+            None
+        };
+        self.reload_controls_after_reset(true, cx);
+        if let Some(raw) = raw {
+            self.finish_pull(raw, Vec::new(), false, window, cx);
         }
+        self.sync_sim_controls(window, cx);
         self.show_toast(
             self.t("device:deviceView.factoryResetComplete"),
             ToastKind::Success,
@@ -2122,7 +2167,7 @@ impl GlacierApp {
             )
             .child(
                 v_flex()
-                    .id("device-chooser-modal")
+                    .focus_trap("device-chooser-modal", &self.device_chooser_focus)
                     .role(Role::Dialog)
                     .aria_label(title.clone())
                     .w(px(480.))
@@ -2431,7 +2476,7 @@ impl GlacierApp {
         };
         if !device.utility.supported {
             let simulated = self.is_simulated_selected();
-            return v_flex()
+            let mut card = v_flex()
                 .w_full()
                 .rounded(px(10.))
                 .border_1()
@@ -2462,8 +2507,24 @@ impl GlacierApp {
                         } else {
                             self.t("device:deviceView.unsupportedControlsDescription")
                         }),
-                )
-                .into_any_element();
+                );
+            if !simulated {
+                let retry_label = self.t("device:deviceView.retry");
+                card = card.child(
+                    Button::new("utility-controls-retry")
+                        .secondary()
+                        .disabled(self.hardware_busy)
+                        .h(px(36.))
+                        .px(px(12.))
+                        .rounded(px(6.))
+                        .accessibility_label(retry_label.clone())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.refresh_utility_controls(window, cx);
+                        }))
+                        .child(retry_label),
+                );
+            }
+            return card.into_any_element();
         }
         let utility = &device.utility;
         let filter_title = self.t("device:deviceView.reconstructionFilter");
@@ -2739,155 +2800,10 @@ impl GlacierApp {
             .child(group)
     }
 
-    fn sim_info_block(&self, title: SharedString, desc: Option<SharedString>) -> Div {
-        let mut info = v_flex().flex_1().min_w(px(0.)).gap(px(4.)).child(
-            div()
-                .text_size(px(TYPE_LABEL))
-                .font_medium()
-                .text_color(design::text())
-                .child(title),
-        );
-        if let Some(desc) = desc {
-            info = info.child(
-                div()
-                    .text_size(px(TYPE_SMALL))
-                    .line_height(relative(1.5))
-                    .text_color(design::muted())
-                    .child(desc),
-            );
-        }
-        info
-    }
-
-    fn sim_select_wrapper(
-        &self,
-        width: f32,
-        state: &Entity<SelectState<Vec<SharedString>>>,
-        aria: SharedString,
-    ) -> Div {
-        div().w(px(width)).flex_none().child(
-            Select::new(state)
-                .accessibility_label(aria)
-                .w_full()
-                .h(px(36.))
-                .px(px(10.))
-                .rounded(px(6.))
-                .bg(design::field())
-                .border_color(design::input_border())
-                .text_color(design::text())
-                .text_size(px(TYPE_LABEL)),
-        )
-    }
-
-    fn sim_note_refresh_row(&self, note: SharedString, cx: &mut Context<Self>) -> Div {
-        h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap(px(8.))
-            .px(px(4.))
-            .child(
-                div()
-                    .flex_1()
-                    .text_size(px(TYPE_SMALL))
-                    .line_height(relative(1.5))
-                    .text_color(design::muted())
-                    .child(note),
-            )
-            .child(
-                Button::new("sim-refresh-controls")
-                    .ghost()
-                    .h(px(28.))
-                    .w(px(28.))
-                    .p(px(0.))
-                    .rounded(px(6.))
-                    .accessibility_label(self.t("device:ja11Controls.refreshSettings"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.sync_sim_controls(window, cx);
-                        cx.notify();
-                    }))
-                    .child(
-                        Icon::new(AssetIcon::RotateCw)
-                            .with_size(px(16.))
-                            .text_color(design::muted()),
-                    ),
-            )
-    }
-
-    fn sim_select_row(
-        &self,
-        title: SharedString,
-        desc: Option<SharedString>,
-        state: &Entity<SelectState<Vec<SharedString>>>,
-        width: f32,
-        bordered: bool,
-    ) -> Div {
-        let mut row = h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap(px(16.))
-            .px(px(16.))
-            .py(px(16.))
-            .child(self.sim_info_block(title.clone(), desc))
-            .child(self.sim_select_wrapper(width, state, title));
-        if bordered {
-            row = row.border_b_1().border_color(design::border_subtle());
-        }
-        row
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn sim_slider_row(
-        &self,
-        title: SharedString,
-        desc: Option<SharedString>,
-        value: SharedString,
-        slider: &Entity<SliderState>,
-        bordered: bool,
-    ) -> Div {
-        let mut row = v_flex()
-            .w_full()
-            .gap(px(10.))
-            .px(px(16.))
-            .py(px(14.))
-            .child(
-                h_flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.))
-                    .child(self.sim_info_block(title.clone(), desc))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .text_color(design::text())
-                            .child(value),
-                    ),
-            )
-            .child(Slider::new(slider).accessibility_label(title));
-        if bordered {
-            row = row.border_b_1().border_color(design::border_subtle());
-        }
-        row
-    }
-
-    fn sim_card(children: Vec<AnyElement>) -> Div {
-        let mut card = v_flex()
-            .w_full()
-            .flex_col()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(design::border())
-            .bg(design::card())
-            .overflow_hidden();
-        for child in children {
-            card = card.child(child);
-        }
-        card
-    }
-
     pub(super) fn render_filter_response_section(&self, mode: &str, cx: &mut Context<Self>) -> Div {
         let muted = design::muted();
+        let foreground = design::text();
+        let meta = dac_filter::filter_mode_meta(mode);
         let title = self.t("device:dacFilterVisual.filterResponse");
         let open = self.filter_response_open;
         let summary = Button::new("filter-response-toggle")
@@ -2899,6 +2815,7 @@ impl GlacierApp {
             .accessibility_label(title.clone())
             .on_click(cx.listener(|this, _, _, cx| {
                 this.filter_response_open = !this.filter_response_open;
+                this.filter_response_hover = None;
                 cx.notify();
             }))
             .child(
@@ -2911,7 +2828,7 @@ impl GlacierApp {
                         div()
                             .text_size(px(TYPE_LABEL))
                             .font_medium()
-                            .text_color(design::text())
+                            .text_color(foreground)
                             .child(title),
                     )
                     .child(
@@ -2933,533 +2850,438 @@ impl GlacierApp {
         if !open {
             return section;
         }
+        let show_freq = self.filter_response_freq;
+        let is_time = !show_freq;
+        let mode_name = self.t(meta.name_key);
         let impulse_label = self.t("device:dacFilterVisual.impulse");
         let rolloff_label = self.t("device:dacFilterVisual.rollOff");
-        let show_freq = self.filter_response_freq;
-        let mode_name = SharedString::from(mode.to_string());
+        let domain_group_label = self.t("device:dacFilterVisual.graphDomain");
+        let impulse_aria = self.t("device:dacFilterVisual.impulseTime");
+        let rolloff_aria = self.t("device:dacFilterVisual.rollOffFrequency");
+        let impulse_title = self.t("device:dacFilterVisual.impulseResponseOverTime");
+        let rolloff_title = self.t("device:dacFilterVisual.rollOffAcrossFrequency");
+        let time_button = Button::new("filter-domain-time")
+            .ghost()
+            .selected(is_time)
+            .h(px(32.))
+            .min_w(px(80.))
+            .px(px(12.))
+            .rounded(px(4.))
+            .accessibility_label(impulse_aria)
+            .tooltip(impulse_title)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.filter_response_freq = false;
+                this.filter_response_hover = None;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .text_size(px(TYPE_LABEL))
+                    .font_weight(FontWeight(500.))
+                    .text_color(if is_time { foreground } else { muted })
+                    .child(impulse_label),
+            );
+        let freq_button = Button::new("filter-domain-freq")
+            .ghost()
+            .selected(show_freq)
+            .h(px(32.))
+            .min_w(px(80.))
+            .px(px(12.))
+            .rounded(px(4.))
+            .accessibility_label(rolloff_aria)
+            .tooltip(rolloff_title)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.filter_response_freq = true;
+                this.filter_response_hover = None;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .text_size(px(TYPE_LABEL))
+                    .font_weight(FontWeight(500.))
+                    .text_color(if show_freq { foreground } else { muted })
+                    .child(rolloff_label),
+            );
         let domain_toggle = h_flex()
+            .id("filter-domain-group")
+            .role(Role::Group)
+            .aria_label(domain_group_label)
             .items_center()
             .gap(px(2.))
-            .p(px(2.))
+            .p(px(3.))
             .rounded(px(6.))
+            .border_1()
+            .border_color(design::border())
             .bg(design::accent())
-            .child(
-                Button::new("filter-domain-time")
-                    .h(px(30.))
-                    .px(px(10.))
-                    .rounded(px(4.))
-                    .selected(!show_freq)
-                    .accessibility_label(impulse_label.clone())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.filter_response_freq = false;
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_SMALL))
-                            .text_color(if show_freq { muted } else { design::text() })
-                            .child(impulse_label),
+            .child(time_button)
+            .child(freq_button);
+
+        const HEIGHT: f32 = 136.0;
+        const PAD_LEFT: f32 = 40.0;
+        const PAD_RIGHT: f32 = 14.0;
+        const PAD_TOP: f32 = 14.0;
+        const PAD_BOTTOM: f32 = 22.0;
+        let plot_h = HEIGHT - PAD_TOP - PAD_BOTTOM;
+        let curve = if is_time {
+            dac_filter::time_curve(mode, dac_filter::DEFAULT_POINTS)
+        } else {
+            dac_filter::freq_curve(mode, dac_filter::DEFAULT_POINTS)
+        };
+        let (y_min, y_max) = if is_time {
+            dac_filter::TIME_Y
+        } else {
+            dac_filter::FREQ_Y
+        };
+        let (x_min, x_max) = if is_time {
+            dac_filter::TIME_RANGE_MS
+        } else {
+            dac_filter::FREQ_RANGE_KHZ
+        };
+        let hover_info = self.filter_response_hover.map(|fraction| {
+            let fraction = fraction.clamp(0.0, 1.0);
+            let last = curve.len().saturating_sub(1);
+            let index = ((fraction * last as f32).round() as usize).min(last);
+            let value = curve.get(index).copied().unwrap_or(0.0);
+            let position = x_min + fraction * (x_max - x_min);
+            if is_time {
+                (
+                    format!(
+                        "{}{:.2} ms",
+                        if position > 0.0 { "+" } else { "" },
+                        position
                     ),
-            )
-            .child(
-                Button::new("filter-domain-freq")
-                    .h(px(30.))
-                    .px(px(10.))
-                    .rounded(px(4.))
-                    .selected(show_freq)
-                    .accessibility_label(rolloff_label.clone())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.filter_response_freq = true;
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_SMALL))
-                            .text_color(if show_freq { design::text() } else { muted })
-                            .child(rolloff_label),
-                    ),
-            );
-        let slow = mode.starts_with("Slow");
-        let nos = mode == "NON-OS";
-        let linear = mode.ends_with("PC");
-        let curve_color = design::ring();
+                    format!("{}{:.2}", if value > 0.0 { "+" } else { "" }, value),
+                )
+            } else {
+                (format!("{:.1} kHz", position), format!("{:.1} dB", value))
+            }
+        });
+        let paint_curve = curve.clone();
+        let hover = self.filter_response_hover;
+        let mono_font = cx.theme().mono_font_family.clone();
+        let chart_bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+        let chart_bounds_paint = chart_bounds.clone();
+        let chart_bounds_move = chart_bounds.clone();
         let grid_color = design::canvas_grid();
-        let chart = canvas(
-            |_, _, _| {},
-            move |bounds, _, window, _| {
-                let plot_left = bounds.origin.x + px(40.);
-                let plot_top = bounds.origin.y + px(14.);
-                let plot_w = bounds.size.width - px(54.);
-                let plot_h = bounds.size.height - px(36.);
-                if plot_w < px(4.) || plot_h < px(4.) {
+        let line_soft = design::border_subtle();
+        let cyan = design::cyan();
+        let panel_color = design::bg_dark();
+        let chart_canvas = canvas(
+            move |bounds, _, _| {
+                chart_bounds_paint.set(bounds);
+            },
+            move |bounds, _, window, cx| {
+                let plot_left = bounds.origin.x + px(PAD_LEFT);
+                let plot_top = bounds.origin.y + px(PAD_TOP);
+                let plot_w = bounds.size.width - px(PAD_LEFT + PAD_RIGHT);
+                let plot_height = px(plot_h);
+                if plot_w < px(4.0) || plot_height < px(4.0) {
                     return;
                 }
-                for i in 0..=4 {
-                    let y = plot_top + plot_h * (i as f32 / 4.0);
+                let val_to_y = |value: f32| -> Pixels {
+                    plot_top + plot_height * (1.0 - (value - y_min) / (y_max - y_min))
+                };
+                let x_at = |fraction: f32| -> Pixels { plot_left + plot_w * fraction };
+                let tick_x = |value: f32| -> Pixels { x_at((value - x_min) / (x_max - x_min)) };
+                let y_ticks: &[f32] = if is_time {
+                    &dac_filter::TIME_Y_TICKS
+                } else {
+                    &dac_filter::FREQ_Y_TICKS
+                };
+                let x_ticks: &[f32] = if is_time {
+                    &dac_filter::TIME_X_TICKS
+                } else {
+                    &dac_filter::FREQ_X_TICKS
+                };
+                let label_font = Font {
+                    family: mono_font.clone(),
+                    weight: FontWeight(500.0),
+                    ..Default::default()
+                };
+                let label_size = px(10.0);
+                let label_color = muted;
+                let shape = |text: &str, window: &Window| -> ShapedLine {
+                    let run = TextRun {
+                        len: text.len(),
+                        font: label_font.clone(),
+                        color: label_color,
+                        ..TextRun::default()
+                    };
+                    window.text_system().shape_line(
+                        SharedString::from(text.to_string()),
+                        label_size,
+                        &[run],
+                        None,
+                    )
+                };
+                for tick in y_ticks {
+                    let y = val_to_y(*tick);
                     window.paint_quad(quad(
                         Bounds {
                             origin: point(plot_left, y),
-                            size: size(plot_w, px(1.)),
+                            size: size(plot_w, px(1.0)),
                         },
-                        px(0.),
-                        grid_color,
-                        px(0.),
+                        px(0.0),
+                        if *tick == 0.0 { line_soft } else { grid_color },
+                        px(0.0),
                         transparent_black(),
                         Default::default(),
                     ));
+                    let text = if is_time {
+                        format!("{}{:.1}", if *tick > 0.0 { "+" } else { "" }, tick)
+                    } else {
+                        format!("{}dB", *tick as i32)
+                    };
+                    let shaped = shape(&text, window);
+                    let origin = point(plot_left - px(6.0) - shaped.width(), y - px(10.0) / 2.0);
+                    let _ = shaped.paint(origin, px(10.0), TextAlign::Left, None, window, cx);
                 }
-                for i in 0..=5 {
-                    let x = plot_left + plot_w * (i as f32 / 5.0);
+                for tick in x_ticks {
+                    let x = tick_x(*tick);
                     window.paint_quad(quad(
                         Bounds {
                             origin: point(x, plot_top),
-                            size: size(px(1.), plot_h),
+                            size: size(px(1.0), plot_height),
                         },
-                        px(0.),
-                        grid_color,
-                        px(0.),
+                        px(0.0),
+                        if is_time && *tick == 0.0 {
+                            line_soft
+                        } else {
+                            grid_color
+                        },
+                        px(0.0),
+                        transparent_black(),
+                        Default::default(),
+                    ));
+                    let text = if is_time {
+                        format!("{}{:.1}ms", if *tick > 0.0 { "+" } else { "" }, tick)
+                    } else {
+                        format!("{}k", *tick as i32)
+                    };
+                    let shaped = shape(&text, window);
+                    let origin = point(
+                        x - shaped.width() / 2.0,
+                        plot_top + plot_height + px(12.0) - px(10.0),
+                    );
+                    let _ = shaped.paint(origin, px(10.0), TextAlign::Left, None, window, cx);
+                }
+                let last = paint_curve.len().saturating_sub(1).max(1) as f32;
+                let base_y = val_to_y(if is_time { 0.0 } else { -60.0 });
+                if paint_curve.len() >= 2 {
+                    let mut line = PathBuilder::stroke(px(1.75));
+                    let mut area = PathBuilder::fill();
+                    area.move_to(point(x_at(0.0), base_y));
+                    for (index, value) in paint_curve.iter().enumerate() {
+                        let x = x_at(index as f32 / last);
+                        let y = val_to_y(*value);
+                        if index == 0 {
+                            line.move_to(point(x, y));
+                            area.line_to(point(x, y));
+                        } else {
+                            line.line_to(point(x, y));
+                            area.line_to(point(x, y));
+                        }
+                    }
+                    area.line_to(point(x_at(1.0), base_y));
+                    area.close();
+                    if let Ok(path) = area.build() {
+                        window.paint_path(path, cyan.opacity(0.1));
+                    }
+                    if let Ok(path) = line.build() {
+                        window.paint_path(path, cyan);
+                    }
+                    if is_time {
+                        let mid_value = paint_curve[paint_curve.len() / 2];
+                        let radius = px(3.5);
+                        window.paint_quad(quad(
+                            Bounds {
+                                origin: point(x_at(0.5) - radius, val_to_y(mid_value) - radius),
+                                size: size(radius * 2.0, radius * 2.0),
+                            },
+                            radius,
+                            cyan,
+                            px(1.5),
+                            panel_color,
+                            Default::default(),
+                        ));
+                    }
+                }
+                if let Some(fraction) = hover {
+                    let fraction = fraction.clamp(0.0, 1.0);
+                    let index = ((fraction * last).round() as usize)
+                        .min(paint_curve.len().saturating_sub(1));
+                    let value = paint_curve.get(index).copied().unwrap_or(0.0);
+                    let x = x_at(fraction);
+                    window.paint_quad(quad(
+                        Bounds {
+                            origin: point(x, plot_top),
+                            size: size(px(1.0), plot_height),
+                        },
+                        px(0.0),
+                        muted.opacity(0.55),
+                        px(0.0),
+                        transparent_black(),
+                        Default::default(),
+                    ));
+                    let radius = px(3.0);
+                    window.paint_quad(quad(
+                        Bounds {
+                            origin: point(x - radius, val_to_y(value) - radius),
+                            size: size(radius * 2.0, radius * 2.0),
+                        },
+                        radius,
+                        cyan,
+                        px(0.0),
                         transparent_black(),
                         Default::default(),
                     ));
                 }
-                let mut builder = PathBuilder::stroke(px(2.0));
-                let samples = 80;
-                for i in 0..=samples {
-                    let t = i as f32 / samples as f32;
-                    let (value, y_min, y_max) = if show_freq {
-                        let freq = 10.0 * 2400.0_f32.powf(t);
-                        let cutoff = if slow { 15_000.0 } else { 19_000.0 };
-                        let ratio = (freq / cutoff).powi(4);
-                        let db = if nos {
-                            -60.0 * (t * t)
-                        } else {
-                            -60.0 * ratio / (1.0 + ratio)
-                        };
-                        (db, -60.0_f32, 0.0_f32)
-                    } else {
-                        let ms = -0.6 + 1.2 * t;
-                        let width = if slow {
-                            0.26
-                        } else if nos {
-                            0.12
-                        } else {
-                            0.16
-                        };
-                        let envelope = (-(ms / width).powi(2)).exp();
-                        let phase = if linear { 20.0 } else { 30.0 };
-                        let mut value = envelope * (ms * phase).cos();
-                        if !linear {
-                            value *= (0.15 - ms * 2.0).clamp(0.3, 1.8);
-                        }
-                        (value, -0.5_f32, 1.1_f32)
-                    };
-                    let clamped = value.clamp(y_min, y_max);
-                    let x = plot_left + plot_w * t;
-                    let y = plot_top + plot_h * (1.0 - (clamped - y_min) / (y_max - y_min));
-                    if i == 0 {
-                        builder.move_to(point(x, y));
-                    } else {
-                        builder.line_to(point(x, y));
-                    }
-                }
-                if let Ok(path) = builder.build() {
-                    window.paint_path(path, curve_color);
-                }
             },
         )
-        .w_full()
-        .h(px(136.));
-        let panel = v_flex()
+        .size_full();
+        let chart = div()
+            .id("dac-filter-chart")
+            .relative()
             .w_full()
-            .flex_col()
-            .gap(px(8.))
-            .mx(px(16.))
-            .mb(px(14.))
-            .p(px(10.))
-            .rounded(px(6.))
+            .h(px(HEIGHT))
+            .overflow_hidden()
+            .rounded(px(6.0))
             .border_1()
             .border_color(design::border_subtle())
-            .bg(design::bg_dark())
+            .bg(panel_color)
+            .child(chart_canvas)
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                let bounds = chart_bounds_move.get();
+                let width = bounds.size.width.as_f32() - (PAD_LEFT + PAD_RIGHT);
+                if width <= 0.0 {
+                    return;
+                }
+                let x = (event.position.x - bounds.left()).as_f32();
+                let fraction = ((x - PAD_LEFT) / width).clamp(0.0, 1.0);
+                if this.filter_response_hover != Some(fraction) {
+                    this.filter_response_hover = Some(fraction);
+                    cx.notify();
+                }
+            }))
+            .on_hover(cx.listener(|this, hovered: &bool, _window, cx| {
+                if !*hovered && this.filter_response_hover.is_some() {
+                    this.filter_response_hover = None;
+                    cx.notify();
+                }
+            }));
+        let hover_overlay = hover_info.map(|(x_text, y_text)| {
+            div()
+                .absolute()
+                .top(px(6.0))
+                .right(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .rounded(px(2.0))
+                .border_1()
+                .border_color(design::border_subtle())
+                .bg(panel_color)
+                .px(px(6.0))
+                .py(px(2.0))
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_size(px(10.0))
+                .text_color(muted)
+                .child(x_text)
+                .child(
+                    div()
+                        .font_semibold()
+                        .text_color(design::cyan())
+                        .child(y_text),
+                )
+        });
+        let mut chart_with_hover = div().w_full().relative().child(chart);
+        if let Some(overlay) = hover_overlay {
+            chart_with_hover = chart_with_hover.child(overlay);
+        }
+        let sound = self.t(meta.sound_key);
+        let badge = self.t(meta.badge_key);
+        let description = self.t(meta.description_key);
+        let chart_aria = self.tr_args(
+            if is_time {
+                "device:dacFilterVisual.impulseLabel"
+            } else {
+                "device:dacFilterVisual.rollOffLabel"
+            },
+            &[("name", mode_name.as_ref())],
+        );
+        let panel = v_flex()
+            .id("filter-visual-panel")
+            .role(Role::Group)
+            .aria_label(self.tr_args("device:dacFilterVisual.filterMode", &[("mode", mode)]))
+            .w_full()
+            .flex_col()
+            .gap(px(10.0))
+            .mx(px(16.0))
+            .my(px(12.0))
+            .p(px(10.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(design::border_subtle())
+            .bg(panel_color)
             .child(
                 h_flex()
                     .w_full()
                     .items_center()
                     .justify_between()
-                    .gap(px(8.))
+                    .gap(px(8.0))
                     .child(
                         div()
                             .text_size(px(TYPE_SMALL))
                             .font_semibold()
-                            .text_color(design::text())
+                            .text_color(foreground)
                             .child(mode_name),
                     )
                     .child(domain_toggle),
             )
-            .child(chart);
+            .child(
+                div().w_full().relative().child(
+                    div()
+                        .id("filter-chart-aria")
+                        .role(Role::Image)
+                        .aria_label(chart_aria)
+                        .w_full()
+                        .child(chart_with_hover),
+                ),
+            )
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap(px(3.0))
+                    .child(
+                        h_flex()
+                            .items_baseline()
+                            .flex_wrap()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_SMALL))
+                                    .font_bold()
+                                    .text_color(foreground)
+                                    .child(sound),
+                            )
+                            .child(
+                                div()
+                                    .font_family(cx.theme().mono_font_family.clone())
+                                    .text_size(px(10.0))
+                                    .font_semibold()
+                                    .text_color(design::cyan())
+                                    .child(format!("· {badge}")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(TYPE_SMALL))
+                            .line_height(relative(1.35))
+                            .text_color(muted)
+                            .child(description),
+                    ),
+            );
         section = section.child(panel);
         section
-    }
-
-    pub(super) fn render_sim_dawn_controls(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(device) = self.selected_sim_device() else {
-            return div().into_any_element();
-        };
-        if device.controls != Some(glacier_core::device::Controls::DawnPro) {
-            return div().into_any_element();
-        }
-        let state = device.dawn.clone();
-        let note = self.t("device:dawnProControls.changesApplyImmediately");
-        let filter_title = self.t("device:dawnProControls.reconstructionFilter");
-        let filter_desc = self.t("device:dawnProControls.filterDescription");
-        let gain_title = self.t("device:dawnProControls.gain");
-        let gain_desc = self.t("device:dawnProControls.gainDescription");
-        let low = self.t("device:dawnProControls.low");
-        let high = self.t("device:dawnProControls.high");
-        let volume_title = self.t("device:dawnProControls.dacVolume");
-        let volume_desc = self.t("device:dawnProControls.volumeDescription");
-        let volume_value = SharedString::from(format!("{}/60", state.volume_step));
-        let code = SharedString::from(format!("{:02X}", state.volume_raw));
-        let attenuation = self.tr_args(
-            "device:dawnProControls.attenuationCode",
-            &[("code", code.as_ref())],
-        );
-        let led_title = self.t("device:dawnProControls.indicatorLed");
-        let led_desc = self.t("device:dawnProControls.ledDescription");
-        let gain_row = self.render_segmented_device_row(
-            "sim-dawn-gain",
-            gain_title,
-            gain_desc,
-            vec![("low", low), ("high", high)],
-            if state.high_gain { "high" } else { "low" },
-            cx,
-            |this, value, _window, cx| {
-                this.set_sim_dawn_control("gain", if value == "high" { 1 } else { 0 }, cx);
-            },
-        );
-        let volume_row = self
-            .sim_slider_row(
-                volume_title,
-                Some(volume_desc),
-                volume_value,
-                &self.dawn_volume_slider,
-                true,
-            )
-            .child(
-                div()
-                    .px(px(16.))
-                    .pb(px(14.))
-                    .text_size(px(TYPE_SMALL))
-                    .text_color(design::muted())
-                    .child(attenuation),
-            );
-        let filter_row = self.sim_select_row(
-            filter_title,
-            Some(filter_desc),
-            &self.dawn_filter_select,
-            240.0,
-            true,
-        );
-        let led_row = self.sim_select_row(
-            led_title,
-            Some(led_desc),
-            &self.dawn_led_select,
-            240.0,
-            false,
-        );
-        v_flex()
-            .w_full()
-            .flex_col()
-            .gap(px(12.))
-            .child(self.sim_note_refresh_row(note, cx))
-            .child(Self::sim_card(vec![
-                filter_row.into_any_element(),
-                self.render_filter_response_section(
-                    match state.filter {
-                        0 => "FAST-LL",
-                        1 => "FAST-PC",
-                        2 => "Slow-LL",
-                        3 => "Slow-PC",
-                        _ => "NON-OS",
-                    },
-                    cx,
-                )
-                .into_any_element(),
-                gain_row.into_any_element(),
-                volume_row.into_any_element(),
-                led_row.into_any_element(),
-            ]))
-            .into_any_element()
-    }
-
-    pub(super) fn render_sim_ja11_controls(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(device) = self.selected_sim_device() else {
-            return div().into_any_element();
-        };
-        if device.controls != Some(glacier_core::device::Controls::Ja11) {
-            return div().into_any_element();
-        }
-        let state = device.ja11.clone();
-        let note = self.t("device:ja11Controls.simulationDescription");
-        let mic_title = self.t("device:ja11Controls.inlineMicrophone");
-        let mic_desc = self.t("device:ja11Controls.mayBrieflyDisconnect");
-        let weak = cx.entity().downgrade();
-        let mic_switch = Switch::new("sim-ja11-microphone")
-            .with_size(Size::Large)
-            .checked(state.microphone == 1)
-            .accessibility_label(mic_title.clone())
-            .on_change(move |next, _window, cx| {
-                let value = if *next { 1 } else { 0 };
-                let _ = weak.update(cx, |this, cx| {
-                    this.set_sim_ja11_control("microphone", value, cx);
-                });
-            });
-        let mic_row = h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap(px(16.))
-            .px(px(16.))
-            .py(px(16.))
-            .border_b_1()
-            .border_color(design::border_subtle())
-            .child(self.sim_info_block(mic_title, Some(mic_desc)))
-            .child(mic_switch);
-        let uac_title = self.t("device:ja11Controls.usbAudioMode");
-        let uac_desc = self.t("device:ja11Controls.mayBrieflyDisconnect");
-        let uac_row = self.render_segmented_device_row(
-            "sim-ja11-uac",
-            uac_title,
-            uac_desc,
-            vec![
-                ("0", SharedString::from("UAC 1.0")),
-                ("1", SharedString::from("UAC 2.0")),
-            ],
-            if state.uac == 1 { "1" } else { "0" },
-            cx,
-            |this, value, _window, cx| {
-                this.set_sim_ja11_control("uac", if value == "1" { 1 } else { 0 }, cx);
-            },
-        );
-        let volume_title = self.t("device:ja11Controls.outputVolume");
-        let volume_desc = self.t("device:ja11Controls.deviceOutputLevel");
-        let volume_value = SharedString::from(format!("{} / 60", state.volume));
-        let volume_row = self.sim_slider_row(
-            volume_title,
-            Some(volume_desc),
-            volume_value,
-            &self.ja11_volume_slider,
-            false,
-        );
-        v_flex()
-            .w_full()
-            .flex_col()
-            .gap(px(12.))
-            .child(self.sim_note_refresh_row(note, cx))
-            .child(Self::sim_card(vec![
-                mic_row.into_any_element(),
-                uac_row.into_any_element(),
-                volume_row.into_any_element(),
-            ]))
-            .into_any_element()
-    }
-
-    pub(super) fn render_sim_melody_controls(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(device) = self.selected_sim_device() else {
-            return div().into_any_element();
-        };
-        if device.controls != Some(glacier_core::device::Controls::Melody) {
-            return div().into_any_element();
-        }
-        let note = self.t("device:melodyControls.simulationDescription");
-        let title = self.t("device:melodyControls.eqPreset");
-        let desc = self.t("device:melodyControls.presetDescription");
-        let row = self.sim_select_row(title, Some(desc), &self.melody_preset_select, 240.0, false);
-        let mut content = v_flex()
-            .w_full()
-            .flex_col()
-            .gap(px(12.))
-            .child(
-                div()
-                    .px(px(4.))
-                    .text_size(px(TYPE_SMALL))
-                    .line_height(relative(1.5))
-                    .text_color(design::muted())
-                    .child(note),
-            )
-            .child(Self::sim_card(vec![row.into_any_element()]));
-        if let Some(slot) = device.user_eq_slots.first().copied() {
-            let label = self.tr_args(
-                "device:melodyControls.resetSlot",
-                &[("slot", &(slot.saturating_sub(159)).to_string())],
-            );
-            content = content.child(
-                Button::new("sim-melody-reset")
-                    .secondary()
-                    .h(px(36.))
-                    .px(px(12.))
-                    .rounded(px(6.))
-                    .accessibility_label(label.clone())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.request_sim_reset_eq(cx);
-                    }))
-                    .child(label),
-            );
-        }
-        content.into_any_element()
-    }
-
-    pub(super) fn render_sim_cayin_controls(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(device) = self.selected_sim_device() else {
-            return div().into_any_element();
-        };
-        if device.controls != Some(glacier_core::device::Controls::Cayin) {
-            return div().into_any_element();
-        }
-        let state = device.cayin.clone();
-        let note = self.t("device:cayinControls.changesApplyImmediately");
-        let eq_mode = self.sim_select_row(
-            self.t("device:cayinControls.eqMode"),
-            Some(self.t("device:cayinControls.eqModeDescription")),
-            &self.cayin_eq_mode_select,
-            240.0,
-            true,
-        );
-        let volume = self.sim_slider_row(
-            self.t("device:cayinControls.volume"),
-            None,
-            SharedString::from(state.volume.to_string()),
-            &self.cayin_volume_slider,
-            true,
-        );
-        let work_mode = self.render_segmented_device_row(
-            "sim-cayin-work",
-            self.t("device:cayinControls.workMode"),
-            self.t("device:cayinControls.workModeDescription"),
-            vec![
-                ("0", self.t("device:cayinControls.std")),
-                ("1", self.t("device:cayinControls.hyp")),
-            ],
-            if state.work_mode == 1 { "1" } else { "0" },
-            cx,
-            |this, value, _window, cx| {
-                this.set_sim_cayin_control("work_mode", i32::from(value == "1"), cx);
-            },
-        );
-        let output_mode = self.render_segmented_device_row(
-            "sim-cayin-output",
-            self.t("device:cayinControls.outputMode"),
-            self.t("device:cayinControls.outputModeDescription"),
-            vec![
-                ("0", self.t("device:cayinControls.po")),
-                ("1", self.t("device:cayinControls.lo")),
-            ],
-            if state.output_mode == 1 { "1" } else { "0" },
-            cx,
-            |this, value, _window, cx| {
-                this.set_sim_cayin_control("output_mode", i32::from(value == "1"), cx);
-            },
-        );
-        let gain = self.render_segmented_device_row(
-            "sim-cayin-gain",
-            self.t("device:cayinControls.gain"),
-            self.t("device:deviceView.gainDescription"),
-            vec![
-                ("0", self.t("device:cayinControls.gainLow")),
-                ("1", self.t("device:cayinControls.gainHigh")),
-            ],
-            if state.gain == 1 { "1" } else { "0" },
-            cx,
-            |this, value, _window, cx| {
-                this.set_sim_cayin_control("gain", i32::from(value == "1"), cx);
-            },
-        );
-        let balance_label = if state.balance == 0 {
-            SharedString::from("0")
-        } else if state.balance < 0 {
-            self.tr_args(
-                "device:cayinControls.balanceLeft",
-                &[("value", &(-state.balance).to_string())],
-            )
-        } else {
-            self.tr_args(
-                "device:cayinControls.balanceRight",
-                &[("value", &state.balance.to_string())],
-            )
-        };
-        let balance = self.sim_slider_row(
-            self.t("device:cayinControls.balance"),
-            None,
-            balance_label,
-            &self.cayin_balance_slider,
-            true,
-        );
-        let filter = self.sim_select_row(
-            self.t("device:cayinControls.filter"),
-            None,
-            &self.cayin_filter_select,
-            240.0,
-            true,
-        );
-        let brightness = self.sim_slider_row(
-            self.t("device:cayinControls.brightness"),
-            None,
-            SharedString::from(state.brightness.to_string()),
-            &self.cayin_brightness_slider,
-            true,
-        );
-        let auto_off = self.sim_select_row(
-            self.t("device:cayinControls.autoOff"),
-            None,
-            &self.cayin_auto_off_select,
-            240.0,
-            true,
-        );
-        let theme = self.render_segmented_device_row(
-            "sim-cayin-theme",
-            self.t("device:cayinControls.theme"),
-            SharedString::default(),
-            vec![
-                ("0", self.t("device:cayinControls.theme1")),
-                ("2", self.t("device:cayinControls.theme2")),
-            ],
-            if state.theme == 2 { "2" } else { "0" },
-            cx,
-            |this, value, _window, cx| {
-                this.set_sim_cayin_control("theme", if value == "2" { 2 } else { 0 }, cx);
-            },
-        );
-        let uac = self.render_segmented_device_row(
-            "sim-cayin-uac",
-            self.t("device:cayinControls.usbAudioMode"),
-            self.t("device:cayinControls.usbAudioModeDescription"),
-            vec![
-                ("0", self.t("device:cayinControls.uac1")),
-                ("1", self.t("device:cayinControls.uac2")),
-            ],
-            if state.uac == 1 { "1" } else { "0" },
-            cx,
-            |this, value, _window, cx| {
-                this.set_sim_cayin_control("uac", i32::from(value == "1"), cx);
-            },
-        );
-        v_flex()
-            .w_full()
-            .flex_col()
-            .gap(px(12.))
-            .child(self.sim_note_refresh_row(note, cx))
-            .child(Self::sim_card(vec![
-                eq_mode.into_any_element(),
-                volume.into_any_element(),
-                work_mode.into_any_element(),
-                output_mode.into_any_element(),
-                gain.into_any_element(),
-                balance.into_any_element(),
-                filter.into_any_element(),
-                brightness.into_any_element(),
-                auto_off.into_any_element(),
-                theme.into_any_element(),
-                uac.into_any_element(),
-            ]))
-            .into_any_element()
     }
 }

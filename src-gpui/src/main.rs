@@ -7,6 +7,7 @@
 //! `src-gpui/PLAN.md` for the phased migration plan and guardrails.
 
 mod app;
+mod dac_filter;
 mod design;
 mod diagnostics;
 mod draft;
@@ -14,10 +15,12 @@ mod eq;
 mod graph;
 mod hardware;
 mod i18n;
+mod online_db;
 mod settings;
 mod sim_device;
 mod theme;
 mod themes;
+mod updater;
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
@@ -35,7 +38,7 @@ fn main() {
 
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(None, size(px(1340.), px(800.)), cx)),
-                window_min_size: Some(size(px(860.), px(560.))),
+                window_min_size: Some(size(px(720.), px(500.))),
                 app_id: Some(APP_ID.into()),
                 #[cfg(target_os = "linux")]
                 window_decorations: Some(WindowDecorations::Client),

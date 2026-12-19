@@ -1,0 +1,384 @@
+// Copyright (c) 2026 Bukutsu
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Live preview to the DAC RAM, ported from `useLiveApply.ts`.
+
+use super::*;
+
+impl GlacierApp {
+    pub(super) fn melody_experimental(&self) -> bool {
+        if !self.connected {
+            return false;
+        }
+        let Some(device) = self.selected_sim_device() else {
+            return false;
+        };
+        device.controls == Some(glacier_core::device::Controls::Melody)
+            && device.profile_name == "SNOWSKY Melody"
+            && device.user_eq_slots.len() > 1
+            && device.capabilities.supports_ram_apply
+    }
+
+    pub(super) fn melody_banks_available(&self) -> bool {
+        if !self.connected {
+            return false;
+        }
+        self.selected_sim_device()
+            .is_some_and(|device| device.user_eq_slots.len() > 1)
+    }
+
+    pub(super) fn unsaved_on_dac(&self) -> bool {
+        self.last_pushed_peq
+            .as_ref()
+            .map_or_else(|| self.is_dirty(), |pushed| *pushed != self.peq)
+    }
+
+    /// Returns `(is_melody_preview, melody_bank)` when live apply is active.
+    fn live_apply_active_scope(&self) -> Option<(bool, Option<u8>)> {
+        if !self.connected || self.draft_pending() || self.hardware_busy {
+            return None;
+        }
+        let caps = self.active_caps();
+        if !caps.supports_ram_apply || !self.sim_hardware_eq() {
+            return None;
+        }
+        if self.melody_experimental() {
+            if self.melody_ui.live_enabled
+                && self.melody_ui.bank.is_some()
+                && !self.melody_ui.switching
+            {
+                return Some((true, self.melody_ui.bank));
+            }
+            return None;
+        }
+        if self.settings.live_apply {
+            Some((false, None))
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn stop_live_apply(&mut self) {
+        self.live_apply_generation = self.live_apply_generation.wrapping_add(1);
+        self.live_apply_seq = self.live_apply_seq.wrapping_add(1);
+        self.live_apply_save_seq = self.live_apply_save_seq.wrapping_add(1);
+        self.live_apply_again = false;
+        self.live_apply_diverged = false;
+    }
+
+    pub(super) fn pause_live_apply_for_operation(&mut self) {
+        self.stop_live_apply();
+    }
+
+    pub(super) fn schedule_live_apply(&mut self, cx: &mut Context<Self>) {
+        if self.live_apply_active_scope().is_none() {
+            self.live_apply_seq = self.live_apply_seq.wrapping_add(1);
+            self.live_apply_save_seq = self.live_apply_save_seq.wrapping_add(1);
+            self.live_apply_again = false;
+            return;
+        }
+        self.live_apply_save_seq = self.live_apply_save_seq.wrapping_add(1);
+        self.schedule_live_apply_delay(100, cx);
+    }
+
+    pub(super) fn schedule_live_apply_delay(&mut self, delay_ms: u64, cx: &mut Context<Self>) {
+        self.live_apply_seq = self.live_apply_seq.wrapping_add(1);
+        let seq = self.live_apply_seq;
+        let generation = self.live_apply_generation;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(delay_ms))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.live_apply_seq == seq && this.live_apply_generation == generation {
+                    this.flush_live_apply(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn flush_live_apply(&mut self, cx: &mut Context<Self>) {
+        let Some(scope) = self.live_apply_active_scope() else {
+            return;
+        };
+        if self.live_apply_running {
+            self.live_apply_again = true;
+            return;
+        }
+        if self.hardware_busy || self.draft_pending() || !self.connected {
+            self.schedule_live_apply_delay(250, cx);
+            return;
+        }
+        let unsaved = self.unsaved_on_dac();
+        if !unsaved && !self.live_apply_diverged {
+            return;
+        }
+        let peq = self.peq.clone();
+        let generation = self.live_apply_generation;
+        let real = self.selected_real_device_index().is_some();
+        let (is_melody, bank) = scope;
+        let auto_save = !is_melody && real;
+        self.live_apply_running = true;
+        self.live_apply_again = false;
+        if real {
+            let Some(path) = self.selected_device.clone() else {
+                self.live_apply_running = false;
+                return;
+            };
+            let Some((vendor_id, product_id)) = self.selected_real_identity() else {
+                self.live_apply_running = false;
+                return;
+            };
+            let melody_slot = if is_melody { bank } else { None };
+            self.spawn_background_task(
+                cx,
+                move || -> Result<(PEQData, Vec<String>), String> {
+                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
+                    crate::hardware::live_apply(&path, peq, melody_slot)
+                },
+                move |this, result, window, cx| {
+                    this.finish_live_apply(
+                        result,
+                        generation,
+                        unsaved,
+                        auto_save,
+                        scope,
+                        Some(window),
+                        cx,
+                    );
+                },
+            );
+            return;
+        }
+        let Some(index) = self.selected_sim_device_index() else {
+            self.live_apply_running = false;
+            return;
+        };
+        let result = if let Some(device) = self.sim_devices.get_mut(index) {
+            Ok((device.live_apply(&peq), Vec::new()))
+        } else {
+            Err("Simulated device is no longer available".to_string())
+        };
+        self.finish_live_apply(result, generation, unsaved, false, scope, None, cx);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_live_apply(
+        &mut self,
+        result: Result<(PEQData, Vec<String>), String>,
+        generation: u64,
+        unsaved: bool,
+        auto_save: bool,
+        scope: (bool, Option<u8>),
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        self.live_apply_running = false;
+        if self.live_apply_again {
+            self.live_apply_again = false;
+            self.schedule_live_apply_delay(250, cx);
+        }
+        if generation != self.live_apply_generation {
+            return;
+        }
+        let still_active = self.live_apply_active_scope() == Some(scope);
+        if !still_active {
+            return;
+        }
+        match result {
+            Ok((_committed, warnings)) => {
+                if !warnings.is_empty() {
+                    crate::diagnostics::record(
+                        crate::diagnostics::Level::Info,
+                        "device",
+                        format!("Live apply warnings: {}", warnings.join("; ")),
+                    );
+                }
+                self.live_apply_diverged = unsaved;
+                if auto_save && unsaved {
+                    self.schedule_live_save(cx);
+                }
+            }
+            Err(error) => {
+                if scope.0 {
+                    self.melody_ui.live_enabled = false;
+                    let message = self.tr_args(
+                        "device:melodyControls.operationFailed",
+                        &[("error", &error)],
+                    );
+                    self.melody_ui.error = Some(message.to_string());
+                    self.show_toast(message, ToastKind::Error, cx);
+                } else {
+                    if let Some(window) = window {
+                        self.handle_hardware_failure(
+                            "device:liveApply.liveApplyFailed",
+                            "device:liveApply.liveApplyFailed",
+                            error,
+                            window,
+                            cx,
+                        );
+                    } else {
+                        let message = self.tr_args(
+                            "device:liveApply.liveApplyFailed",
+                            &[("error", &error), ("err", &error)],
+                        );
+                        self.show_toast(message, ToastKind::Error, cx);
+                    }
+                }
+            }
+        }
+    }
+
+    fn schedule_live_save(&mut self, cx: &mut Context<Self>) {
+        self.live_apply_save_seq = self.live_apply_save_seq.wrapping_add(1);
+        let seq = self.live_apply_save_seq;
+        let generation = self.live_apply_generation;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(3000))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.live_apply_save_seq == seq && this.live_apply_generation == generation {
+                    this.flush_live_save(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn flush_live_save(&mut self, cx: &mut Context<Self>) {
+        if !self.connected
+            || self.draft_pending()
+            || self.live_apply_running
+            || self.live_apply_saving
+            || self.melody_experimental()
+        {
+            if self.connected && self.live_apply_active_scope().is_some() {
+                self.schedule_live_apply_delay(250, cx);
+            }
+            return;
+        }
+        if self.hardware_busy {
+            self.live_apply_save_seq = self.live_apply_save_seq.wrapping_add(1);
+            let seq = self.live_apply_save_seq;
+            let generation = self.live_apply_generation;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.live_apply_save_seq == seq && this.live_apply_generation == generation {
+                        this.flush_live_save(cx);
+                    }
+                });
+            })
+            .detach();
+            return;
+        }
+        let unsaved = self.unsaved_on_dac();
+        if !unsaved {
+            return;
+        }
+        let real = self.selected_real_device_index().is_some();
+        if !real {
+            return;
+        }
+        let Some(path) = self.selected_device.clone() else {
+            return;
+        };
+        let Some((vendor_id, product_id)) = self.selected_real_identity() else {
+            return;
+        };
+        let snapshot = self.peq.clone();
+        let snapshot_for_done = snapshot.clone();
+        let snapshot_for_work = snapshot.clone();
+        let skip_verification = self.settings.skip_push_verification;
+        let generation = self.live_apply_generation;
+        let fiio_slot = if self
+            .selected_sim_device()
+            .is_some_and(|device| device.user_eq_slots.len() > 1)
+        {
+            self.melody_ui.bank
+        } else {
+            None
+        };
+        self.live_apply_saving = true;
+        self.spawn_background_task(
+            cx,
+            move || -> Result<crate::hardware::PushOutcome, String> {
+                crate::hardware::verify_identity(&path, vendor_id, product_id)?;
+                crate::hardware::persistent_push(
+                    &path,
+                    snapshot_for_work,
+                    skip_verification,
+                    None,
+                    fiio_slot,
+                )
+            },
+            move |this, result, window, cx| {
+                this.finish_live_save(result, generation, snapshot_for_done, window, cx);
+            },
+        );
+    }
+
+    fn finish_live_save(
+        &mut self,
+        result: Result<crate::hardware::PushOutcome, String>,
+        generation: u64,
+        snapshot: PEQData,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.live_apply_saving = false;
+        if generation != self.live_apply_generation {
+            return;
+        }
+        match result {
+            Ok(outcome) => {
+                if !outcome.warnings.is_empty() {
+                    crate::diagnostics::record(
+                        crate::diagnostics::Level::Info,
+                        "device",
+                        format!("Live save warnings: {}", outcome.warnings.join("; ")),
+                    );
+                }
+                let normalized = self.normalize_active_peq(&outcome.committed);
+                self.last_pushed_peq = Some(normalized.clone());
+                self.live_apply_diverged = false;
+                if self.peq == snapshot {
+                    if self.peq != normalized {
+                        self.push_undo_snapshot();
+                        self.peq = normalized;
+                        self.active_band = self
+                            .peq
+                            .filters
+                            .iter()
+                            .position(|filter| filter.enabled)
+                            .unwrap_or(0);
+                        self.drag = None;
+                        self.input_edit = None;
+                        self.slider_gesture = None;
+                        self.sync_controls_to_active(window, cx);
+                        self.sync_preamp_controls(window, cx);
+                        self.recompute(cx);
+                    }
+                } else {
+                    self.schedule_live_apply(cx);
+                }
+                if outcome.restarts {
+                    self.disconnect_simulated(window, cx);
+                }
+            }
+            Err(error) => {
+                self.handle_hardware_failure(
+                    "device:liveApply.liveApplyFailed",
+                    "device:liveApply.liveApplyFailed",
+                    error,
+                    window,
+                    cx,
+                );
+            }
+        }
+    }
+}

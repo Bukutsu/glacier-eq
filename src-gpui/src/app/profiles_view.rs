@@ -247,7 +247,7 @@ impl GlacierApp {
         self.clear_profile_inputs(window, cx);
         self.sync_controls_to_active(window, cx);
         self.sync_preamp_controls(window, cx);
-        self.recompute();
+        self.recompute(cx);
         cx.notify();
     }
 
@@ -455,7 +455,7 @@ impl GlacierApp {
         self.clear_profile_inputs(window, cx);
         self.sync_controls_to_active(window, cx);
         self.sync_preamp_controls(window, cx);
-        self.recompute();
+        self.recompute(cx);
         cx.notify();
     }
 
@@ -845,7 +845,7 @@ impl GlacierApp {
             self.clear_edit_gestures();
             self.sync_controls_to_active(window, cx);
             self.sync_preamp_controls(window, cx);
-            self.recompute();
+            self.recompute(cx);
             self.show_toast(
                 self.t("library:profilesView.appliedToEditorWithoutSaving"),
                 ToastKind::Success,
@@ -895,7 +895,7 @@ impl GlacierApp {
         self.clear_profile_inputs(window, cx);
         self.sync_controls_to_active(window, cx);
         self.sync_preamp_controls(window, cx);
-        self.recompute();
+        self.recompute(cx);
         let message = self.tr_args(
             "library:profilesView.profileSavedNamed",
             &[("name", &canonical)],
@@ -1220,7 +1220,7 @@ impl GlacierApp {
             )
             .child(
                 v_flex()
-                    .id("import-profile-modal")
+                    .focus_trap("import-profile-modal", &self.profile_import_focus)
                     .role(Role::Dialog)
                     .aria_label(title.clone())
                     .w(px(480.))
@@ -1295,7 +1295,7 @@ impl GlacierApp {
         let same =
             profile_identity_key(&profile.name) == profile_identity_key(&self.selected_preset);
         if same && !self.is_dirty() {
-            self.request_sim_push(cx);
+            self.request_sim_push(window, cx);
             return;
         }
         if self.is_dirty() {
@@ -1313,7 +1313,7 @@ impl GlacierApp {
             return;
         }
         self.load_profile_confirmed(&profile.name, window, cx);
-        self.request_sim_push(cx);
+        self.request_sim_push(window, cx);
     }
 
     fn profile_badge(&self, text: SharedString, modified: bool) -> Div {
@@ -1599,14 +1599,20 @@ impl GlacierApp {
                     .min_h(px(0.))
                     .w_full()
                     .overflow_y_scroll()
-                    .child(
+                    .child(if self.compact {
+                        v_flex()
+                            .w_full()
+                            .gap(px(16.))
+                            .child(self.render_profiles_library(cx))
+                            .child(self.render_profiles_editor(cx))
+                    } else {
                         h_flex()
                             .w_full()
                             .items_start()
                             .gap(px(24.))
                             .child(self.render_profiles_library(cx))
-                            .child(self.render_profiles_editor(cx)),
-                    ),
+                            .child(self.render_profiles_editor(cx))
+                    }),
             )
     }
 
@@ -1770,6 +1776,8 @@ impl GlacierApp {
             );
         }
 
+        let dac_banks = self.render_dac_banks(cx);
+        let has_dac_banks = dac_banks.is_some();
         let mut list = v_flex()
             .w_full()
             .min_w(px(0.))
@@ -1841,7 +1849,7 @@ impl GlacierApp {
         }
         let refresh_label = self.t("library:profilesView.refresh");
         let open_label = self.t("library:profilesView.openFolder");
-        v_flex()
+        let mut library = v_flex()
             .flex_basis(px(0.))
             .flex_grow(1.4)
             .flex_shrink(1.)
@@ -1852,7 +1860,20 @@ impl GlacierApp {
             .bg(design::card())
             .p(px(16.))
             .child(header)
-            .child(search)
+            .child(search);
+        if let Some(banks) = dac_banks {
+            library = library.child(banks).child(
+                div()
+                    .mt(px(16.))
+                    .mb(px(4.))
+                    .text_size(px(TYPE_SMALL))
+                    .font_medium()
+                    .text_color(design::muted())
+                    .child(self.t("library:profilesView.localProfiles")),
+            );
+        }
+        let _ = has_dac_banks;
+        library
             .child(
                 v_flex()
                     .w_full()
@@ -2454,7 +2475,7 @@ impl GlacierApp {
             )
             .child(
                 v_flex()
-                    .id("rename-modal")
+                    .focus_trap("rename-modal", &self.rename_focus)
                     .role(Role::Dialog)
                     .aria_label(title.clone())
                     .w(px(480.))

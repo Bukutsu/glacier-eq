@@ -294,22 +294,62 @@ around each of those failure modes instead of rediscovering them.
     the minimum window; window controls are keyboard-accessible buttons with
     localized labels; rename/import/diagnostics inputs receive focus; Enter
     confirms dialogs.
-- Remaining audit misses: modal focus trap/backdrop tab order; Melody DAC
-  bank/name editor UI and user-bank chooser on multi-slot writes; Cayin
-  volume/output/UAC confirmations and not-loaded refresh states; exact
-  DacFilterVisual curve data/labels; DeviceChooser radio/double-click
-  polish; online AddTraceModal database; floating mobile preview/compact
-  layout; update flow; Windows runtime verification; packaging/CI. Full
-  modal keyboard focus cycling and extraction/reuse of Tauri-free settings
-  and device-normalization helpers remain follow-ups.
+- Parity completion pass:
+  - Melody DAC banks: Profiles "On this DAC" section, per-slot open/switch,
+    save-current-EQ-to-bank with bank confirmation, rename dialog (validated
+    1-8 alnum, verification readback), refresh names, experimental live
+    preview toggle, and multi-slot bank chooser dialog for header writes with
+    Melody name loading/retry. Native HID paths use `melody_name`,
+    `set_melody_name`, `melody_preset`, and `set_user_eq_bank` / bank reads.
+  - Real controls: unified Dawn Pro, JA11, Melody and Cayin panels run on
+    both simulated previews and real HID devices. Dawn state/filter/gain/LED/
+    volume with optimistic updates and readback refresh; JA11 read retries,
+    volume release + hearing-safety confirmation, unverified/unknown outcome
+    reporting; Cayin not-loaded field states, refresh, volume/output/UAC
+    confirmations, readback verification, write-only work mode, UAC disconnect
+    handling; Walkplay real utility panel retry when utility load fails.
+  - DAC filter visual: exact `dacFilterModes.ts` time/frequency curve math,
+    metadata/labels, grid ticks, impulse/roll-off toggle, hover cursor and
+    value readout, area fill and midpoint marker (static target curve matches
+    reduced-motion behavior; the 160 ms ease transition is not animated).
+  - Online Add-curve modal: native download/validation/cache to
+    `online-curves.json`, progress, clear-cache confirmation, ranked search
+    index (quality/agreement + model grouping), owner filter, fuzzy search,
+    Add measurement with 1 kHz normalization, load errors and offline cache UI.
+  - Update flow: native GitHub `latest.json` check, launch check + toast,
+    download with progress, minisign signature verification against the
+    Tauri public key, AppImage/NSIS install and restart, confirm dialog, and
+    unsupported-build reasons. Packaging scripts for AppImage and NSIS live in
+    `src-gpui/packaging/` and set the update kind at compile time.
+  - Shell: compact `<850px` layout with bottom tab bar, stacked Profiles and
+    Tuning pages, compact Device section nav, floating graph preview during
+    compact edits (with auto-dismiss/click-dismiss), window minimum size
+    matching Tauri (720×500). `show_graph` now hides EQ/Tuning/Profile graphs.
+  - Accessibility/shell polish: gpui-base focus traps on every modal (confirm,
+    trace, profile import/rename, device chooser, diagnostics, draft popover,
+    bank chooser, Melody rename) preserving initial input focus and returning
+    to root on close; hover-clear for DAC filter; global shortcuts include
+    Ctrl/Cmd+R read and Ctrl/Cmd+Enter write; udev install rescans devices.
+  - Additional tests: DAC filter curves, online database parsing/ranking/
+    search/normalization, updater feed/version logic, simulated live apply and
+    Melody bank/name/reset behavior (36 unit tests total).
+- Remaining known gaps: real hardware testing of Melody/Cayin/Dawn Pro/JA11
+  control panels (EPZ TP35 Pro verified for connect/read/write/Walkplay
+  controls); Linux privileged HID helper fallback when no udev rule is
+  installed (the app retries and links to rule installation); exact 160 ms
+  filter-curve easing animation; Windows runtime verification (cross-check
+  blocked by missing `windres`/MinGW toolchain on this host; Windows
+  `send_output_report` path fixed in code); root CI workflow integration
+  (packaging scripts and CI checklist documented under `src-gpui/packaging/`);
+  DeviceChooser radio/double-click polish; extraction/reuse of Tauri-free
+  settings and device-normalization helpers.
 - Known compile/runtime gate: `cargo fmt --check`, `cargo clippy --all-targets
-  --locked -- -D warnings` and `cargo test --locked` (23 tests) are clean at
-  this checkpoint; driver smoke tests cover settings language/theme switching +
-  persistence, profiles save/rename/delete, tuning target/band controls,
-  simulated connect/read/write/confirm, and window-control accessibility.
-  Real HID read/write was verified earlier against an EPZ TP35 Pro; the DAC was
-  not enumerated during the post-review smoke run, so hardware paths were
-  validated statically and via simulated flows rather than on-device again.
+  --locked -- -D warnings` and `cargo test --locked` (36 tests) are clean at
+  this checkpoint. Driver smoke tests cover settings/language/theme, profiles
+  and Melody bank switching/rename/save-to-bank, online database download +
+  search + add, live update check, compact shell/floating preview, modal focus
+  traps, and simulated/real DAC flows. EPZ TP35 Pro real hardware was verified
+  in this pass for async connect/read/write and Walkplay utility controls.
 
 ### Phase 1 — backend extraction and one hardware-backed vertical slice
 

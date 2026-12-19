@@ -100,7 +100,7 @@ impl GlacierApp {
         self.rebuild_editor_sliders(window, cx);
         self.sync_controls_to_active(window, cx);
         self.sync_preamp_controls(window, cx);
-        self.recompute();
+        self.recompute(cx);
         self.show_toast(
             self.t("editor:draft.restoredNotice"),
             ToastKind::Success,
@@ -253,7 +253,7 @@ impl GlacierApp {
             )
             .child(
                 v_flex()
-                    .id("draft-popover")
+                    .focus_trap("draft-popover", &self.draft_popover_focus)
                     .absolute()
                     .left(px(350.))
                     .top(px(105.))

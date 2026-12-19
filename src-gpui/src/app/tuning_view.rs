@@ -494,7 +494,7 @@ impl GlacierApp {
                         this.slider_gesture = None;
                         this.sync_controls_to_active(window, cx);
                         this.sync_preamp_controls(window, cx);
-                        this.recompute();
+                        this.recompute(cx);
                         let message = if warning_count > 0 {
                             let count = warning_count.to_string();
                             this.tr_args("library:autoEq.generatedWarnings", &[("count", &count)])
@@ -531,16 +531,42 @@ impl GlacierApp {
             .pb(px(24.))
             .gap(px(24.))
             .child(self.render_header(cx))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_h(px(0.))
-                    .w_full()
-                    .items_start()
-                    .gap(px(16.))
-                    .child(self.render_tuning_graph_card(cx))
-                    .child(self.render_tuning_panel(cx)),
-            )
+            .child({
+                if self.compact {
+                    let mut content = v_flex()
+                        .id("tuning-compact-scroll")
+                        .flex_1()
+                        .min_h(px(0.))
+                        .w_full()
+                        .gap(px(16.))
+                        .overflow_y_scroll();
+                    if self.show_graph {
+                        content = content.child(
+                            div()
+                                .w_full()
+                                .h(px(220.))
+                                .flex_none()
+                                .child(self.render_tuning_graph_card(cx)),
+                        );
+                    }
+                    content
+                        .child(self.render_tuning_panel(cx))
+                        .into_any_element()
+                } else {
+                    let mut content = h_flex()
+                        .flex_1()
+                        .min_h(px(0.))
+                        .w_full()
+                        .items_start()
+                        .gap(px(16.));
+                    if self.show_graph {
+                        content = content.child(self.render_tuning_graph_card(cx));
+                    }
+                    content
+                        .child(self.render_tuning_panel(cx))
+                        .into_any_element()
+                }
+            })
     }
 
     fn render_tuning_graph_card(&self, cx: &mut Context<Self>) -> Div {
@@ -1083,8 +1109,13 @@ impl GlacierApp {
                     .child(destination),
             );
 
-        let mut panel = v_flex()
-            .w(px(340.))
+        let mut panel = v_flex();
+        panel = if self.compact {
+            panel.w_full()
+        } else {
+            panel.w(px(340.))
+        };
+        panel = panel
             .flex_none()
             .min_h(px(0.))
             .rounded(px(10.))

@@ -7,17 +7,23 @@
 //! EqEditorControls, Preamp, Bands, EqGraph and EqCurves. The web/Android
 //! implementations remain the reference until the remaining tabs are ported.
 
+mod controls_view;
 mod curves_view;
 mod device_view;
 mod diagnostics_view;
 mod draft_view;
+mod live_apply;
+mod melody_view;
 mod profiles_view;
 mod simulation_view;
 mod trace_modal_view;
 mod tuning_view;
+mod update_view;
 
 use std::borrow::BorrowMut as _;
 use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -25,7 +31,7 @@ use glacier_core::eq::iir_math::EqResponseModel;
 use glacier_core::profiles::StoredProfile;
 use glacier_core::{Filter, FilterType, PEQData};
 use gpui_kit::assets::IconName as AssetIcon;
-use gpui_kit::base::{Disableable as _, Selectable as _};
+use gpui_kit::base::{Disableable as _, FocusTrapElement as _, Selectable as _};
 use gpui_kit::component::{
     ActiveTheme, Icon, IndexPath, Sizable as _, Size, StyledExt as _,
     button::{Button, ButtonVariants},
@@ -38,6 +44,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 
+use crate::dac_filter;
 use crate::design::{self, TYPE_BODY, TYPE_CAPTION, TYPE_LABEL, TYPE_SMALL, TYPE_TITLE};
 use crate::draft;
 use crate::eq::{
@@ -49,9 +56,11 @@ use crate::eq::{
 };
 use crate::graph::{self, GraphColors, GraphScene};
 use crate::i18n::{LANGUAGES, SYSTEM_LANGUAGE, Translator};
+use crate::online_db;
 use crate::settings::{self, AppSettings};
-use crate::sim_device::SimDevice;
+use crate::sim_device::{self, SimDevice};
 use crate::theme;
+use crate::updater;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NumField {
@@ -159,6 +168,13 @@ enum ConfirmAction {
     ImportOverwriteProfile,
     SimPull,
     SimPush,
+    PushToBank { slot: u8, melody: bool },
+    MelodyBankSwitch(u8),
+    MelodyPreset(i32),
+    CayinControl { control: String, target: i32 },
+    Ja11Control { key: String, target: i32 },
+    ClearTraceCache,
+    InstallUpdate,
     SimResetEq,
     SimResetControls,
     SimFactoryReset,
@@ -219,6 +235,119 @@ pub(super) struct TraceData {
     pub points: Vec<(f32, f32)>,
 }
 
+#[derive(Clone, Debug, Default)]
+pub(super) struct ControlField {
+    pub value: Option<i32>,
+    pub draft: Option<i32>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct DawnUiState {
+    pub loaded: bool,
+    pub loading: bool,
+    pub working: bool,
+    pub error: Option<String>,
+    pub snapshot: Option<sim_device::DawnState>,
+    pub volume_draft: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct ControlsUiState {
+    pub dawn: DawnUiState,
+    pub ja11: BTreeMap<String, ControlField>,
+    pub ja11_loading: bool,
+    pub ja11_working: bool,
+    pub ja11_error: Option<String>,
+    pub cayin: BTreeMap<String, ControlField>,
+    pub cayin_loading: bool,
+    pub cayin_working: bool,
+    pub cayin_error: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct BankChooserState {
+    pub peq: PEQData,
+    pub slots: Vec<u8>,
+    pub is_melody: bool,
+    pub selected_slot: u8,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct MelodyUiState {
+    pub names: BTreeMap<u8, String>,
+    pub names_loaded: bool,
+    pub names_loading: bool,
+    pub names_error: Option<String>,
+    pub preset: Option<u8>,
+    pub bank: Option<u8>,
+    pub switching: bool,
+    pub error: Option<String>,
+    pub live_enabled: bool,
+    pub rename_slot: Option<u8>,
+    pub rename_busy: bool,
+    pub rename_error: Option<String>,
+    pub chooser: Option<BankChooserState>,
+}
+
+impl Default for MelodyUiState {
+    fn default() -> Self {
+        Self {
+            names: BTreeMap::new(),
+            names_loaded: false,
+            names_loading: false,
+            names_error: None,
+            preset: None,
+            bank: None,
+            switching: false,
+            error: None,
+            live_enabled: true,
+            rename_slot: None,
+            rename_busy: false,
+            rename_error: None,
+            chooser: None,
+        }
+    }
+}
+
+pub(super) struct OnlineUiState {
+    pub downloaded: bool,
+    pub database: Option<online_db::OnlineDatabase>,
+    pub loading_index: bool,
+    pub downloading: bool,
+    pub progress: Option<online_db::DownloadProgress>,
+    pub selected_owner: String,
+    pub loaded_ids: BTreeSet<String>,
+    pub loading_device: Option<String>,
+    pub search_applied: String,
+    pub results: Vec<online_db::OnlineDevice>,
+    pub result_total: usize,
+    pub result_owners: Vec<String>,
+    pub cache_open: bool,
+    pub focus_search: bool,
+}
+
+impl OnlineUiState {
+    fn new() -> Self {
+        Self {
+            downloaded: online_db::OnlineDatabase::is_downloaded(),
+            database: None,
+            loading_index: false,
+            downloading: false,
+            progress: None,
+            selected_owner: String::new(),
+            loaded_ids: BTreeSet::new(),
+            loading_device: None,
+            search_applied: String::new(),
+            results: Vec::new(),
+            result_total: 0,
+            result_owners: Vec::new(),
+            cache_open: false,
+            focus_search: false,
+        }
+    }
+}
+
 #[derive(Clone)]
 struct ConfirmState {
     title: SharedString,
@@ -253,6 +382,11 @@ pub struct GlacierApp {
     device_mic_slider: Entity<SliderState>,
     filter_response_open: bool,
     filter_response_freq: bool,
+    filter_response_hover: Option<f32>,
+    controls_ui: ControlsUiState,
+    melody_ui: MelodyUiState,
+    melody_rename_input: Entity<InputState>,
+    bank_chooser_select: Entity<SelectState<Vec<SharedString>>>,
     dawn_filter_select: Entity<SelectState<Vec<SharedString>>>,
     dawn_led_select: Entity<SelectState<Vec<SharedString>>>,
     dawn_volume_slider: Entity<SliderState>,
@@ -275,6 +409,9 @@ pub struct GlacierApp {
     curves_search_input: Entity<InputState>,
     trace_modal_kind: Option<TraceImportKind>,
     trace_search_input: Entity<InputState>,
+    trace_owner_select: Entity<SelectState<Vec<SharedString>>>,
+    trace_search_seq: u64,
+    online: OnlineUiState,
     trace_error: Option<SharedString>,
     tuning_measurement_id: Option<String>,
     tuning_warnings: Vec<String>,
@@ -341,6 +478,32 @@ pub struct GlacierApp {
     curve: Vec<(f32, f32)>,
     band_curves: Vec<Option<Vec<(f32, f32)>>>,
     graph_error: Option<String>,
+    live_apply_generation: u64,
+    live_apply_seq: u64,
+    live_apply_save_seq: u64,
+    live_apply_running: bool,
+    live_apply_again: bool,
+    live_apply_saving: bool,
+    live_apply_diverged: bool,
+    window_handle: AnyWindowHandle,
+    compact: bool,
+    floating_preview_shown: bool,
+    floating_preview_seq: u64,
+    confirm_focus: FocusHandle,
+    trace_modal_focus: FocusHandle,
+    profile_import_focus: FocusHandle,
+    rename_focus: FocusHandle,
+    device_chooser_focus: FocusHandle,
+    diagnostics_focus: FocusHandle,
+    bank_chooser_focus: FocusHandle,
+    melody_rename_focus: FocusHandle,
+    draft_popover_focus: FocusHandle,
+    last_modal_focus: Option<&'static str>,
+    update_support: updater::UpdateSupport,
+    update_state: updater::UpdateState,
+    update_available: Option<updater::AvailableUpdate>,
+    update_progress: Option<updater::UpdateProgress>,
+    update_downloaded_path: Option<PathBuf>,
     _appearance_subscription: Subscription,
     _slider_subscriptions: Vec<Subscription>,
     _subscriptions: Vec<Subscription>,
@@ -395,6 +558,67 @@ impl GlacierApp {
             });
         })
         .detach();
+    }
+
+    #[allow(dead_code)]
+    pub(super) fn spawn_background_task<T, F, D>(
+        &mut self,
+        cx: &mut Context<Self>,
+        work: F,
+        done: D,
+    ) where
+        T: Send + 'static,
+        F: FnOnce() -> T + Send + 'static,
+        D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+    {
+        let handle = self.window_handle;
+        let task = cx.background_executor().spawn(async move { work() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            cx.update(|app| {
+                let _ = app.update_window(handle, |_, window, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        done(this, result, window, cx);
+                        cx.notify();
+                    });
+                });
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn spawn_hardware_task<T, F, D>(
+        &mut self,
+        cx: &mut Context<Self>,
+        work: F,
+        done: D,
+    ) -> bool
+    where
+        T: Send + 'static,
+        F: FnOnce() -> T + Send + 'static,
+        D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+    {
+        if self.hardware_busy {
+            return false;
+        }
+        self.hardware_busy = true;
+        let handle = self.window_handle;
+        let task = cx.background_executor().spawn(async move { work() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            cx.update(|app| {
+                let _ = app.update_window(handle, |_, window, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.hardware_busy = false;
+                        done(this, result, window, cx);
+                        cx.notify();
+                    });
+                });
+            });
+        })
+        .detach();
+        cx.notify();
+        true
     }
 
     pub(super) fn fresh_measurement_id(&mut self) -> String {
@@ -594,6 +818,9 @@ impl GlacierApp {
             InputState::new(window, cx)
                 .placeholder(translator.t("library:addTraceModal.searchPlaceholder"))
         });
+        let trace_owner_select = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
+        let melody_rename_input = cx.new(|cx| InputState::new(window, cx));
+        let bank_chooser_select = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
         let diag_search_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(translator.t("editor:diagnostics.searchPlaceholder"))
@@ -736,6 +963,11 @@ impl GlacierApp {
             device_mic_slider,
             filter_response_open: false,
             filter_response_freq: false,
+            filter_response_hover: None,
+            controls_ui: ControlsUiState::default(),
+            melody_ui: MelodyUiState::default(),
+            melody_rename_input,
+            bank_chooser_select,
             dawn_filter_select,
             dawn_led_select,
             dawn_volume_slider,
@@ -755,6 +987,9 @@ impl GlacierApp {
             curves_search_input,
             trace_modal_kind: None,
             trace_search_input,
+            trace_owner_select,
+            trace_search_seq: 0,
+            online: OnlineUiState::new(),
             trace_error: None,
             tuning_measurement_id: None,
             tuning_warnings: Vec::new(),
@@ -824,11 +1059,46 @@ impl GlacierApp {
             curve: Vec::new(),
             band_curves: Vec::new(),
             graph_error: None,
+            live_apply_generation: 0,
+            live_apply_seq: 0,
+            live_apply_save_seq: 0,
+            live_apply_running: false,
+            live_apply_again: false,
+            live_apply_saving: false,
+            live_apply_diverged: false,
+            window_handle: window.window_handle(),
+            compact: false,
+            floating_preview_shown: false,
+            floating_preview_seq: 0,
+            confirm_focus: cx.focus_handle(),
+            trace_modal_focus: cx.focus_handle(),
+            profile_import_focus: cx.focus_handle(),
+            rename_focus: cx.focus_handle(),
+            device_chooser_focus: cx.focus_handle(),
+            diagnostics_focus: cx.focus_handle(),
+            bank_chooser_focus: cx.focus_handle(),
+            melody_rename_focus: cx.focus_handle(),
+            draft_popover_focus: cx.focus_handle(),
+            last_modal_focus: None,
+            update_support: updater::detect_support(),
+            update_state: match updater::detect_support() {
+                updater::UpdateSupport {
+                    supported: true, ..
+                } => updater::UpdateState::Idle,
+                updater::UpdateSupport {
+                    reason: Some(reason),
+                    ..
+                } => updater::UpdateState::Unsupported(reason),
+                _ => updater::UpdateState::Unsupported(updater::UnsupportedReason::Unpackaged),
+            },
+            update_available: None,
+            update_progress: None,
+            update_downloaded_path: None,
             _appearance_subscription: appearance_subscription,
             _slider_subscriptions: Vec::new(),
             _subscriptions: Vec::new(),
         };
-        this.recompute();
+        this.recompute(cx);
 
         let mut subscriptions = Vec::new();
         let inputs = [
@@ -989,11 +1259,11 @@ impl GlacierApp {
         subscriptions.push(cx.subscribe_in(
             &this.dawn_filter_select,
             window,
-            |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
+            |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event {
                     let items = simulation_view::dawn_filter_items(&this.translator);
                     if let Some(index) = items.iter().position(|item| item == label) {
-                        this.set_sim_dawn_control("filter", index as i32, cx);
+                        this.request_dawn_control("filter", index as i32, window, cx);
                     }
                 }
             },
@@ -1001,11 +1271,11 @@ impl GlacierApp {
         subscriptions.push(cx.subscribe_in(
             &this.dawn_led_select,
             window,
-            |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
+            |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event {
                     let items = simulation_view::dawn_led_items(&this.translator);
                     if let Some(index) = items.iter().position(|item| item == label) {
-                        this.set_sim_dawn_control("led", index as i32, cx);
+                        this.request_dawn_control("led", index as i32, window, cx);
                     }
                 }
             },
@@ -1013,13 +1283,19 @@ impl GlacierApp {
         subscriptions.push(cx.subscribe_in(
             &this.melody_preset_select,
             window,
-            |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
+            |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event {
                     let items = simulation_view::melody_preset_items(&this.translator);
                     if let Some(index) = items.iter().position(|item| item == label)
                         && let Some(preset) = simulation_view::MELODY_PRESETS.get(index)
                     {
-                        this.set_sim_melody_preset(*preset, cx);
+                        this.request_melody_preset(*preset, cx);
+                    } else if label.as_ref()
+                        == this
+                            .translator
+                            .text("device:melodyControls.unknownPreset", &[])
+                    {
+                        this.sync_melody_ui(window, cx);
                     }
                 }
             },
@@ -1027,11 +1303,11 @@ impl GlacierApp {
         subscriptions.push(cx.subscribe_in(
             &this.cayin_eq_mode_select,
             window,
-            |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
+            |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event {
                     let items = simulation_view::cayin_eq_mode_items(&this.translator);
                     if let Some(index) = items.iter().position(|item| item == label) {
-                        this.set_sim_cayin_control("eq_mode", index as i32, cx);
+                        this.request_cayin_change("eq_mode", index as i32, window, cx);
                     }
                 }
             },
@@ -1039,11 +1315,11 @@ impl GlacierApp {
         subscriptions.push(cx.subscribe_in(
             &this.cayin_filter_select,
             window,
-            |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
+            |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event {
                     let items = simulation_view::cayin_filter_items(&this.translator);
                     if let Some(index) = items.iter().position(|item| item == label) {
-                        this.set_sim_cayin_control("filter", index as i32, cx);
+                        this.request_cayin_change("filter", index as i32, window, cx);
                     }
                 }
             },
@@ -1051,11 +1327,11 @@ impl GlacierApp {
         subscriptions.push(cx.subscribe_in(
             &this.cayin_auto_off_select,
             window,
-            |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
+            |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event {
                     let items = simulation_view::cayin_auto_off_items(&this.translator);
                     if let Some(index) = items.iter().position(|item| item == label) {
-                        this.set_sim_cayin_control("auto_off", index as i32, cx);
+                        this.request_cayin_change("auto_off", index as i32, window, cx);
                     }
                 }
             },
@@ -1063,46 +1339,108 @@ impl GlacierApp {
         subscriptions.push(cx.subscribe_in(
             &this.dawn_volume_slider,
             window,
-            |this, _, event: &SliderEvent, _, cx| {
-                if let SliderEvent::Change(value) = event {
-                    this.set_sim_dawn_control("volume", value.start().round() as i32, cx);
+            |this, _, event: &SliderEvent, window, cx| match event {
+                SliderEvent::Change(value) => {
+                    this.set_dawn_volume_draft(value.start().round() as i32, cx);
+                }
+                SliderEvent::Release(value) => {
+                    this.request_dawn_control("volume", value.start().round() as i32, window, cx);
                 }
             },
         ));
         subscriptions.push(cx.subscribe_in(
             &this.ja11_volume_slider,
             window,
-            |this, _, event: &SliderEvent, _, cx| {
-                if let SliderEvent::Change(value) = event {
-                    this.set_sim_ja11_control("volume", value.start().round() as i32, cx);
+            |this, _, event: &SliderEvent, window, cx| match event {
+                SliderEvent::Change(value) => {
+                    this.set_ja11_draft("volume", value.start().round() as i32, cx);
+                }
+                SliderEvent::Release(value) => {
+                    this.request_ja11_change(
+                        "volume",
+                        value.start().round() as i32,
+                        Some(window),
+                        cx,
+                    );
                 }
             },
         ));
         subscriptions.push(cx.subscribe_in(
             &this.cayin_volume_slider,
             window,
-            |this, _, event: &SliderEvent, _, cx| {
-                if let SliderEvent::Change(value) = event {
-                    this.set_sim_cayin_control("volume", value.start().round() as i32, cx);
+            |this, _, event: &SliderEvent, window, cx| match event {
+                SliderEvent::Change(value) => {
+                    this.set_cayin_draft("volume", value.start().round() as i32, cx);
+                }
+                SliderEvent::Release(value) => {
+                    this.request_cayin_change("volume", value.start().round() as i32, window, cx);
                 }
             },
         ));
         subscriptions.push(cx.subscribe_in(
             &this.cayin_balance_slider,
             window,
-            |this, _, event: &SliderEvent, _, cx| {
-                if let SliderEvent::Change(value) = event {
-                    this.set_sim_cayin_control("balance", value.start().round() as i32, cx);
+            |this, _, event: &SliderEvent, window, cx| match event {
+                SliderEvent::Change(value) => {
+                    this.set_cayin_draft("balance", value.start().round() as i32, cx);
+                }
+                SliderEvent::Release(value) => {
+                    this.request_cayin_change("balance", value.start().round() as i32, window, cx);
                 }
             },
         ));
         subscriptions.push(cx.subscribe_in(
             &this.cayin_brightness_slider,
             window,
-            |this, _, event: &SliderEvent, _, cx| {
-                if let SliderEvent::Change(value) = event {
-                    this.set_sim_cayin_control("brightness", value.start().round() as i32, cx);
+            |this, _, event: &SliderEvent, window, cx| match event {
+                SliderEvent::Change(value) => {
+                    this.set_cayin_draft("brightness", value.start().round() as i32, cx);
                 }
+                SliderEvent::Release(value) => {
+                    this.request_cayin_change(
+                        "brightness",
+                        value.start().round() as i32,
+                        window,
+                        cx,
+                    );
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &this.bank_chooser_select,
+            window,
+            |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
+                if let SelectEvent::Confirm(Some(label)) = event {
+                    let Some(chooser) = this.melody_ui.chooser.clone() else {
+                        return;
+                    };
+                    let slots = chooser.slots.clone();
+                    let mut selected = None;
+                    for (index, slot) in slots.iter().copied().enumerate() {
+                        if this.bank_chooser_label(slot, index, chooser.is_melody) == *label {
+                            selected = Some(slot);
+                            break;
+                        }
+                    }
+                    if let Some(slot) = selected {
+                        if let Some(chooser) = this.melody_ui.chooser.as_mut() {
+                            chooser.selected_slot = slot;
+                        }
+                        this.sync_bank_chooser_select(window, cx);
+                        cx.notify();
+                    }
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &this.melody_rename_input,
+            window,
+            |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => cx.notify(),
+                InputEvent::PressEnter { .. } => {
+                    this.submit_melody_rename(window, cx);
+                }
+                _ => {}
             },
         ));
         subscriptions.push(cx.subscribe_in(
@@ -1147,6 +1485,30 @@ impl GlacierApp {
             |_this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &this.trace_search_input,
+            window,
+            |this, _, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.on_trace_search_changed(cx);
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &this.trace_owner_select,
+            window,
+            |this, _, event: &SelectEvent<Vec<SharedString>>, _window, cx| {
+                if let SelectEvent::Confirm(Some(label)) = event {
+                    let all = this.translator.text("library:addTraceModal.allOwners", &[]);
+                    this.online.selected_owner = if label.as_ref() == all {
+                        String::new()
+                    } else {
+                        label.to_string()
+                    };
+                    this.apply_trace_search(cx);
                 }
             },
         ));
@@ -1260,6 +1622,7 @@ impl GlacierApp {
             this.show_toast(message, ToastKind::Error, cx);
         }
         this.start_initial_device_scan(window, cx);
+        this.check_update_on_launch(cx);
         this
     }
 
@@ -1309,10 +1672,16 @@ impl GlacierApp {
                 self.cancel_rename_dialog(cx);
                 return true;
             }
+            if self.melody_ui.rename_slot.is_some() {
+                self.close_melody_rename(cx);
+                return true;
+            }
             if self.trace_modal_kind.is_some() {
-                self.trace_modal_kind = None;
-                self.trace_error = None;
-                cx.notify();
+                self.close_trace_modal_for_key(cx);
+                return true;
+            }
+            if self.melody_ui.chooser.is_some() {
+                self.close_bank_chooser(cx);
                 return true;
             }
             if self.profile_import.is_some() {
@@ -1349,10 +1718,15 @@ impl GlacierApp {
             return false;
         }
         if self.rename_from.is_some()
+            || self.melody_ui.rename_slot.is_some()
             || self.trace_modal_kind.is_some()
+            || self.melody_ui.chooser.is_some()
             || self.profile_import.is_some()
             || self.device_chooser_open
+            || self.diagnostics_open
             || self.draft_recovery.is_pending()
+            || self.hardware_busy
+            || self.tuning_optimizing
         {
             return false;
         }
@@ -1361,8 +1735,7 @@ impl GlacierApp {
             return false;
         }
         let editing_text = self.input_edit.is_some() || self.text_input_focused(window, cx);
-        let overlay_open =
-            self.diagnostics_open || self.curves_popover_open || self.draft_popover_open;
+        let overlay_open = self.curves_popover_open || self.draft_popover_open;
         if overlay_open && !editing_text && matches!(key, "z" | "y") {
             return true;
         }
@@ -1407,6 +1780,18 @@ impl GlacierApp {
                 );
                 true
             }
+            "r" => {
+                if self.connected && self.sim_hardware_eq() {
+                    self.request_sim_pull_from_header(window, cx);
+                }
+                true
+            }
+            "enter" if !editing_text => {
+                if self.connected && self.sim_hardware_eq() {
+                    self.request_sim_push(window, cx);
+                }
+                true
+            }
             _ => false,
         }
     }
@@ -1431,7 +1816,15 @@ impl GlacierApp {
             SettingToggle::VerifyAfterWrite => {
                 self.settings.skip_push_verification = !checked;
             }
-            SettingToggle::LiveApply => self.settings.live_apply = checked,
+            SettingToggle::LiveApply => {
+                self.settings.live_apply = checked;
+                if checked {
+                    self.live_apply_diverged = false;
+                    self.schedule_live_apply(cx);
+                } else if !self.melody_experimental() {
+                    self.stop_live_apply();
+                }
+            }
             SettingToggle::SnapFrequency => {
                 self.settings.snap_to_iso_frequencies = checked;
                 self.snap_to_iso = checked;
@@ -1560,6 +1953,8 @@ impl GlacierApp {
             select.set_selected_value(&fs_label, window, cx);
         });
         self.rebuild_sim_selects(window, cx);
+        self.sync_trace_owner_select(window, cx);
+        self.sync_bank_chooser_select(window, cx);
     }
 
     fn set_theme_preference(
@@ -1587,7 +1982,7 @@ impl GlacierApp {
         }
         self.settings.graph_view_mode = Some(mode.to_string());
         self.persist_settings();
-        self.recompute();
+        self.recompute(cx);
         cx.notify();
     }
 
@@ -1752,7 +2147,7 @@ impl GlacierApp {
             }
             ConfirmAction::UseProfileOnDac(name) => {
                 self.load_profile_confirmed(&name, window, cx);
-                self.request_sim_push(cx);
+                self.request_sim_push(window, cx);
             }
             ConfirmAction::RunAutoEq => self.generate_autoeq(window, cx),
             ConfirmAction::OverwriteProfile => self.save_new_profile_confirmed(window, cx),
@@ -1761,6 +2156,21 @@ impl GlacierApp {
             }
             ConfirmAction::SimPull => self.apply_pull_sim(window, cx),
             ConfirmAction::SimPush => self.apply_push_sim(window, cx),
+            ConfirmAction::PushToBank { slot, melody } => {
+                self.apply_push_to_bank(self.peq.clone(), slot, melody, false, window, cx);
+            }
+            ConfirmAction::MelodyBankSwitch(slot) => {
+                self.perform_melody_bank_switch(slot, window, cx);
+            }
+            ConfirmAction::MelodyPreset(preset) => self.perform_melody_preset(preset, cx),
+            ConfirmAction::CayinControl { control, target } => {
+                self.apply_cayin_control(&control, target, window, cx);
+            }
+            ConfirmAction::Ja11Control { key, target } => {
+                self.apply_ja11_control(&key, target, cx);
+            }
+            ConfirmAction::ClearTraceCache => self.clear_online_cache(window, cx),
+            ConfirmAction::InstallUpdate => self.install_downloaded_update(cx),
             ConfirmAction::SimResetEq => self.apply_sim_reset_eq(window, cx),
             ConfirmAction::SimResetControls => self.apply_sim_reset_controls(window, cx),
             ConfirmAction::SimFactoryReset => self.apply_sim_factory_reset(window, cx),
@@ -1810,7 +2220,7 @@ impl GlacierApp {
             )
             .child(
                 v_flex()
-                    .id("confirm-modal")
+                    .focus_trap("confirm-modal", &self.confirm_focus)
                     .role(Role::AlertDialog)
                     .aria_label(title.clone())
                     .w(px(480.))
@@ -1953,12 +2363,13 @@ impl GlacierApp {
             window,
             cx,
             settings::install_udev_rules,
-            |this, result, _window, cx| {
+            |this, result, window, cx| {
                 this.refresh_udev_status();
                 this.udev_note = Some(match result {
                     Ok(()) => {
                         let message = this.t("settings:permissions.installed");
                         this.show_toast(message.clone(), ToastKind::Success, cx);
+                        this.start_initial_device_scan(window, cx);
                         message.to_string()
                     }
                     Err(error) => {
@@ -2091,11 +2502,11 @@ impl GlacierApp {
         }
         self.sync_controls_to_active(window, cx);
         self.sync_preamp_controls(window, cx);
-        self.recompute();
+        self.recompute(cx);
         cx.notify();
     }
 
-    fn recompute(&mut self) {
+    fn recompute(&mut self, cx: &mut Context<Self>) {
         self.graph_error = None;
         let level = self.settings.graph_view_mode() == "level";
         let sample_rate = self.active_caps().dsp_sample_rate;
@@ -2119,6 +2530,33 @@ impl GlacierApp {
         if self.drag.is_none() && self.slider_gesture.is_none() {
             self.sync_draft();
         }
+        if self.compact
+            && self.settings.floating_graph_preview
+            && self.show_graph
+            && self.active_tab == ActiveTab::Eq
+        {
+            self.show_floating_graph_preview(cx);
+        }
+        self.schedule_live_apply(cx);
+    }
+
+    fn show_floating_graph_preview(&mut self, cx: &mut Context<Self>) {
+        self.floating_preview_seq = self.floating_preview_seq.wrapping_add(1);
+        let seq = self.floating_preview_seq;
+        self.floating_preview_shown = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(1500))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.floating_preview_seq == seq && this.floating_preview_shown {
+                    this.floating_preview_shown = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn sync_controls_to_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2181,7 +2619,7 @@ impl GlacierApp {
                 slider.set_value(freq_to_slider(freq), window, cx);
             });
         }
-        self.recompute();
+        self.recompute(cx);
         cx.notify();
     }
 
@@ -2208,7 +2646,7 @@ impl GlacierApp {
                 slider.set_value(gain as f32, window, cx);
             });
         }
-        self.recompute();
+        self.recompute(cx);
         cx.notify();
     }
 
@@ -2236,7 +2674,7 @@ impl GlacierApp {
                 slider.set_value(q_position, window, cx);
             });
         }
-        self.recompute();
+        self.recompute(cx);
         cx.notify();
     }
 
@@ -2263,7 +2701,7 @@ impl GlacierApp {
                 slider.set_value(gain as f32, window, cx);
             });
         }
-        self.recompute();
+        self.recompute(cx);
         cx.notify();
     }
 
@@ -2454,7 +2892,7 @@ impl GlacierApp {
         }
         self.push_undo_snapshot();
         self.peq.filters[self.active_band].filter_type = kind;
-        self.recompute();
+        self.recompute(cx);
         cx.notify();
     }
 
@@ -2487,7 +2925,7 @@ impl GlacierApp {
         self.input_edit = None;
         self.slider_gesture = None;
         self.sync_controls_to_active(window, cx);
-        self.recompute();
+        self.recompute(cx);
         cx.notify();
     }
 
@@ -2510,7 +2948,7 @@ impl GlacierApp {
         self.input_edit = None;
         self.slider_gesture = None;
         self.sync_controls_to_active(window, cx);
-        self.recompute();
+        self.recompute(cx);
         cx.notify();
     }
 
@@ -2620,7 +3058,7 @@ impl GlacierApp {
         self.peq.filters[gesture.index] = next;
         self.active_band = gesture.index;
         self.sync_controls_to_active(window, cx);
-        self.recompute();
+        self.recompute(cx);
         self.drag = Some(gesture);
         cx.notify();
     }
@@ -2687,7 +3125,7 @@ impl GlacierApp {
         self.last_wheel = Some((index, now));
         self.peq.filters[index] = next;
         self.sync_controls_to_active(window, cx);
-        self.recompute();
+        self.recompute(cx);
         cx.notify();
     }
 
@@ -3549,92 +3987,6 @@ impl GlacierApp {
         stack
     }
 
-    fn render_update_section(&self) -> Div {
-        let muted = design::muted();
-        let title = self.t("settings:updates.title");
-        let badge = self.t("settings:updates.badgeUnsupported");
-        let description = self.t("settings:updates.unsupported.unpackaged");
-        let action = self.t("settings:updates.check");
-        let info = v_flex()
-            .flex_1()
-            .min_w(px(0.))
-            .gap(px(4.))
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_weight(FontWeight(500.))
-                            .line_height(relative(1.35))
-                            .text_color(muted)
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(design::input_border())
-                            .px(px(8.))
-                            .py(px(2.))
-                            .text_size(px(TYPE_SMALL))
-                            .font_medium()
-                            .line_height(relative(1.6))
-                            .text_color(muted)
-                            .child(badge),
-                    ),
-            )
-            .child(
-                div()
-                    .text_size(px(TYPE_SMALL))
-                    .line_height(relative(1.5))
-                    .text_color(muted)
-                    .child(description),
-            );
-        v_flex()
-            .w_full()
-            .flex_col()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(design::border_subtle())
-            .px(px(16.))
-            .child(
-                h_flex()
-                    .w_full()
-                    .min_h(px(76.))
-                    .py(px(16.))
-                    .gap(px(12.))
-                    .items_center()
-                    .child(
-                        Icon::new(AssetIcon::Lock)
-                            .with_size(px(20.))
-                            .text_color(muted),
-                    )
-                    .child(info)
-                    .child(
-                        Button::new("update-check")
-                            .secondary()
-                            .disabled(true)
-                            .h(px(36.))
-                            .px(px(12.))
-                            .rounded(px(6.))
-                            .accessibility_label(action.clone())
-                            .on_click(|_, _, _| {})
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .child(Icon::new(AssetIcon::RotateCw).with_size(px(16.)))
-                                    .child(
-                                        div().text_size(px(TYPE_LABEL)).font_medium().child(action),
-                                    ),
-                            ),
-                    ),
-            )
-    }
-
     fn render_spec_list(&self, cx: &mut Context<Self>) -> Div {
         let rows: Vec<(SharedString, SharedString)> = vec![
             (
@@ -3781,7 +4133,7 @@ impl GlacierApp {
                     .child(self.t("settings:about.description")),
             );
         stack = stack.child(about_section);
-        stack = stack.child(self.render_update_section());
+        stack = stack.child(self.render_update_section(cx));
         stack = stack.child(self.render_spec_list(cx));
 
         let mut links = v_flex().w_full().flex_col().pt(px(4.)).pb(px(2.)).child(
@@ -4107,8 +4459,8 @@ impl GlacierApp {
                             .rounded(px(6.))
                             .disabled(recovery_busy || hardware_busy)
                             .accessibility_label(write_label.clone())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.request_sim_push(cx);
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.request_sim_push(window, cx);
                             }))
                             .child(write_label),
                     );
@@ -5078,15 +5430,18 @@ impl GlacierApp {
     }
 
     fn render_main(&self, cx: &mut Context<Self>) -> Div {
-        let left_pane = v_flex()
+        let mut left_pane = v_flex()
             .id("left-pane")
             .flex_1()
             .min_h(px(0.))
             .min_w(px(0.))
             .flex_col()
             .gap(px(16.))
-            .overflow_y_scroll()
-            .child(self.render_graph_card(cx))
+            .overflow_y_scroll();
+        if self.show_graph {
+            left_pane = left_pane.child(self.render_graph_card(cx));
+        }
+        left_pane = left_pane
             .child(self.render_preamp_card(cx))
             .child(self.render_bands_card(cx));
 
@@ -5211,8 +5566,75 @@ impl GlacierApp {
     }
 }
 
+impl GlacierApp {
+    fn sync_modal_focus(&mut self, window: &mut Window, cx: &mut App) {
+        if self.trace_modal_kind.is_some()
+            && self.online.focus_search
+            && self.confirm_dialog.is_none()
+        {
+            self.online.focus_search = false;
+            if self.online.database.is_some() {
+                let handle = self.trace_search_input.read(cx).focus_handle(cx);
+                window.focus(&handle, cx);
+            }
+        }
+        let active: Option<(&'static str, &FocusHandle)> = if self.confirm_dialog.is_some() {
+            Some(("confirm", &self.confirm_focus))
+        } else if self.melody_ui.rename_slot.is_some() {
+            Some(("melody-rename", &self.melody_rename_focus))
+        } else if self.trace_modal_kind.is_some() {
+            Some(("trace", &self.trace_modal_focus))
+        } else if self.melody_ui.chooser.is_some() {
+            Some(("bank-chooser", &self.bank_chooser_focus))
+        } else if self.profile_import.is_some() {
+            Some(("profile-import", &self.profile_import_focus))
+        } else if self.rename_from.is_some() {
+            Some(("rename", &self.rename_focus))
+        } else if self.device_chooser_open {
+            Some(("device-chooser", &self.device_chooser_focus))
+        } else if self.diagnostics_open {
+            Some(("diagnostics", &self.diagnostics_focus))
+        } else if self.draft_popover_open {
+            Some(("draft-popover", &self.draft_popover_focus))
+        } else {
+            None
+        };
+        match active {
+            Some((key, handle)) => {
+                if !handle.contains_focused(window, cx) {
+                    let modal_input = match key {
+                        "trace" => Some(self.trace_search_input.read(cx).focus_handle(cx)),
+                        "profile-import" => {
+                            Some(self.profile_import_name_input.read(cx).focus_handle(cx))
+                        }
+                        "rename" => Some(self.rename_input.read(cx).focus_handle(cx)),
+                        "diagnostics" => Some(self.diag_search_input.read(cx).focus_handle(cx)),
+                        "melody-rename" => Some(self.melody_rename_input.read(cx).focus_handle(cx)),
+                        _ => None,
+                    };
+                    let already_focused = window
+                        .focused(cx)
+                        .is_some_and(|focused| modal_input.as_ref() == Some(&focused));
+                    if !already_focused {
+                        window.focus(handle, cx);
+                    }
+                }
+                self.last_modal_focus = Some(key);
+            }
+            None => {
+                if self.last_modal_focus.take().is_some() {
+                    window.focus(&self.root_focus, cx);
+                }
+            }
+        }
+    }
+}
+
 impl Render for GlacierApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let compact = window.viewport_size().width < px(850.0);
+        self.compact = compact;
+        self.sync_modal_focus(window, cx);
         let main = match self.active_tab {
             ActiveTab::Settings => self.render_settings_main(cx),
             ActiveTab::Profiles => self.render_profiles_main(cx),
@@ -5220,30 +5642,184 @@ impl Render for GlacierApp {
             ActiveTab::Device => self.render_device_main(cx),
             _ => self.render_main(cx),
         };
-        div()
+        let shell = if compact {
+            v_flex()
+                .size_full()
+                .h_full()
+                .min_h(px(0.))
+                .child(v_flex().flex_1().min_h(px(0.)).child(main))
+                .child(self.render_compact_nav(cx))
+        } else {
+            h_flex()
+                .size_full()
+                .h_full()
+                .min_h(px(0.))
+                .child(self.render_sidebar(cx))
+                .child(main)
+        };
+        let mut root = div()
             .id("app-root")
             .track_focus(&self.root_focus)
             .size_full()
             .relative()
             .bg(design::background())
             .text_color(design::text())
-            .child(
-                h_flex()
-                    .size_full()
-                    .h_full()
-                    .min_h(px(0.))
-                    .child(self.render_sidebar(cx))
-                    .child(main),
-            )
-            .child(self.render_titlebar(cx))
+            .child(shell);
+        if compact
+            && self.floating_preview_shown
+            && self.show_graph
+            && self.active_tab == ActiveTab::Eq
+        {
+            root = root.child(self.render_floating_graph_preview(cx));
+        }
+        root.child(self.render_titlebar(cx))
             .child(self.render_toast(cx))
             .child(self.render_diagnostics_dialog(cx))
             .child(self.render_trace_modal(cx))
             .child(self.render_device_chooser(cx))
             .child(self.render_draft_popover(cx))
+            .child(self.render_bank_chooser_modal(cx))
+            .child(self.render_melody_rename_modal(cx))
             .child(self.render_profile_import_dialog(cx))
             .child(self.render_profile_rename_dialog(cx))
             .child(self.render_confirm_dialog(cx))
+    }
+}
+
+impl GlacierApp {
+    fn render_compact_nav(&self, cx: &mut Context<Self>) -> Div {
+        let tabs = [
+            (
+                ActiveTab::Eq,
+                AssetIcon::SlidersHorizontal,
+                self.t("shell:sections.eq.label"),
+            ),
+            (
+                ActiveTab::Tuning,
+                AssetIcon::Target,
+                self.t("shell:sections.tuning.label"),
+            ),
+            (
+                ActiveTab::Profiles,
+                AssetIcon::Folder,
+                self.t("shell:sections.profiles.label"),
+            ),
+            (
+                ActiveTab::Device,
+                AssetIcon::Cpu,
+                self.t("shell:sections.device.label"),
+            ),
+            (
+                ActiveTab::Settings,
+                AssetIcon::Settings,
+                self.t("shell:sections.settings.label"),
+            ),
+        ];
+        let mut nav = h_flex()
+            .w_full()
+            .h(px(56.))
+            .flex_none()
+            .items_center()
+            .justify_around()
+            .px(px(8.))
+            .bg(design::background())
+            .border_t_1()
+            .border_color(design::border_medium());
+        for (index, (tab, icon, label)) in tabs.into_iter().enumerate() {
+            let active = self.active_tab == tab;
+            let color = if active {
+                design::primary()
+            } else {
+                design::muted()
+            };
+            nav = nav.child(
+                Button::new(("compact-tab", index))
+                    .ghost()
+                    .selected(active)
+                    .flex_1()
+                    .h(px(48.))
+                    .rounded(px(6.))
+                    .accessibility_label(label.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| this.select_tab(tab, cx)))
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(3.))
+                            .child(Icon::new(icon).with_size(px(18.)).text_color(color))
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .font_weight(if active {
+                                        FontWeight(600.)
+                                    } else {
+                                        FontWeight(500.)
+                                    })
+                                    .text_color(color)
+                                    .child(label),
+                            ),
+                    ),
+            );
+        }
+        nav
+    }
+
+    fn render_floating_graph_preview(&self, cx: &mut Context<Self>) -> AnyElement {
+        let colors = GraphColors::from_app(cx);
+        let curve = self.curve.clone();
+        let band_curves = self.band_curves.clone();
+        let traces = self.editor_graph_traces();
+        let peq = self.peq.clone();
+        let mono_font = cx.theme().mono_font_family.clone();
+        let canvas = canvas(
+            |_, _, _| {},
+            move |bounds, _, window, cx| {
+                let scene = GraphScene {
+                    peq: &peq,
+                    curve: &curve,
+                    band_curves: &band_curves,
+                    traces: &traces,
+                    active_band: usize::MAX,
+                    show_handles: false,
+                    colors,
+                    mono_font: mono_font.clone(),
+                };
+                graph::paint_graph(bounds, scene, window, cx);
+            },
+        )
+        .size_full();
+        let label = self.t("shell:graph.scroll");
+        div()
+            .id("floating-graph-preview-wrapper")
+            .absolute()
+            .bottom(px(68.))
+            .right(px(16.))
+            .w(px(260.))
+            .h(px(160.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(design::border_medium())
+            .bg(design::card())
+            .p(px(8.))
+            .shadow_lg()
+            .overflow_hidden()
+            .child(
+                Button::new("floating-graph-preview")
+                    .ghost()
+                    .w_full()
+                    .h_full()
+                    .p(px(0.))
+                    .rounded(px(6.))
+                    .accessibility_label(label)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.floating_preview_shown = false;
+                        this.floating_preview_seq = this.floating_preview_seq.wrapping_add(1);
+                        cx.notify();
+                    }))
+                    .child(canvas),
+            )
+            .into_any_element()
     }
 }
 

@@ -446,6 +446,15 @@ impl SimDevice {
         self.peq.clone()
     }
 
+    /// Volatile preview update; leaves the stored EQ and banks untouched.
+    pub fn live_apply(&mut self, peq: &PEQData) -> PEQData {
+        let mut incoming = peq.clone();
+        incoming.filters.truncate(self.capabilities.num_bands);
+        let normalized = normalize_to_caps(incoming, &self.capabilities);
+        self.peq = normalized.clone();
+        normalized
+    }
+
     pub fn set_filter_mode(&mut self, mode: &str) -> Result<(), String> {
         if !self.utility.supported {
             return Err("walkplay controls required".into());
@@ -778,6 +787,54 @@ mod tests {
         assert_eq!(device.utility.filter_mode, "FAST-LL");
         assert!(!device.utility.amp_mode_class_ab);
         assert_eq!(device.utility.channel_balance, 0);
+    }
+
+    #[test]
+    fn live_apply_is_volatile_until_reconnect() {
+        let mut device = SimDevice::dummy();
+        let saved = device.saved_peq.clone();
+        let mut modified = device.peq.clone();
+        modified.global_gain = 3.0;
+        modified.filters[0].gain = 4.5;
+        let applied = device.live_apply(&modified);
+        assert_eq!(device.read_eq(), applied);
+        assert_ne!(device.read_eq(), saved);
+        assert_eq!(device.saved_peq, saved);
+        device.reconnect();
+        assert_eq!(device.read_eq(), saved);
+    }
+
+    #[test]
+    fn melody_banks_names_and_reset_work_on_preview() {
+        let mut device = SimDevice::catalog_previews()
+            .into_iter()
+            .find(|device| device.profile_name == "SNOWSKY Melody")
+            .expect("Melody preview");
+        assert_eq!(device.user_eq_slots, vec![160, 161, 162]);
+        assert_eq!(device.melody_name(160, None).unwrap(), "USER1");
+        assert_eq!(
+            device.melody_name(161, Some("studio".into())).unwrap(),
+            "STUDIO"
+        );
+        assert!(device.melody_name(161, Some("bad name".into())).is_err());
+        let mut modified = device.peq.clone();
+        modified.global_gain = 1.0;
+        modified.filters[0].gain = 5.0;
+        let committed = device.write_eq(&modified, true, Some(161));
+        assert_eq!(device.melody.preset, 161);
+        device.melody_preset(Some(162)).unwrap();
+        assert_eq!(device.melody.preset, 162);
+        device.melody_preset(Some(161)).unwrap();
+        assert_eq!(device.read_eq(), committed);
+        device.reset_eq_with_slots(Some(161), None);
+        assert!(
+            device
+                .read_eq()
+                .filters
+                .iter()
+                .all(|filter| filter.gain == 0.0)
+        );
+        assert_eq!(device.read_eq().global_gain, 0.0);
     }
 
     #[test]

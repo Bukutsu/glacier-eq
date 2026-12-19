@@ -246,7 +246,7 @@ impl GlacierApp {
             input.set_value("", window, cx);
         });
         self.trace_modal_kind = Some(kind);
-        self.trace_error = None;
+        self.prepare_trace_modal(window, cx);
         cx.notify();
     }
 
