@@ -24,21 +24,21 @@ class EditorTest {
         onNodeWithContentDescription("Band 1,", substring = true).performClick().assertIsSelected()
         onNodeWithText("4.5 dB").assertExists()
 
-        onNodeWithContentDescription("Library").performClick()
+        onNodeWithText("Library").performClick()
         onNodeWithText("Saved profiles").assertExists()
         onNodeWithText("In the editor").assertExists()
         onNodeWithContentDescription("Settings").performClick()
         onNodeWithText("Behavior & audio").assertExists()
         runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
         onNodeWithText("Saved profiles").assertExists()
-        onNodeWithContentDescription("Device").performClick()
+        onNodeWithText("Device").performClick()
         onNodeWithText("Simulated TRN Black Pearl").assertExists()
         onNodeWithText("Supported devices").assertExists()
-        onNodeWithContentDescription("Library").performClick()
+        onNodeWithText("Library").performClick()
         onNodeWithText("Tuning").performClick()
         onNodeWithText("Headphone tuning").assertExists()
         onNodeWithText("Online measurement database").assertExists()
-        onNodeWithContentDescription("EQ").performClick()
+        onNodeWithText("Equalizer").performClick()
         onNodeWithText("Preamp").assertExists()
         Unit
     }

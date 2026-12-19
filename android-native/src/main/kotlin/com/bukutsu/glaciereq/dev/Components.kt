@@ -27,7 +27,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -38,6 +40,7 @@ import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 internal fun readTextFromUri(context: Context, uri: Uri): String? {
     val text = context.contentResolver.openInputStream(uri)?.use { input ->
@@ -205,6 +208,8 @@ internal fun ResponseGraph(
     }
     val extent = kotlin.math.ceil(peak).toInt().coerceAtLeast(6)
     val extentState by rememberUpdatedState(extent)
+    val shapeState by rememberUpdatedState(shape)
+    val haptic = LocalHapticFeedback.current
     val palette = listOf(colors.primary, Color(0xFFE8912D), Color(0xFF7BC47F), Color(0xFFB07FE8))
 
     Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
@@ -215,12 +220,11 @@ internal fun ResponseGraph(
                         "${Parameter.Gain.format(preampTenths)} dB${if (bypassed) ", bypassed" else ""}. " +
                         "Drag a band point to move it."
                 }
-                .pointerInput(bandsState) {
-                    val left = 34.dp.toPx()
-                    val plotWidth = (size.width - left - 6.dp.toPx()).coerceAtLeast(1f)
-                    fun fractionX(offsetX: Float) = ((offsetX - left) / plotWidth).coerceIn(0f, 1f)
+                .pointerInput(Unit) {
                     detectTapGestures { offset ->
-                        val x = fractionX(offset.x)
+                        val left = 34.dp.toPx()
+                        val plotWidth = (size.width - left - 6.dp.toPx()).coerceAtLeast(1f)
+                        val x = ((offset.x - left) / plotWidth).coerceIn(0f, 1f)
                         var best = -1
                         var bestDistance = Double.MAX_VALUE
                         bandsState.forEachIndexed { index, band ->
@@ -231,48 +235,80 @@ internal fun ResponseGraph(
                         if (best >= 0) onSelectBand(best)
                     }
                 }
-                .pointerInput(bandsState) {
-                    val left = 34.dp.toPx()
-                    val plotWidth = (size.width - left - 6.dp.toPx()).coerceAtLeast(1f)
-                    val plotHeight = (size.height - 10.dp.toPx() - 22.dp.toPx()).coerceAtLeast(1f)
-                    fun fractionX(offsetX: Float) = ((offsetX - left) / plotWidth).coerceIn(0f, 1f)
+                .pointerInput(Unit) {
+                    var startBand: Band? = null
+                    var startX = 0f
+                    var startY = 0f
+                    var lastSnapHz = -1
                     detectDragGestures(
                         onDragStart = { offset ->
-                            val x = fractionX(offset.x)
+                            val left = 34.dp.toPx()
+                            val plotWidth = (size.width - left - 6.dp.toPx()).coerceAtLeast(1f)
+                            val top = 10.dp.toPx()
+                            val plotHeight = (size.height - top - 22.dp.toPx()).coerceAtLeast(1f)
                             var best = -1
-                            var bestDistance = Double.MAX_VALUE
+                            var bestDistance = Float.MAX_VALUE
                             bandsState.forEachIndexed { index, band ->
-                                val bandX = log10(band.hz / 20.0) / 3.0
-                                val distance = kotlin.math.abs(bandX - x)
+                                val bx = left + plotWidth * (log10(band.hz / 20.0) / 3.0).toFloat()
+                                val shapeIndex = (log10(band.hz / 20.0) / 3.0 * (points - 1))
+                                    .toInt().coerceIn(0, points - 1)
+                                val tipY = top + plotHeight / 2 *
+                                    (1f - shapeState[shapeIndex] / extentState)
+                                val dx = offset.x - bx
+                                val dy = offset.y - tipY
+                                val distance = sqrt(dx * dx + dy * dy)
                                 if (distance < bestDistance) { bestDistance = distance; best = index }
                             }
-                            dragIndex = best.takeIf { it >= 0 }
-                            if (best >= 0) {
+                            if (best >= 0 && bestDistance <= 48.dp.toPx()) {
+                                dragIndex = best
+                                startBand = bandsState[best]
+                                startX = offset.x
+                                startY = offset.y
+                                lastSnapHz = bandsState[best].hz
                                 onSelectBand(best)
                                 onBeginBandDrag()
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            } else {
+                                dragIndex = null
+                                startBand = null
                             }
                         },
                         onDragEnd = {
+                            if (dragIndex != null) onEndBandDrag()
                             dragIndex = null
-                            onEndBandDrag()
+                            startBand = null
                         },
                         onDragCancel = {
+                            if (dragIndex != null) onEndBandDrag()
                             dragIndex = null
-                            onEndBandDrag()
+                            startBand = null
                         },
-                    ) { change, dragAmount ->
+                    ) { change, _ ->
                         val index = dragIndex ?: return@detectDragGestures
-                        val band = bandsState.getOrNull(index) ?: return@detectDragGestures
+                        val start = startBand ?: return@detectDragGestures
+                        val left = 34.dp.toPx()
+                        val plotWidth = (size.width - left - 6.dp.toPx()).coerceAtLeast(1f)
+                        val plotHeight = (size.height - 10.dp.toPx() - 22.dp.toPx()).coerceAtLeast(1f)
                         val gainLimits = dacState?.gain ?: Parameter.Gain.range
                         val freqLimits = dacState?.frequency ?: Parameter.Frequency.range
-                        val gainDelta = (-dragAmount.y / plotHeight * 2 * extentState * 10).roundToInt()
-                        val freqFactor = 10.0.pow(dragAmount.x / plotWidth * 3.0)
-                        val newHz = (band.hz * freqFactor).roundToInt().coerceIn(freqLimits)
-                        val newBand = band.copy(
-                            hz = if (snapState) snapToIso(newHz) else newHz,
-                            tenthsDb = (band.tenthsDb + gainDelta).coerceIn(gainLimits),
+                        val dx = change.position.x - startX
+                        val dy = change.position.y - startY
+                        val freqFactor = 10.0.pow(dx / plotWidth * 3.0)
+                        var newHz = (start.hz * freqFactor).roundToInt().coerceIn(freqLimits)
+                        if (snapState) {
+                            val snapped = snapToIso(newHz)
+                            if (snapped != lastSnapHz) {
+                                lastSnapHz = snapped
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            newHz = snapped
+                        }
+                        val gainDelta = (-dy / plotHeight * 2 * extentState * 10).roundToInt()
+                        val newBand = start.copy(
+                            hz = newHz,
+                            tenthsDb = (start.tenthsDb + gainDelta).coerceIn(gainLimits),
                         )
-                        if (newBand != band) onBandDragLive(index, newBand)
+                        if (newBand != bandsState.getOrNull(index)) onBandDragLive(index, newBand)
                         change.consume()
                     }
                 },
@@ -343,9 +379,16 @@ internal fun ResponseGraph(
                     (log10(band.hz / 20.0) / 3.0 * (points - 1)).toInt().coerceIn(0, points - 1)) { 0f }))
                 val active = index == selected
                 val color = if (!band.enabled) colors.outline else if (active) colors.primary else colors.onSurfaceVariant
-                drawCircle(color, if (active) 6.dp.toPx() else 3.5.dp.toPx(), tip,
+                drawCircle(color, if (active) 8.dp.toPx() else 4.dp.toPx(), tip,
                     style = if (band.enabled) androidx.compose.ui.graphics.drawscope.Fill else Stroke(2.dp.toPx()))
-                if (active) drawCircle(color, 10.dp.toPx(), tip, style = Stroke(2.dp.toPx()))
+                if (active) drawCircle(color, 13.dp.toPx(), tip, style = Stroke(2.dp.toPx()))
+                if (index == dragIndex) {
+                    val text = band.hz.toString() + " Hz · " + Parameter.Gain.format(band.tenthsDb) + " dB"
+                    val textWidth = labelPaint.measureText(text)
+                    val tx = tip.x.coerceIn(left + textWidth / 2, right - textWidth / 2)
+                    val ty = (tip.y - 18.dp.toPx()).coerceAtLeast(top + 12.sp.toPx())
+                    drawContext.canvas.nativeCanvas.drawText(text, tx, ty, labelPaint)
+                }
             }
         }
     }

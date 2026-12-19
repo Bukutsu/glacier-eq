@@ -7,7 +7,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -17,8 +16,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -39,18 +36,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
@@ -84,7 +78,7 @@ private data class Destination(
 
 // Three top-level destinations. Settings lives behind the header gear.
 private val destinations = listOf(
-    Destination("eq", "EQ", Icons.Filled.Tune, Icons.Outlined.Tune),
+    Destination("eq", "Equalizer", Icons.Filled.Tune, Icons.Outlined.Tune),
     Destination("library", "Library", Icons.Filled.Folder, Icons.Outlined.Folder),
     Destination("device", "Device", Icons.Filled.Usb, Icons.Outlined.Usb),
 )
@@ -117,7 +111,11 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     }
 
     BackHandler(enabled = tab != "eq") {
-        tab = if (tab == "settings") lastMainTab else "eq"
+        if (tab == "settings") {
+            tab = lastMainTab
+        } else {
+            selectMain("eq")
+        }
     }
 
     LaunchedEffect(editor.message) {
@@ -190,10 +188,14 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
             Spacer(Modifier.width(10.dp))
             Column(
-                Modifier.weight(1f).clickable(onClickLabel = "Open device", indication = null, interactionSource = remember { MutableInteractionSource() }) { selectMain("device") },
+                Modifier.weight(1f).clickable(onClickLabel = "Open device") { selectMain("device") },
             ) {
                 Text(
-                    session?.dac?.name ?: "No DAC connected",
+                    when (tab) {
+                        "library" -> "Library"
+                        "device" -> "Device"
+                        else -> "Equalizer"
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -260,11 +262,8 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
         }
     }
 
-    val navBottomPad = if (wideWindow) 0.dp
-        else 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-
     @Composable
-    fun TabContent(bottomInset: androidx.compose.ui.unit.Dp) {
+    fun TabContent(bottomInset: Dp) {
         AnimatedContent(
             targetState = tab,
             transitionSpec = {
@@ -281,14 +280,16 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                         editor = editor,
                         section = librarySection,
                         onSectionChange = { librarySection = it },
-                        onOpenEq = { tab = "eq" },
+                        onOpenEq = { selectMain("eq") },
                         bottomInset = bottomInset,
+                        resetCounter = resetCounter,
                     )
-                    "device" -> DeviceScreen(usb, bottomInset = bottomInset)
+                    "device" -> DeviceScreen(usb, bottomInset = bottomInset, resetCounter = resetCounter)
                     else -> EqScreen(
                         usb = usb,
                         editor = editor,
                         bottomInset = bottomInset,
+                        resetCounter = resetCounter,
                     )
                 }
             }
@@ -306,7 +307,11 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             Row(Modifier.fillMaxSize()) {
                 NavigationRail(
                     header = {
-                        if (tab == "eq" && fabVisible) {
+                        AnimatedVisibility(
+                            visible = fabVisible,
+                            enter = fadeIn(tween(180)) + scaleIn(tween(180)),
+                            exit = fadeOut(tween(120)) + scaleOut(tween(120)),
+                        ) {
                             FloatingActionButton(
                                 onClick = {
                                     if (session != null) {
@@ -346,26 +351,26 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                 }
             }
         } else {
-            Box(Modifier.fillMaxSize()) {
-                Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                    Header()
-                    Box(Modifier.weight(1f)) { TabContent(navBottomPad + 16.dp) }
-                }
-                SnackbarHost(
-                    snackbar,
-                    Modifier.align(Alignment.BottomCenter)
-                        .padding(bottom = navBottomPad + 8.dp),
-                )
-                Row(
-                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    FloatingNavBar(
-                        activeId = tab,
-                        onSelect = { selectMain(it) },
-                    )
+            Scaffold(
+                topBar = { Header() },
+                bottomBar = {
+                    NavigationBar {
+                        destinations.forEach { destination ->
+                            NavigationBarItem(
+                                selected = tab == destination.id,
+                                onClick = { selectMain(destination.id) },
+                                icon = {
+                                    Icon(
+                                        if (tab == destination.id) destination.filled else destination.outlined,
+                                        contentDescription = null,
+                                    )
+                                },
+                                label = { Text(destination.label) },
+                            )
+                        }
+                    }
+                },
+                floatingActionButton = {
                     AnimatedVisibility(
                         visible = fabVisible,
                         enter = fadeIn(tween(180)) + scaleIn(tween(180)),
@@ -373,6 +378,11 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                     ) {
                         SaveAction()
                     }
+                },
+                snackbarHost = { SnackbarHost(snackbar) },
+            ) { padding ->
+                Box(Modifier.fillMaxSize().padding(padding)) {
+                    TabContent(padding.calculateBottomPadding() + 16.dp)
                 }
             }
         }
@@ -422,58 +432,5 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                 editor.updateMessage("Saved profile ${saved.name}.")
             },
         )
-    }
-}
-
-@Composable
-private fun FloatingNavBar(
-    activeId: String,
-    onSelect: (String) -> Unit,
-) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 6.dp,
-        tonalElevation = 2.dp,
-    ) {
-        Row(
-            Modifier.padding(8.dp).animateContentSize().selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            destinations.forEach { destination ->
-                val selected = activeId == destination.id
-                Surface(
-                    onClick = { onSelect(destination.id) },
-                    shape = CircleShape,
-                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                    modifier = Modifier.semantics {
-                        contentDescription = destination.label
-                        this.selected = selected
-                        role = Role.Tab
-                    },
-                ) {
-                    Row(
-                        Modifier.heightIn(min = 48.dp)
-                            .padding(horizontal = if (selected) 18.dp else 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            if (selected) destination.filled else destination.outlined,
-                            contentDescription = null,
-                            tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (selected) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                destination.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }

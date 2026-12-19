@@ -1,9 +1,12 @@
 package com.bukutsu.glaciereq.dev
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -42,6 +45,7 @@ import org.json.JSONObject
 @Composable
 internal fun EqScreen(
     usb: UsbModel, editor: EditorModel, bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
+    resetCounter: Int = 0,
 ) {
     val settings = AppStores.settingsOrNull()
     val session = usb.current
@@ -433,20 +437,35 @@ internal fun EqScreen(
                     }
                 }
             } else {
-                Column(Modifier.fillMaxSize()) {
-                    if (settings?.floatingPreview == false) {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                            GraphOnly()
-                            BandStrip()
-                            BandHeader()
-                            Inspector(scrollable = false)
+                val listState = rememberLazyListState()
+                LaunchedEffect(resetCounter) {
+                    if (resetCounter > 0) listState.animateScrollToItem(0)
+                }
+                val pinGraph = settings?.floatingPreview != false &&
+                    LocalConfiguration.current.screenHeightDp >= 800
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(bottom = bottomInset),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    if (pinGraph) {
+                        stickyHeader {
+                            Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+                                GraphOnly()
+                                BandStrip()
+                                BandHeader()
+                            }
                         }
                     } else {
-                        GraphOnly()
-                        BandStrip()
-                        BandHeader()
-                        Inspector(Modifier.weight(1f))
+                        item { GraphOnly() }
+                        stickyHeader {
+                            Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+                                BandStrip()
+                                BandHeader()
+                            }
+                        }
                     }
+                    item { Inspector(scrollable = false) }
                 }
             }
 

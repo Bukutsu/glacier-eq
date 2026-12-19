@@ -19,6 +19,7 @@ internal fun LibraryScreen(
     section: String,
     onSectionChange: (String) -> Unit,
     bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
+    resetCounter: Int = 0,
     onOpenEq: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -30,9 +31,9 @@ internal fun LibraryScreen(
         }
         Box(Modifier.weight(1f)) {
             if (section == "Tuning") {
-                TuningScreen(usb, editor, bottomInset)
+                TuningScreen(usb, editor, bottomInset, resetCounter)
             } else {
-                ProfilesScreen(usb, editor, onOpenEq, bottomInset)
+                ProfilesScreen(usb, editor, onOpenEq, bottomInset, resetCounter)
             }
         }
     }

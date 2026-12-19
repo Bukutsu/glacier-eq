@@ -36,7 +36,7 @@ private fun profileSummary(profile: StoredProfile): String {
 }
 
 @Composable
-internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> Unit, bottomInset: androidx.compose.ui.unit.Dp = 0.dp) {
+internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> Unit, bottomInset: androidx.compose.ui.unit.Dp = 0.dp, resetCounter: Int = 0) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -76,8 +76,10 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
         Band(isoFrequencies.getOrElse(index * 3) { 1000 }, 0, 100)
     }
 
+    val scrollState = rememberScrollState()
+    LaunchedEffect(resetCounter) { if (resetCounter > 0) scrollState.animateScrollTo(0) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        Modifier.fillMaxSize().verticalScroll(scrollState)
             .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

@@ -57,7 +57,7 @@ private fun normalizeAt1k(points: List<Pair<Double, Double>>): List<Pair<Double,
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TuningScreen(usb: UsbModel, editor: EditorModel, bottomInset: androidx.compose.ui.unit.Dp = 0.dp) {
+internal fun TuningScreen(usb: UsbModel, editor: EditorModel, bottomInset: androidx.compose.ui.unit.Dp = 0.dp, resetCounter: Int = 0) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dac = usb.current?.dac
@@ -258,9 +258,11 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, bottomInset: andro
         }
     }
 
+    val tuningScroll = rememberScrollState()
+    LaunchedEffect(resetCounter) { if (resetCounter > 0) tuningScroll.animateScrollTo(0) }
     Column(Modifier.fillMaxSize()) {
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState())
+            Modifier.weight(1f).verticalScroll(tuningScroll)
                 .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

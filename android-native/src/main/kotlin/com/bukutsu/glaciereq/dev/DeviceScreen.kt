@@ -28,10 +28,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 @Composable
-internal fun DeviceScreen(usb: UsbModel, bottomInset: androidx.compose.ui.unit.Dp = 0.dp) {
+internal fun DeviceScreen(usb: UsbModel, bottomInset: androidx.compose.ui.unit.Dp = 0.dp, resetCounter: Int = 0) {
     val session = usb.current
+    val deviceScroll = rememberScrollState()
+    LaunchedEffect(resetCounter) { if (resetCounter > 0) deviceScroll.animateScrollTo(0) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        Modifier.fillMaxSize().verticalScroll(deviceScroll)
             .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
