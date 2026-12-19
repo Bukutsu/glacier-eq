@@ -71,20 +71,6 @@ private fun Control(
                 Text(parameter.label, style = MaterialTheme.typography.labelLarge)
                 Text(value, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
             }
-            for (step in listOf(-1, 1)) {
-                val action = if (step < 0) "Decrease" else "Increase"
-                IconButton(
-                    onClick = { onChange(ticks + step) },
-                    enabled = ticks + step in limits,
-                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics {
-                        contentDescription = "$action ${parameter.label} by ${parameter.format(1)} ${parameter.unit}"
-                        stateDescription = value
-                    },
-                ) {
-                    Text(if (step < 0) "−" else "+", Modifier.clearAndSetSemantics {},
-                        style = MaterialTheme.typography.headlineSmall)
-                }
-            }
         }
         Slider(
             value = sliderValue,

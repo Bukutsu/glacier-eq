@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -120,12 +121,23 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     fun Header() {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Column(Modifier.weight(1f)) {
-                Text("Glacier EQ", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    session?.dac?.name ?: editor.profileName ?: "Offline editing",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
                 Text(
                     statusLine,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
+            }
+            if (session == null) {
+                TextButton(onClick = { selectMain("device") }) { Text("Connect") }
+            } else if (!session.writing) {
+                TextButton(onClick = { usb.reread(session) }) { Text("Read EQ") }
             }
             IconButton(
                 onClick = { tab = "settings" },
@@ -166,7 +178,6 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                     else -> EqScreen(
                         usb = usb,
                         editor = editor,
-                        onOpenDevice = { selectMain("device") },
                         onOpenProfiles = {
                             librarySection = "Profiles"
                             selectMain("library")

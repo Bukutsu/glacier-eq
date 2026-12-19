@@ -11,20 +11,24 @@ EQ read/write/verify, device controls, response calculation and AutoEQ.
 
 ## Screens and navigation
 
-Four top-level destinations in an adaptive navigation suite (bottom bar on
-phones, rail on wider windows): EQ, Library, Device, Settings. Library
-holds Profiles and Tuning behind a segmented control. Switching
-destinations animates; re-tapping the active destination resets its
-scroll position; system Back returns to EQ.
+Three top-level destinations (EQ, Library, Device) in a floating pill
+navigation bar on phones, switching to a rail on wider windows. Only
+the active destination shows its label; the others are icon-only.
+Settings sits behind the gear in the header. Library holds Profiles
+and Tuning behind a segmented control. Switching destinations
+animates; re-tapping the active destination resets its scroll
+position; system Back returns to EQ.
 
 - EQ: a graph-first supporting-pane editor. The response graph (computed by
   glacier-core, shape/level modes, bypass in its header) stays on top with
   draggable band points, preamp and band strip; the selected-band inspector
   below it (beside it on wide windows) edits one parameter at a time
-  (Frequency/Gain/Q) with slider, steppers and exact-value dialog, plus
-  type/enable/reset/remove. A bottom action bar holds undo/redo, import,
-  export and the primary Save action. Draft recovery card and curve
-  overlays (from the Curves dialog) included.
+  (Frequency/Gain/Q) with slider and exact-value dialog, plus
+  type/enable in the inspector header and reset/remove in its menu.
+  Undo/redo, import, export and reset also live in that menu; Save is
+  a FAB above the navigation bar. A quiet restore banner appears when
+  an unfinished draft exists, and curve overlays are managed from the
+  Curves dialog.
 - Library/Tuning: measurement and target pickers (file import), online measurement
   database download and search (Squig-Rank curves), band count, treble
   smoothing, optimizer steps, sample rate, generate EQ with glacier-core,
