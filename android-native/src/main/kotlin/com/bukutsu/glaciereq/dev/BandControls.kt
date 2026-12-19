@@ -60,6 +60,9 @@ private fun Control(
         }.coerceIn(limits)
     }
     var sliderValue by remember(parameter, ticks, limits) { mutableFloatStateOf(toFraction(ticks)) }
+    var dragging by remember { mutableStateOf(false) }
+    val shownTicks = if (dragging) fromFraction(sliderValue) else ticks
+    val shownValue = "${parameter.format(shownTicks)} ${parameter.unit}".trimEnd()
     Column(Modifier.padding(vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(
@@ -68,18 +71,18 @@ private fun Control(
             ) {
                 Text(parameter.label, style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(value, style = MaterialTheme.typography.titleMedium,
+                Text(shownValue, style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface)
             }
         }
         Slider(
             value = sliderValue,
-            onValueChange = { sliderValue = it },
-            onValueChangeFinished = { onChange(fromFraction(sliderValue)) },
+            onValueChange = { sliderValue = it; dragging = true },
+            onValueChangeFinished = { dragging = false; onChange(fromFraction(sliderValue)) },
             valueRange = 0f..1f,
             modifier = Modifier.fillMaxWidth().semantics {
                 contentDescription = "${parameter.label} slider"
-                stateDescription = value
+                stateDescription = shownValue
             },
         )
     }

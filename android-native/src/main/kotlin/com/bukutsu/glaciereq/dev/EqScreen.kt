@@ -1,12 +1,11 @@
 package com.bukutsu.glaciereq.dev
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -48,6 +47,8 @@ internal fun EqScreen(
     resetCounter: Int = 0,
 ) {
     val settings = AppStores.settingsOrNull()
+    val inspectorScroll = rememberScrollState()
+    LaunchedEffect(resetCounter) { if (resetCounter > 0) inspectorScroll.animateScrollTo(0) }
     val session = usb.current
     val dac = session?.dac
     val clipboard = LocalClipboardManager.current
@@ -113,12 +114,13 @@ internal fun EqScreen(
             )
         }
         var editing by remember { mutableStateOf(false) }
+        var preampDragging by remember { mutableStateOf(false) }
         Row(modifier, verticalAlignment = Alignment.CenterVertically) {
             Text("Preamp", style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(10.dp))
             Text(
-                "${Parameter.Gain.format(editor.preampTenths)} dB",
+                (if (preampDragging) Parameter.Gain.format((preampRange.first + preampSlider * (preampRange.last - preampRange.first)).toInt()) else Parameter.Gain.format(editor.preampTenths)) + " dB",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.minimumInteractiveComponentSize()
@@ -129,8 +131,9 @@ internal fun EqScreen(
             Spacer(Modifier.width(4.dp))
             Slider(
                 value = preampSlider,
-                onValueChange = { preampSlider = it },
+                onValueChange = { preampSlider = it; preampDragging = true },
                 onValueChangeFinished = {
+                    preampDragging = false
                     val ticks = (preampRange.first +
                         preampSlider * (preampRange.last - preampRange.first)).toInt()
                     editor.setPreamp(
@@ -140,7 +143,7 @@ internal fun EqScreen(
                 valueRange = 0f..1f,
                 modifier = Modifier.weight(1f).semantics {
                     contentDescription = "Preamp slider"
-                    stateDescription = "${Parameter.Gain.format(editor.preampTenths)} dB"
+                    stateDescription = (if (preampDragging) Parameter.Gain.format((preampRange.first + preampSlider * (preampRange.last - preampRange.first)).toInt()) else Parameter.Gain.format(editor.preampTenths)) + " dB"
                 },
             )
         }
@@ -370,7 +373,7 @@ internal fun EqScreen(
     }
 
     @Composable
-    fun Inspector(modifier: Modifier = Modifier, scrollable: Boolean = true) {
+    fun Inspector(modifier: Modifier = Modifier, scrollable: Boolean = true, scrollState: ScrollState = rememberScrollState()) {
         val typeCodes = remember(dac) {
             if (dac == null) filterTypeLabels.map { it.first }
             else dac.filterTypes.map { filterTypeCode(it) }
@@ -378,10 +381,11 @@ internal fun EqScreen(
                 .ifEmpty { filterTypeLabels.map { it.first } }
         }
         Column(
-            modifier.then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            modifier.then(if (scrollable) Modifier.verticalScroll(scrollState) else Modifier)
                 .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            DraftBanner()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Type", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -425,49 +429,31 @@ internal fun EqScreen(
             if (wideWindow) {
                 Row(Modifier.fillMaxSize()) {
                     Column(Modifier.weight(1.15f).verticalScroll(rememberScrollState())) {
-                        DraftBanner()
-                        GraphOnly()
+                                    GraphOnly()
                         BandStrip()
                     }
                     VerticalDivider()
                     Column(Modifier.weight(1f)) {
                         BandHeader()
-                        Inspector(Modifier.weight(1f))
+                        Inspector(Modifier.weight(1f), scrollState = inspectorScroll)
                     }
                 }
             } else {
-                val listState = rememberLazyListState()
-                LaunchedEffect(resetCounter) {
-                    if (resetCounter > 0) listState.animateScrollToItem(0)
-                }
-                val pinGraph = settings?.floatingPreview != false &&
-                    LocalConfiguration.current.screenHeightDp >= 1000
-                LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(bottom = bottomInset),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    item { DraftBanner() }
-                    if (pinGraph) {
-                        stickyHeader {
-                            Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
-                                GraphOnly()
-                                BandStrip()
-                                BandHeader()
-                            }
+                Column(Modifier.fillMaxSize()) {
+                    if (settings?.floatingPreview == false) {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            GraphOnly()
+                            BandStrip()
+                            BandHeader()
+                            Inspector(scrollable = false)
                         }
                     } else {
-                        item { GraphOnly() }
-                        stickyHeader {
-                            Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
-                                BandStrip()
-                                BandHeader()
-                            }
-                        }
+                        GraphOnly()
+                        BandStrip()
+                        BandHeader()
+                        Inspector(Modifier.weight(1f), scrollState = inspectorScroll)
                     }
-                    item { Inspector(scrollable = false) }
-                }
-            }
+                }            }
 
     }
 

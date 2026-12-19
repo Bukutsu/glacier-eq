@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -221,7 +223,7 @@ internal fun ResponseGraph(
                 .clearAndSetSemantics {
                     contentDescription = "Frequency response graph. ${bands.size} bands, preamp " +
                         "${Parameter.Gain.format(preampTenths)} dB${if (bypassed) ", bypassed" else ""}. " +
-                        "Drag a band point to move it."
+                        "Drag a band point to move it. Precise values are in the band controls below the graph."
                 }
                 .pointerInput(Unit) {
                     detectTapGestures { offset ->
@@ -262,7 +264,7 @@ internal fun ResponseGraph(
                                 val distance = sqrt(dx * dx + dy * dy)
                                 if (distance < bestDistance) { bestDistance = distance; best = index }
                             }
-                            if (best >= 0 && bestDistance <= 48.dp.toPx()) {
+                            if (best >= 0 && bestDistance <= 40.dp.toPx()) {
                                 dragIndex = best
                                 startBand = bandsState[best]
                                 startX = offset.x
@@ -351,14 +353,14 @@ internal fun ResponseGraph(
                     text, xFor(freq), size.height - 6.dp.toPx(), labelPaint,
                 )
             }
-            fun stroke(pointsDb: List<Pair<Double, Float>>, color: Color, width: Float) {
+            fun stroke(pointsDb: List<Pair<Double, Float>>, color: Color, width: Float, pathEffect: PathEffect? = null) {
                 if (pointsDb.size < 2) return
                 val path = Path()
                 pointsDb.forEachIndexed { index, (freq, db) ->
                     val point = Offset(xFor(freq), yFor(db))
                     if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
                 }
-                drawPath(path, color, style = Stroke(width))
+                drawPath(path, color, style = Stroke(width, pathEffect = pathEffect))
             }
             if (response != null && !bypassed) {
                 stroke(List(points) { graphFreq(it, points) to shape[it] }, colors.primary, 3.dp.toPx())
@@ -366,14 +368,14 @@ internal fun ResponseGraph(
             curves.filter { it.visible }.forEachIndexed { curveIndex, curve ->
                 val color = palette[(curveIndex + 1) % palette.size]
                 if (curve.kind == CurveKind.MEASUREMENT) {
-                    stroke(curve.points.map { it.first to it.second.toFloat() }, color, 1.5.dp.toPx())
+                    stroke(curve.points.map { it.first to it.second.toFloat() }, color, 1.5.dp.toPx(), PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
                     if (response != null && !bypassed) {
                         stroke(curve.points.map { (freq, db) ->
                             freq to (db + interpolateResponse(shape, freq)).toFloat()
                         }, color, 2.5.dp.toPx())
                     }
                 } else {
-                    stroke(curve.points.map { it.first to it.second.toFloat() }, color, 2.dp.toPx())
+                    stroke(curve.points.map { it.first to it.second.toFloat() }, color, 2.dp.toPx(), PathEffect.dashPathEffect(floatArrayOf(2f, 9f)))
                 }
             }
             bands.forEachIndexed { index, band ->
