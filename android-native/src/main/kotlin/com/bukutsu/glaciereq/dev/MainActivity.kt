@@ -83,6 +83,10 @@ private val destinations = listOf(
     Destination("device", "Device", Icons.Filled.Usb, Icons.Outlined.Usb),
 )
 
+/** Wide windows get the rail and two-pane editor; everything else stacks. */
+internal fun isWideWindow(config: android.content.res.Configuration): Boolean =
+    config.screenWidthDp >= 700 && config.screenHeightDp >= 500
+
 @Composable
 private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     var tab by rememberSaveable { mutableStateOf("eq") }
@@ -99,7 +103,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     val session = usb.current
     val settings = AppStores.settingsOrNull()
     val config = LocalConfiguration.current
-    val wideWindow = config.screenWidthDp >= 700 && config.screenHeightDp >= 500
+    val wideWindow = isWideWindow(config)
 
     fun selectMain(id: String) {
         if (tab == id) {
@@ -182,20 +186,23 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                 } else if (session.writing) {
                     TextButton(onClick = {}, enabled = false) { Text("Saving…") }
                 }
-                IconButton(onClick = { editor.undo() }, enabled = editor.canUndo,
-                    modifier = Modifier.semantics { contentDescription = "Undo" }) {
-                    Icon(Icons.Filled.Undo, contentDescription = null)
-                }
-                IconButton(onClick = { editor.redo() }, enabled = editor.canRedo,
-                    modifier = Modifier.semantics { contentDescription = "Redo" }) {
-                    Icon(Icons.Filled.Redo, contentDescription = null)
-                }
                 Box {
                     IconButton(onClick = { eqMenu = true },
                         modifier = Modifier.semantics { contentDescription = "EQ actions" }) {
                         Icon(Icons.Filled.MoreVert, contentDescription = null)
                     }
                     DropdownMenu(expanded = eqMenu, onDismissRequest = { eqMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Undo") },
+                            enabled = editor.canUndo,
+                            onClick = { eqMenu = false; editor.undo() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Redo") },
+                            enabled = editor.canRedo,
+                            onClick = { eqMenu = false; editor.redo() },
+                        )
+                        HorizontalDivider()
                         if (session != null) {
                             DropdownMenuItem(
                                 text = { Text("Read EQ from DAC") },

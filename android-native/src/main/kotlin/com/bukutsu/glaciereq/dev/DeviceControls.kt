@@ -23,21 +23,23 @@ private fun outcomeInt(outcome: String): Int? = outcome.trim().toIntOrNull()
 @Composable
 private fun PresetSlider(
     label: String, value: Float, range: ClosedFloatingPointRange<Float>, steps: Int = 0,
-    valueText: String, enabled: Boolean, onCommit: (Float) -> Unit,
+    valueText: (Float) -> String, enabled: Boolean, onCommit: (Float) -> Unit,
 ) {
     var local by remember(value) { mutableFloatStateOf(value) }
+    var dragging by remember { mutableStateOf(false) }
+    val shownText = valueText(if (dragging) local else value)
     Column(Modifier.padding(vertical = 4.dp)) {
         Row {
             Text(label, Modifier.weight(1f))
-            Text(valueText)
+            Text(shownText)
         }
         Slider(
             value = local,
-            onValueChange = { local = it },
-            onValueChangeFinished = { onCommit(local) },
+            onValueChange = { local = it; dragging = true },
+            onValueChangeFinished = { dragging = false; onCommit(local) },
             modifier = Modifier.semantics {
                 contentDescription = label
-                stateDescription = valueText
+                stateDescription = shownText
             },
             valueRange = range,
             steps = steps,
@@ -179,11 +181,11 @@ internal fun DeviceControlsSection(usb: UsbModel, session: Connection) {
                         value = balance.toFloat(),
                         range = -10f..10f,
                         steps = 19,
-                        valueText = when {
-                            balance == 0 -> "Center (0)"
-                            balance > 0 -> "Right +$balance"
-                            else -> "Left +${-balance}"
-                        },
+                        valueText = { v -> when {
+                            v.toInt() == 0 -> "Center (0)"
+                            v > 0 -> "Right +" + v.toInt()
+                            else -> "Left +" + (-v).toInt()
+                        } },
                         enabled = true,
                     ) { value ->
                         usb.executeControl(
@@ -197,7 +199,7 @@ internal fun DeviceControlsSection(usb: UsbModel, session: Connection) {
                         value = mic.toFloat(),
                         range = -15f..15f,
                         steps = 29,
-                        valueText = "$mic dB",
+                        valueText = { v -> v.toInt().toString() + " dB" },
                         enabled = true,
                     ) { value ->
                         usb.executeControl(
@@ -259,7 +261,7 @@ internal fun DeviceControlsSection(usb: UsbModel, session: Connection) {
                         value = step.toFloat(),
                         range = 0f..60f,
                         steps = 59,
-                        valueText = "Step $step of 60",
+                        valueText = { v -> "Step " + v.toInt() + " of 60" },
                         enabled = true,
                     ) { value -> set("volume", value.toInt()) }
                 }
@@ -398,7 +400,7 @@ private fun Ja11Controls(
             value = volume.toFloat(),
             range = 0f..60f,
             steps = 59,
-            valueText = "$volume out of 60",
+            valueText = { v -> v.toInt().toString() + " out of 60" },
             enabled = true,
         ) { value ->
             val target = value.toInt()
@@ -445,7 +447,7 @@ private fun CayinControls(
     PresetSlider(
         label = "Volume",
         value = volume.toFloat(), range = 0f..100f, steps = 99,
-        valueText = "$volume", enabled = values.containsKey("volume"),
+        valueText = { v -> v.toInt().toString() }, enabled = values.containsKey("volume"),
     ) { slider ->
         val target = slider.toInt()
         if (target > volume) pendingVolume = target else onSet("volume", target)
@@ -468,11 +470,11 @@ private fun CayinControls(
     PresetSlider(
         label = "Channel balance",
         value = balance.toFloat(), range = -10f..10f, steps = 19,
-        valueText = when {
-            balance == 0 -> "Center (0)"
-            balance > 0 -> "Right +$balance"
-            else -> "Left +${-balance}"
-        },
+        valueText = { v -> when {
+            v.toInt() == 0 -> "Center (0)"
+            v > 0 -> "Right +" + v.toInt()
+            else -> "Left +" + (-v).toInt()
+        } },
         enabled = values.containsKey("balance"),
     ) { onSet("balance", it.toInt()) }
 
@@ -487,7 +489,7 @@ private fun CayinControls(
     PresetSlider(
         label = "Screen brightness",
         value = brightness.toFloat(), range = 1f..9f, steps = 7,
-        valueText = "$brightness", enabled = values.containsKey("brightness"),
+        valueText = { v -> v.toInt().toString() }, enabled = values.containsKey("brightness"),
     ) { onSet("brightness", it.toInt()) }
 
     Text("Screen timeout", style = MaterialTheme.typography.labelLarge)

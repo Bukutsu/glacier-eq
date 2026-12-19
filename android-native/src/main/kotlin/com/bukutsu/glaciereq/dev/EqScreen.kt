@@ -185,7 +185,7 @@ internal fun EqScreen(
 
     @Composable
     fun DraftBanner() {
-            editor.pendingDraft?.let { draft ->
+            if (editor.pendingDraft != null && !editor.dirty) editor.pendingDraft?.let { draft ->
                 Surface(shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth()) {
@@ -225,7 +225,6 @@ internal fun EqScreen(
     @Composable
     fun GraphOnly() {
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DraftBanner()
             if (settings?.showGraph != false) {
                 ResponseGraph(
                     bands = editor.bands,
@@ -421,12 +420,12 @@ internal fun EqScreen(
         }
     }
 
-    val config = LocalConfiguration.current
-    val wideWindow = config.screenWidthDp >= 700 && config.screenHeightDp >= 500
+    val wideWindow = isWideWindow(LocalConfiguration.current)
     Box(Modifier.fillMaxSize()) {
             if (wideWindow) {
                 Row(Modifier.fillMaxSize()) {
                     Column(Modifier.weight(1.15f).verticalScroll(rememberScrollState())) {
+                        DraftBanner()
                         GraphOnly()
                         BandStrip()
                     }
@@ -442,12 +441,13 @@ internal fun EqScreen(
                     if (resetCounter > 0) listState.animateScrollToItem(0)
                 }
                 val pinGraph = settings?.floatingPreview != false &&
-                    LocalConfiguration.current.screenHeightDp >= 800
+                    LocalConfiguration.current.screenHeightDp >= 1000
                 LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(bottom = bottomInset),
                     modifier = Modifier.fillMaxSize(),
                 ) {
+                    item { DraftBanner() }
                     if (pinGraph) {
                         stickyHeader {
                             Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
