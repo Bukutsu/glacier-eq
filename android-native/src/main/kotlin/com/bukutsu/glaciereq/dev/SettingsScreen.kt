@@ -104,7 +104,7 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(session?.dac?.name ?: "No DAC connected",
+                        Text(session?.dac?.name ?: "Connect a device",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold)
                         Text(

@@ -55,6 +55,7 @@ internal fun EqScreen(
     val settings = AppStores.settingsOrNull()
     val inspectorScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     var draftDialogDismissed by rememberSaveable { mutableStateOf(false) }
+    var dockParameter by rememberSaveable { mutableStateOf("Gain") }
     val wideWindow = isWideWindow(LocalConfiguration.current)
     LaunchedEffect(resetCounter) { if (resetCounter > 0) inspectorScroll.animateScrollTo(0) }
     val session = usb.current
@@ -375,7 +376,7 @@ internal fun EqScreen(
             }
 
             BandControls(
-                band, dac, snapFrequency = settings?.snapIso != false, gainOnly = !expanded,
+                band, dac, snapFrequency = settings?.snapIso != false,
                 onChange = { editor.editBand(selected, it) },
                 onBeginEdit = { editor.beginTransientEdit() },
                 onLiveEdit = { editor.editBandLive(selected, it) },
@@ -403,37 +404,79 @@ internal fun EqScreen(
                 }
             }
         } else {
-            val sheetState = rememberBottomSheetScaffoldState()
-            val sheetScope = rememberCoroutineScope()
-            BackHandler(enabled = sheetState.bottomSheetState.currentValue == SheetValue.Expanded) {
-                sheetScope.launch { sheetState.bottomSheetState.partialExpand() }
-            }
-            BottomSheetScaffold(
-                scaffoldState = sheetState,
-                sheetPeekHeight = 300.dp,
-                sheetContent = {
-                    Column(Modifier.padding(bottom = 8.dp)) {
-                        BandStrip()
-                        Inspector(
-                            expanded = sheetState.bottomSheetState.currentValue == SheetValue.Expanded,
-                            onToggleSheet = {
-                                sheetScope.launch {
-                                    if (sheetState.bottomSheetState.currentValue == SheetValue.Expanded) {
-                                        sheetState.bottomSheetState.partialExpand()
-                                    } else {
-                                        sheetState.bottomSheetState.expand()
-                                    }
+            Column(Modifier.fillMaxSize()) {
+                GraphOnly(Modifier.weight(1f))
+                BandStrip()
+                Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Band ${selected + 1} · ${band.hz} Hz",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = band.enabled,
+                                onCheckedChange = { editor.editBand(selected, band.copy(enabled = it)) },
+                                enabled = dac == null || dac.perBand,
+                                modifier = Modifier.semantics { contentDescription = "Enable band ${selected + 1}" },
+                            )
+                            Box {
+                                IconButton(onClick = { bandMenu = true },
+                                    modifier = Modifier.semantics { contentDescription = "Band actions" }) {
+                                    Icon(Icons.Filled.MoreVert, contentDescription = null)
                                 }
-                            },
-                            scrollState = inspectorScroll,
-                        )
+                                DropdownMenu(expanded = bandMenu, onDismissRequest = { bandMenu = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("Reset band") },
+                                        onClick = { bandMenu = false; editor.resetBand(selected) },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Remove band") },
+                                        enabled = editor.bands.size > 1,
+                                        onClick = { bandMenu = false; editor.removeBand(selected) },
+                                    )
+                                }
+                            }
+                        }
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            listOf("Gain", "Frequency", "Q").forEachIndexed { index, label ->
+                                SegmentedButton(
+                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = 3),
+                                    onClick = { dockParameter = label },
+                                    selected = dockParameter == label,
+                                ) { Text(label) }
+                            }
+                        }
+                        when (dockParameter) {
+                            "Frequency" -> ParameterControl(
+                                Parameter.Frequency, band.hz, dac?.frequency ?: Parameter.Frequency.range,
+                                logScale = true,
+                                onChange = { editor.editBand(selected, band.copy(hz = it)) },
+                                onDragStart = { editor.beginTransientEdit() },
+                                onDragLive = {
+                                    editor.editBandLive(selected, band.copy(hz = if (settings?.snapIso != false) snapToIso(it) else it))
+                                },
+                                onDragEnd = { editor.endTransientEdit() },
+                            )
+                            "Q" -> ParameterControl(
+                                Parameter.Quality, band.hundredthsQ, dac?.quality ?: Parameter.Quality.range,
+                                logScale = true,
+                                onChange = { editor.editBand(selected, band.copy(hundredthsQ = it)) },
+                                onDragStart = { editor.beginTransientEdit() },
+                                onDragLive = { editor.editBandLive(selected, band.copy(hundredthsQ = it)) },
+                                onDragEnd = { editor.endTransientEdit() },
+                            )
+                            else -> ParameterControl(
+                                Parameter.Gain, band.tenthsDb, dac?.gain ?: Parameter.Gain.range,
+                                onChange = { editor.editBand(selected, band.copy(tenthsDb = it)) },
+                                onDragStart = { editor.beginTransientEdit() },
+                                onDragLive = { editor.editBandLive(selected, band.copy(tenthsDb = it)) },
+                                onDragEnd = { editor.endTransientEdit() },
+                            )
+                        }
                     }
-                },
-            ) { scaffoldPadding ->
-                Column(
-                    Modifier.fillMaxSize().padding(top = scaffoldPadding.calculateTopPadding()),
-                ) {
-                    GraphOnly(Modifier.weight(1f))
                 }
             }
         }

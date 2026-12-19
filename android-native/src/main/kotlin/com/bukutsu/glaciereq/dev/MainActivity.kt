@@ -124,8 +124,8 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
         }
     }
 
-    LaunchedEffect(editor.message) {
-        if (editor.message.isNotEmpty()) {
+    LaunchedEffect(editor.message, tab) {
+        if (editor.message.isNotEmpty() && tab != "tuning") {
             snackbar.showSnackbar(editor.message)
             editor.updateMessage("")
         }

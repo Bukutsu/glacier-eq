@@ -549,7 +549,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
             ResponseGraph(
                 bands = editor.tuningGenerated?.bands ?: emptyList(),
                 preampTenths = editor.tuningGenerated?.preampTenths ?: 0,
-                bypassed = false,
+                bypassed = editor.tuningGenerated == null,
                 graphMode = "shape",
                 curves = listOfNotNull(measurement?.copy(visible = true), target?.copy(visible = true)),
                 dac = dac,

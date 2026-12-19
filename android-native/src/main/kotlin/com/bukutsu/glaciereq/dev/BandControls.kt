@@ -26,34 +26,31 @@ import kotlin.math.roundToInt
 internal fun BandControls(
     band: Band, dac: Dac?, snapFrequency: Boolean = false, onChange: (Band) -> Unit,
     onBeginEdit: () -> Unit = {}, onLiveEdit: (Band) -> Unit = onChange, onEndEdit: () -> Unit = {},
-    gainOnly: Boolean = false,
 ) {
     val snap: (Int) -> Int = { if (snapFrequency) snapToIso(it) else it }
     Column {
-        if (!gainOnly) Control(Parameter.Frequency, band.hz, dac?.frequency ?: Parameter.Frequency.range, logScale = true,
+        ParameterControl(Parameter.Frequency, band.hz, dac?.frequency ?: Parameter.Frequency.range, logScale = true,
             onChange = { onChange(band.copy(hz = it)) },
             onDragStart = onBeginEdit,
             onDragLive = { onLiveEdit(band.copy(hz = snap(it))) },
             onDragEnd = onEndEdit)
-        if (!gainOnly) HorizontalDivider()
-        Control(Parameter.Gain, band.tenthsDb, dac?.gain ?: Parameter.Gain.range,
+        HorizontalDivider()
+        ParameterControl(Parameter.Gain, band.tenthsDb, dac?.gain ?: Parameter.Gain.range,
             onChange = { onChange(band.copy(tenthsDb = it)) },
             onDragStart = onBeginEdit,
             onDragLive = { onLiveEdit(band.copy(tenthsDb = it)) },
             onDragEnd = onEndEdit)
-        if (!gainOnly) {
-            HorizontalDivider()
-            Control(Parameter.Quality, band.hundredthsQ, dac?.quality ?: Parameter.Quality.range, logScale = true,
+        HorizontalDivider()
+        ParameterControl(Parameter.Quality, band.hundredthsQ, dac?.quality ?: Parameter.Quality.range, logScale = true,
             onChange = { onChange(band.copy(hundredthsQ = it)) },
             onDragStart = onBeginEdit,
             onDragLive = { onLiveEdit(band.copy(hundredthsQ = it)) },
             onDragEnd = onEndEdit)
-        }
     }
 }
 
 @Composable
-private fun Control(
+internal fun ParameterControl(
     parameter: Parameter, ticks: Int, limits: IntRange, logScale: Boolean = false, onChange: (Int) -> Unit,
     onDragStart: () -> Unit = {}, onDragLive: (Int) -> Unit = {}, onDragEnd: () -> Unit = {},
 ) {

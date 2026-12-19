@@ -84,7 +84,7 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
             .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        FilledTonalButton(
+        OutlinedButton(
             onClick = onOpenTuning,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) { Text("Tune headphones") }

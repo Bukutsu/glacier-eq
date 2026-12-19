@@ -18,7 +18,7 @@ class EditorTest {
     @Test fun editOnlySelectedBandAndSwitchTabs() = with(ui) {
         onNodeWithText("Preamp").assertExists()
         onNodeWithContentDescription("Band 2,", substring = true).performClick().assertIsSelected()
-        onNodeWithText("Gain").assertExists()
+        onAllNodesWithText("Gain")[0].assertExists()
         onNodeWithText("-2.5 dB").assertExists()
         onNodeWithContentDescription("Gain slider").assertExists()
         onNodeWithContentDescription("Band 1,", substring = true).performClick().assertIsSelected()
