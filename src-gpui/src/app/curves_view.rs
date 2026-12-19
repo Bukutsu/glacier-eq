@@ -233,17 +233,30 @@ impl GlacierApp {
 
     fn remove_measurement_trace(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let was_selected = self.tuning_measurement_id.as_deref() == Some(id);
+        let reference_id = self
+            .tuning_reference_measurement()
+            .map(|reference| reference.id.clone());
         self.tuning_measurements.retain(|trace| trace.id != id);
         self.visible_measurement_ids.retain(|item| item != id);
         if self.tuning_reference_measurement_id.as_deref() == Some(id) {
             self.tuning_reference_measurement_id = None;
+            if !self.tuning_target_id.is_empty() {
+                self.active_target_ids = vec![self.tuning_target_id.clone()];
+            }
         }
         if was_selected {
+            let adoptable =
+                |measurement: &&TraceData| Some(measurement.id.as_str()) != reference_id.as_deref();
             self.tuning_measurement_id = self
                 .tuning_measurements
                 .iter()
+                .filter(|measurement| adoptable(measurement))
                 .find(|measurement| self.visible_measurement_ids.contains(&measurement.id))
-                .or_else(|| self.tuning_measurements.first())
+                .or_else(|| {
+                    self.tuning_measurements
+                        .iter()
+                        .find(|measurement| adoptable(measurement))
+                })
                 .map(|measurement| measurement.id.clone());
         }
         let items = tuning_view::measurement_select_items(&self.tuning_measurements);

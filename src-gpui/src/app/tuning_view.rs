@@ -82,17 +82,18 @@ pub(super) fn load_builtin_targets() -> Vec<TraceData> {
 }
 
 pub(super) fn dedup_select_labels(names: Vec<String>) -> Vec<SharedString> {
-    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut emitted: std::collections::HashSet<String> = std::collections::HashSet::new();
     names
         .into_iter()
         .map(|name| {
-            let count = seen.entry(name.clone()).or_insert(0);
-            *count += 1;
-            if *count == 1 {
-                SharedString::from(name)
-            } else {
-                SharedString::from(format!("{name} ({count})"))
+            let mut candidate = name.clone();
+            let mut suffix = 2;
+            while emitted.contains(&candidate) {
+                candidate = format!("{name} ({suffix})");
+                suffix += 1;
             }
+            emitted.insert(candidate.clone());
+            SharedString::from(candidate)
         })
         .collect()
 }
@@ -526,6 +527,7 @@ impl GlacierApp {
                     points,
                 });
                 this.tuning_target_id = id.clone();
+                this.tuning_reference_measurement_id = None;
                 this.active_target_ids = vec![id];
                 this.sync_tuning_target_select(window, cx);
                 this.persist_traces_or_toast(cx);
@@ -751,9 +753,12 @@ impl GlacierApp {
         let muted = design::muted();
         let foreground = design::text();
         let target = self.tuning_target();
-        let target_label = target
-            .map(|target| SharedString::from(target.name.clone()))
-            .unwrap_or_else(|| self.t("library:tuningPanel.addATargetToContinue"));
+        let target_label = match self.tuning_reference_measurement() {
+            Some(reference) => SharedString::from(reference.name.clone()),
+            None => target
+                .map(|target| SharedString::from(target.name.clone()))
+                .unwrap_or_else(|| self.t("library:tuningPanel.addATargetToContinue")),
+        };
         let graph_traces = self.editor_graph_traces();
         let legend_target = legend_item(muted, true, target_label);
         let legend_eq = legend_item(design::plot_curve(), false, self.t("editor:graph.eqCurve"));
@@ -1395,5 +1400,22 @@ impl GlacierApp {
                         .child(content),
                 )
         }
+    }
+}
+
+#[cfg(test)]
+mod dedup_tests {
+    use super::dedup_select_labels;
+
+    #[test]
+    fn dedup_reserves_natural_suffixes() {
+        let labels =
+            dedup_select_labels(vec!["X".to_string(), "X".to_string(), "X (2)".to_string()]);
+        let rendered: Vec<&str> = labels.iter().map(|l| l.as_ref()).collect();
+        assert_eq!(rendered, vec!["X", "X (2)", "X (2) (2)"]);
+        let reversed =
+            dedup_select_labels(vec!["X (2)".to_string(), "X".to_string(), "X".to_string()]);
+        let rendered: Vec<&str> = reversed.iter().map(|l| l.as_ref()).collect();
+        assert_eq!(rendered, vec!["X (2)", "X", "X (3)"]);
     }
 }
