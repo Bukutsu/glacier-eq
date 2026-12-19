@@ -11,13 +11,13 @@ publish = false
 glacier-core = { path = "../glacier-core" }
 fs2 = "0.4"
 hidapi = { version = "2.6.3", features = ["linux-native"], default-features = false }
-gpui-kit = "1.0.0"
+gpui-kit = { version = "1.0.0", default-features = false, features = ["gpui-pre", "component", "assets", "web-threads"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 minisign-verify = "0.2"
 base64 = "0.22"
 semver = "1"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 gpui-kit = { version = "1.0.0", features = ["test-support"] }
@@ -34,6 +34,8 @@ resolver = "3"
 strip = true
 lto = "fat"
 codegen-units = 1
+opt-level = "s"
+panic = "abort"
 
 [features]
 # In-process UI driver for manual/scripted verification; never enabled in releases.

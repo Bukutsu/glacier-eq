@@ -33,6 +33,28 @@ use gpui_kit::*;
 const APP_ID: &str = "com.bukutsu.glaciereq";
 
 fn main() {
+    // Avoid loading every Vulkan ICD (incl. the software stack) when an
+    // AMD GPU is present; the loader otherwise maps several driver libs.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("VK_ICD_FILENAMES").is_none()
+        && std::path::Path::new("/usr/share/vulkan/icd.d/radeon_icd.x86_64.json").exists()
+        && std::fs::read_dir("/sys/class/drm")
+            .map(|entries| {
+                entries.flatten().any(|entry| {
+                    std::fs::read_to_string(entry.path().join("device/vendor"))
+                        .is_ok_and(|vendor| vendor.trim() == "0x1002")
+                })
+            })
+            .unwrap_or(false)
+    {
+        // SAFETY: process start, before any threads exist.
+        unsafe {
+            std::env::set_var(
+                "VK_ICD_FILENAMES",
+                "/usr/share/vulkan/icd.d/radeon_icd.x86_64.json",
+            );
+        }
+    }
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .with_quit_mode(QuitMode::LastWindowClosed)

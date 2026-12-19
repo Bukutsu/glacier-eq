@@ -1241,6 +1241,12 @@ impl GlacierApp {
             let message = this.tr_args(key, &[("key", "traces")]);
             this.show_toast(message, ToastKind::Error, cx);
         }
+        // Return startup transient allocations (font/catalog parsing) to
+        // the OS instead of retaining them in glibc arenas.
+        #[cfg(unix)]
+        unsafe {
+            libc::malloc_trim(0);
+        }
 
         let mut subscriptions = Vec::new();
         let inputs = [

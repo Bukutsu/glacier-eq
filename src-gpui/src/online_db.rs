@@ -626,20 +626,26 @@ impl DownloadProgress {
 }
 
 pub fn download_database(progress: &DownloadProgress) -> Result<OnlineDatabase, String> {
-    let client = reqwest::blocking::Client::builder()
-        .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(180))
+    let agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_global(Some(Duration::from_secs(180)))
         .user_agent(concat!("Glacier-EQ/", env!("CARGO_PKG_VERSION")))
         .build()
-        .map_err(|error| format!("Could not create HTTP client: {error}"))?;
-    let mut response = client
+        .new_agent();
+    let mut response = agent
         .get(DATABASE_URL)
-        .send()
+        .call()
         .map_err(|error| format!("Failed to fetch database: {error}"))?;
-    if !response.status().is_success() {
-        return Err(format!("Failed to fetch database: {}", response.status()));
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("Failed to fetch database: {status}"));
     }
-    let total = response.content_length().unwrap_or(0);
+    let total: u64 = response
+        .headers()
+        .get("content-length")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
     if total > MAX_DATABASE_BYTES {
         return Err("Online database response is too large".to_string());
     }
@@ -648,8 +654,9 @@ pub fn download_database(progress: &DownloadProgress) -> Result<OnlineDatabase, 
     let mut temporary = crate::fsutil::AtomicFile::create(&path, ".glacier-eq-online-")?;
     let mut chunk = [0u8; 64 * 1024];
     let mut received = 0u64;
+    let mut reader = response.body_mut().as_reader();
     loop {
-        let read = response
+        let read = reader
             .read(&mut chunk)
             .map_err(|error| format!("Failed to fetch database: {error}"))?;
         if read == 0 {

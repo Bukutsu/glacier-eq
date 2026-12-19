@@ -305,25 +305,33 @@ pub fn check_for_update(
     kind: UpdateKind,
     current_version: &str,
 ) -> Result<Option<AvailableUpdate>, String> {
-    let client = reqwest::blocking::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(30))
+    let agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_global(Some(Duration::from_secs(30)))
         .user_agent(format!("Glacier-EQ/{current_version}"))
         .build()
-        .map_err(|error| format!("Could not create HTTP client: {error}"))?;
-    let response = client
+        .new_agent();
+    let mut response = agent
         .get(UPDATE_ENDPOINT)
-        .send()
+        .call()
         .map_err(|error| error.to_string())?;
-    if !response.status().is_success() {
-        return Err(format!("GitHub returned {}", response.status()));
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("GitHub returned {status}"));
     }
-    let total = response.content_length().unwrap_or(0);
+    let total: u64 = response
+        .headers()
+        .get("content-length")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
     if total > MAX_FEED_BYTES {
         return Err("Update feed response is too large".to_string());
     }
     let mut body = Vec::new();
     response
+        .body_mut()
+        .as_reader()
         .take(MAX_FEED_BYTES + 1)
         .read_to_end(&mut body)
         .map_err(|error| error.to_string())?;
@@ -335,23 +343,24 @@ pub fn check_for_update(
     parse_update_response(&body, kind, current_version)
 }
 
-fn validate_update_url(url: &str) -> Result<reqwest::Url, String> {
-    let parsed =
-        reqwest::Url::parse(url).map_err(|error| format!("Invalid update URL: {error}"))?;
-    if parsed.scheme() != "https" {
+fn validate_update_url(url: &str) -> Result<String, String> {
+    let parsed: ureq::http::Uri = url
+        .parse()
+        .map_err(|error| format!("Invalid update URL: {error}"))?;
+    if parsed.scheme_str() != Some("https") {
         return Err("Update downloads require HTTPS".to_string());
     }
-    if parsed.host_str().is_none() {
+    if parsed.host().is_none() {
         return Err("Update URL is missing a host".to_string());
     }
-    Ok(parsed)
+    Ok(url.to_string())
 }
 
 fn artifact_file_name(update: &AvailableUpdate) -> Result<String, String> {
-    let parsed = validate_update_url(&update.url)?;
-    parsed
-        .path_segments()
-        .and_then(|mut segments| segments.next_back())
+    let url = validate_update_url(&update.url)?;
+    let path = url.split('?').next().unwrap_or(&url);
+    path.rsplit('/')
+        .next()
         .filter(|name| !name.is_empty())
         .map(str::to_string)
         .ok_or_else(|| "Update URL has no artifact file name".to_string())
@@ -446,17 +455,23 @@ pub fn download_update(
     let mut verifier = public_key
         .verify_stream(&signature)
         .map_err(|error| format!("Update signature verification failed: {error}"))?;
-    let client = reqwest::blocking::Client::builder()
-        .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(600))
+    let agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_global(Some(Duration::from_secs(600)))
         .user_agent(format!("Glacier-EQ/{}", update.version))
         .build()
-        .map_err(|error| format!("Could not create HTTP client: {error}"))?;
-    let mut response = client.get(url).send().map_err(|error| error.to_string())?;
-    if !response.status().is_success() {
-        return Err(format!("Download failed: {}", response.status()));
+        .new_agent();
+    let mut response = agent.get(&url).call().map_err(|error| error.to_string())?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("Download failed: {status}"));
     }
-    let total = response.content_length().unwrap_or(0);
+    let total: u64 = response
+        .headers()
+        .get("content-length")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
     if total > MAX_UPDATE_BYTES {
         return Err("Update artifact is too large".to_string());
     }
@@ -465,8 +480,9 @@ pub fn download_update(
     let mut temporary = crate::fsutil::AtomicFile::create(&destination, ".glacier-eq-update-")?;
     let mut chunk = [0u8; 64 * 1024];
     let mut received = 0u64;
+    let mut reader = response.body_mut().as_reader();
     loop {
-        let read = response
+        let read = reader
             .read(&mut chunk)
             .map_err(|error| format!("Download failed: {error}"))?;
         if read == 0 {
