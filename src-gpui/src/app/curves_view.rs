@@ -213,6 +213,7 @@ impl GlacierApp {
         } else {
             self.active_target_ids.push(id.to_string());
         }
+        self.persist_traces(cx);
         cx.notify();
     }
 
@@ -226,6 +227,7 @@ impl GlacierApp {
         } else {
             self.visible_measurement_ids.push(id.to_string());
         }
+        self.persist_traces(cx);
         cx.notify();
     }
 
@@ -243,6 +245,7 @@ impl GlacierApp {
         self.tuning_measurement_select.update(cx, |select, cx| {
             select.set_items(items, window, cx);
         });
+        self.persist_traces(cx);
         cx.notify();
     }
 
@@ -267,6 +270,7 @@ impl GlacierApp {
             select.set_items(items, window, cx);
             select.set_selected_value(&selected, window, cx);
         });
+        self.persist_traces(cx);
         cx.notify();
     }
 

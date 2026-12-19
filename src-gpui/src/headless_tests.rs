@@ -200,6 +200,13 @@ fn headless_inner(cx: &mut TestAppContext) {
             filter.enabled = true;
         }
         store.save("Scroll Test", &peq).expect("seed profile");
+        // Seed persisted trace library (measurement + custom target +
+        // active selection with one bogus id that must be filtered out).
+        std::fs::write(
+            home.join("traces.json"),
+            "{\"measurements\":[{\"id\":\"seeded-m1\",\"name\":\"Seed Mic\",\"visible\":true,\"points\":[{\"freq\":20,\"db\":0},{\"freq\":1000,\"db\":1},{\"freq\":20000,\"db\":0}]}],\"userTargets\":[{\"id\":\"custom-target:seed\",\"name\":\"Seed Target\",\"points\":[{\"freq\":20,\"db\":0},{\"freq\":1000,\"db\":2},{\"freq\":20000,\"db\":0}]}],\"activeTargetIds\":[\"custom-target:seed\",\"bogus-id\"]}",
+        )
+        .expect("seed traces");
     }
 
     // Wide layout: Tuning panel must scroll internally at short heights.
@@ -254,6 +261,32 @@ fn headless_inner(cx: &mut TestAppContext) {
     draw(&mut vcx);
     legend_above_plot(&mut vcx);
     assert_plot_painted(&mut vcx, &entity, "eq graph");
+
+    // Persisted traces load at startup; toggling visibility writes back.
+    click_label(&mut vcx, "Curves");
+    draw(&mut vcx);
+    let seeded_present = vcx.update(|window, app| {
+        window.render_frame(app);
+        window.try_find_by_label("Target: Seed Target").is_some()
+            && window.try_find_by_label("Measurement: Seed Mic").is_some()
+    });
+    assert!(
+        seeded_present,
+        "seeded measurement/target should load from traces.json"
+    );
+    // Toggle twice: end state is unambiguous regardless of the
+    // Tuning-tab selection reset that ran earlier in the scenario.
+    click_label(&mut vcx, "Measurement: Seed Mic");
+    draw(&mut vcx);
+    click_label(&mut vcx, "Measurement: Seed Mic");
+    draw(&mut vcx);
+    let raw = std::fs::read_to_string(home.join("traces.json")).expect("read traces");
+    assert!(
+        raw.contains("\"visible\":false"),
+        "toggling measurement visibility should persist: {raw}"
+    );
+    click_label(&mut vcx, "Curves");
+    draw(&mut vcx);
 
     // Profile preview canvas also needs a definite parent height.
     click_label(&mut vcx, "Profiles");

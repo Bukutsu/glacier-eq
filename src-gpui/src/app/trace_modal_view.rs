@@ -310,6 +310,12 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.tuning_measurements.len() >= crate::traces_persist::TRACE_LIBRARY_LIMIT {
+            let limit = crate::traces_persist::TRACE_LIBRARY_LIMIT.to_string();
+            let message = self.tr_args("library:traces.collectionLimit", &[("limit", &limit)]);
+            self.show_toast(message, ToastKind::Error, cx);
+            return;
+        }
         let id = self.fresh_measurement_id();
         self.tuning_measurements.push(TraceData {
             id: id.clone(),
@@ -332,6 +338,7 @@ impl GlacierApp {
                 .map(|measurement| measurement.id.clone())
                 .unwrap_or_default(),
         );
+        self.persist_traces(cx);
     }
 
     pub(super) fn load_online_device(

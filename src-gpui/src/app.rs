@@ -427,6 +427,7 @@ pub struct GlacierApp {
     tuning_measurements: Vec<TraceData>,
     visible_measurement_ids: Vec<String>,
     active_target_ids: Vec<String>,
+    traces_save_blocked: bool,
     curves_popover_open: bool,
     curves_search_input: Entity<InputState>,
     trace_modal_kind: Option<TraceImportKind>,
@@ -822,7 +823,14 @@ impl GlacierApp {
         let profile_import_overwrite_select =
             cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
         let rename_input = cx.new(|cx| InputState::new(window, cx));
-        let builtin_targets = tuning_view::load_builtin_targets();
+        let mut builtin_targets = tuning_view::load_builtin_targets();
+        let builtin_id_set: std::collections::BTreeSet<String> = builtin_targets
+            .iter()
+            .map(|target| target.id.clone())
+            .collect();
+        let (mut persisted_traces, traces_load_report) =
+            crate::traces_persist::load(&builtin_id_set);
+        builtin_targets.append(&mut persisted_traces.user_targets);
         let tuning_target_id = builtin_targets
             .first()
             .map(|target| target.id.clone())
@@ -995,9 +1003,10 @@ impl GlacierApp {
             cayin_balance_slider,
             cayin_brightness_slider,
             builtin_targets,
-            tuning_measurements: Vec::new(),
-            visible_measurement_ids: Vec::new(),
-            active_target_ids: Vec::new(),
+            tuning_measurements: persisted_traces.measurements,
+            visible_measurement_ids: persisted_traces.visible_measurement_ids,
+            active_target_ids: persisted_traces.active_target_ids,
+            traces_save_blocked: traces_load_report.blocked,
             curves_popover_open: false,
             curves_search_input,
             trace_modal_kind: None,
@@ -1120,6 +1129,15 @@ impl GlacierApp {
             _subscriptions: Vec::new(),
         };
         this.recompute(cx);
+        if traces_load_report.malformed {
+            let key = if traces_load_report.backed_up {
+                "library:traces.backupCreated"
+            } else {
+                "library:traces.backupFailed"
+            };
+            let message = this.tr_args(key, &[("key", "traces")]);
+            this.show_toast(message, ToastKind::Error, cx);
+        }
 
         let mut subscriptions = Vec::new();
         let inputs = [
@@ -1562,6 +1580,7 @@ impl GlacierApp {
                 {
                     this.active_target_ids = vec![id.clone()];
                     this.tuning_target_id = id;
+                    this.persist_traces(cx);
                     cx.notify();
                 }
             },
@@ -2042,6 +2061,38 @@ impl GlacierApp {
 
     fn refresh_udev_status(&mut self) {
         self.udev_status = settings::udev_status();
+    }
+
+    pub(super) fn persist_traces(&mut self, cx: &mut Context<Self>) {
+        if self.traces_save_blocked {
+            let message = self.tr_args(
+                "library:traces.saveFailed",
+                &[
+                    ("key", "traces"),
+                    ("error", "the damaged original has no backup and was kept"),
+                ],
+            );
+            self.show_toast(message, ToastKind::Error, cx);
+            return;
+        }
+        let traces = crate::traces_persist::PersistedTraces {
+            measurements: self.tuning_measurements.clone(),
+            visible_measurement_ids: self.visible_measurement_ids.clone(),
+            user_targets: self
+                .builtin_targets
+                .iter()
+                .filter(|target| target.id.starts_with("custom-target:"))
+                .cloned()
+                .collect(),
+            active_target_ids: self.active_target_ids.clone(),
+        };
+        if let Err(error) = crate::traces_persist::save(&traces) {
+            let message = self.tr_args(
+                "library:traces.saveFailed",
+                &[("key", "traces"), ("error", &error)],
+            );
+            self.show_toast(message, ToastKind::Error, cx);
+        }
     }
 
     pub(super) fn show_toast(

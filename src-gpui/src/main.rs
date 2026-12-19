@@ -24,6 +24,7 @@ mod sim_device;
 mod textfile;
 mod theme;
 mod themes;
+mod traces_persist;
 mod updater;
 
 use gpui_kit::component::TitleBar;

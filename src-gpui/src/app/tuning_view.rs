@@ -358,6 +358,18 @@ impl GlacierApp {
                 }
             };
             let _ = this.update_in(cx, |this, window, cx| {
+                let custom_count = this
+                    .builtin_targets
+                    .iter()
+                    .filter(|target| target.id.starts_with("custom-target:"))
+                    .count();
+                if custom_count >= crate::traces_persist::TRACE_LIBRARY_LIMIT {
+                    let limit = crate::traces_persist::TRACE_LIBRARY_LIMIT.to_string();
+                    let message =
+                        this.tr_args("library:traces.collectionLimit", &[("limit", &limit)]);
+                    this.show_toast(message, ToastKind::Error, cx);
+                    return;
+                }
                 let id = this.fresh_target_id();
                 this.builtin_targets.push(TraceData {
                     id: id.clone(),
@@ -371,6 +383,7 @@ impl GlacierApp {
                     select.set_items(items, window, cx);
                     select.set_selected_value(&SharedString::from(name), window, cx);
                 });
+                this.persist_traces(cx);
                 cx.notify();
             });
         })
