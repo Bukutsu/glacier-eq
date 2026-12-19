@@ -446,13 +446,16 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, bottomInset: andro
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
                 when {
-                    loadingIndex || searchPending -> {
+                    loadingIndex -> {
+                        // The status line above already announces index loading.
+                    }
+                    searchPending -> {
                         Box(
                             Modifier.fillMaxWidth().padding(vertical = 24.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                if (loadingIndex) "Loading measurements…" else "Searching measurements…",
+                                "Searching measurements…",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
