@@ -55,6 +55,7 @@ private fun DisconnectedDevices(usb: UsbModel) {
     var catalogError by remember { mutableStateOf("") }
     var catalogDetail by remember { mutableStateOf<CatalogDevice?>(null) }
     var showCatalog by rememberSaveable { mutableStateOf(false) }
+    var scanAttempted by remember { mutableStateOf(false) }
     BackHandler(enabled = showCatalog) { showCatalog = false }
 
     LaunchedEffect(Unit) {
@@ -73,7 +74,7 @@ private fun DisconnectedDevices(usb: UsbModel) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Button(onClick = { usb.scan() }, modifier = Modifier.heightIn(min = 48.dp)) {
+        Button(onClick = { scanAttempted = true; usb.scan() }, modifier = Modifier.heightIn(min = 48.dp)) {
             Text("Scan USB devices")
         }
     }
@@ -82,7 +83,7 @@ private fun DisconnectedDevices(usb: UsbModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
-    if (usb.devices.isEmpty()) {
+    if (scanAttempted && usb.devices.isEmpty()) {
         Text(
             "Close other apps using the DAC, and check USB host mode in system settings.",
             style = MaterialTheme.typography.bodySmall,

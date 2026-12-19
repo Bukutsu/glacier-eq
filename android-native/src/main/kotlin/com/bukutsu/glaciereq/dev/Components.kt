@@ -64,10 +64,16 @@ internal fun readTextFromUri(context: Context, uri: Uri): String? {
 }
 
 @Composable
-internal fun rememberImportLauncher(onText: (String) -> Unit): () -> Unit {
+internal fun rememberImportLauncher(onText: (String, String?) -> Unit): () -> Unit {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) readTextFromUri(context, uri)?.let(onText)
+        if (uri != null) {
+            val displayName = runCatching {
+                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+            }.getOrNull()
+            readTextFromUri(context, uri)?.let { onText(it, displayName) }
+        }
     }
     return { launcher.launch(arrayOf("*/*")) }
 }
@@ -370,8 +376,8 @@ internal fun ResponseGraph(
             if (response != null && !bypassed) {
                 stroke(List(points) { graphFreq(it, points) to shape[it] }, colors.primary, 3.dp.toPx())
             }
-            curves.filter { it.visible }.forEachIndexed { curveIndex, curve ->
-                val color = palette[curve.name.hashCode().mod(palette.size - 1) + 1]
+            curves.filter { it.visible }.forEach { curve ->
+                val color = if (curve.kind == CurveKind.MEASUREMENT) colors.tertiary else colors.secondary
                 if (curve.kind == CurveKind.MEASUREMENT) {
                     stroke(curve.points.map { it.first to it.second.toFloat() }, color, 1.5.dp.toPx(), PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
                     if (response != null && !bypassed) {

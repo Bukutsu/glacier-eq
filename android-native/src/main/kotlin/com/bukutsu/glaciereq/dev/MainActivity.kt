@@ -86,13 +86,13 @@ private val destinations = listOf(
 
 /** Wide windows get the rail and two-pane editor; everything else stacks. */
 internal fun isWideWindow(config: android.content.res.Configuration): Boolean =
-    config.screenWidthDp >= 700 && config.screenHeightDp >= 500
+    config.screenWidthDp >= 700
 
 @Composable
 private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     var tab by rememberSaveable { mutableStateOf("eq") }
     var lastMainTab by rememberSaveable { mutableStateOf("eq") }
-    var librarySection by rememberSaveable { mutableStateOf("Profiles") }
+    var tuningFrom by rememberSaveable { mutableStateOf("library") }
     var resetCounter by rememberSaveable { mutableIntStateOfCompat(0) }
     var eqMenu by remember { mutableStateOf(false) }
     var resetEqConfirm by remember { mutableStateOf(false) }
@@ -119,7 +119,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     BackHandler(enabled = tab != "eq") {
         when (tab) {
             "settings" -> tab = lastMainTab
-            "tuning" -> tab = "library"
+            "tuning" -> tab = tuningFrom
             else -> selectMain("eq")
         }
     }
@@ -167,7 +167,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                     when (tab) {
                         "library" -> "Library"
                         "device" -> "Device"
-                        else -> "Equalizer"
+                        else -> editor.profileName ?: "Equalizer"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -182,10 +182,10 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             }
             if (tab == "eq") {
                 if (session == null) {
-                    TextButton(onClick = { profileDialog = true }) { Text("Save profile") }
-                } else if (unsaved && !session.writing) {
+                    if (!wideWindow) TextButton(onClick = { profileDialog = true }) { Text("Save profile") }
+                } else if (!wideWindow && unsaved && !session.writing) {
                     TextButton(onClick = { saveConfirm = true }) { Text("Save") }
-                } else if (session.writing) {
+                } else if (!wideWindow && session.writing) {
                     TextButton(onClick = {}, enabled = false) { Text("Saving…") }
                 }
                 Box {
@@ -207,7 +207,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                         HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text("Tune headphones") },
-                            onClick = { eqMenu = false; tab = "tuning" },
+                            onClick = { eqMenu = false; tuningFrom = "eq"; tab = "tuning" },
                         )
                         if (session != null) {
                             DropdownMenuItem(
@@ -266,7 +266,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                         usb = usb,
                         editor = editor,
                         onOpenEq = { selectMain("eq") },
-                        onOpenTuning = { tab = "tuning" },
+                        onOpenTuning = { tuningFrom = "library"; tab = "tuning" },
                         bottomInset = bottomInset,
                         resetCounter = resetCounter,
                     )
@@ -293,7 +293,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             TuningScreen(
                 usb = usb,
                 editor = editor,
-                onBack = { tab = "library" },
+                onBack = { tab = tuningFrom },
                 onUseInEditor = { selectMain("eq") },
             )
         } else if (wideWindow) {

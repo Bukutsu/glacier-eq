@@ -56,7 +56,7 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
 
     fun reload() { profiles = store.load() }
 
-    val importFile = rememberImportLauncher { text ->
+    val importFile = rememberImportLauncher { text, _ ->
         scope.launch(Dispatchers.IO) {
             val parsed = runCatching { AppStores.core.parseAutoEqText(text) }
             withContext(Dispatchers.Main) {
@@ -103,10 +103,10 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
                 )
                 Text(
                     (when {
-                        editor.profileName == null -> "Not saved yet"
+                        editor.profileName == null -> ""
                         editor.dirty -> "Modified since it was saved"
                         else -> "Saved"
-                    }) + " · preamp " +
+                    }).let { if (it.isEmpty()) "preamp " else "$it · preamp " } +
                         "${Parameter.Gain.format(editor.preampTenths)} dB",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -363,8 +363,9 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
             loadTarget = null
             try {
                 val (bands, preamp) = bandsFromJson(JSONObject(target.json))
-                editor.load(bands, preamp, target.name)
+                editor.load(bands, preamp, target.name, markBaseline = true)
                 editor.updateMessage("Loaded ${target.name} into the editor.")
+                onOpenEq()
             } catch (e: Exception) {
                 editor.updateMessage("Could not load profile: ${e.message}")
             }

@@ -2,6 +2,7 @@ package com.bukutsu.glaciereq.dev
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
@@ -222,10 +223,10 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
     }
 
     var importKind by remember { mutableStateOf(CurveKind.MEASUREMENT) }
-    val importFile = rememberImportLauncher { text ->
+    val importFile = rememberImportLauncher { text, name ->
         scope.launch(Dispatchers.IO) {
             val curve = runCatching {
-                Curve("Imported curve", importKind, AppStores.core.parseCurvePoints(text).let { pts -> if (importKind == CurveKind.TARGET) normalizeCurveAt1k(pts) else pts })
+                Curve(uniqueCurveName(name?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "Imported curve", editor.curves), importKind, AppStores.core.parseCurvePoints(text).let { pts -> if (importKind == CurveKind.TARGET) normalizeCurveAt1k(pts) else pts })
             }
             withContext(Dispatchers.Main) {
                 curve.onSuccess {
@@ -258,6 +259,13 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
 
     val tuningScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     var showSearch by rememberSaveable { mutableStateOf(false) }
+    val tuningSnackbar = remember { SnackbarHostState() }
+    LaunchedEffect(editor.message) {
+        if (editor.message.isNotEmpty()) {
+            tuningSnackbar.showSnackbar(editor.message)
+            editor.updateMessage("")
+        }
+    }
     var showTargetSheet by remember { mutableStateOf(false) }
     LaunchedEffect(measurementName, targetName, bands, stepsIndex, smoothIndex, rateIndex) {
         editor.tuningGenerated = null
@@ -265,6 +273,8 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
     }
 
     BackHandler(enabled = showSearch) { showSearch = false }
+
+    Box(Modifier.fillMaxSize()) {
 
     if (showSearch) {
         Column(Modifier.fillMaxSize()) {
@@ -525,9 +535,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
             }
             }
         }
-        return
-    }
-
+    } else {
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("Tune headphones") },
@@ -537,13 +545,13 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                 }
             },
         )
-        Box(Modifier.fillMaxWidth().height(220.dp).padding(horizontal = 16.dp)) {
+        Box(Modifier.fillMaxWidth().height(if (LocalConfiguration.current.screenHeightDp < 500) 140.dp else 220.dp).padding(horizontal = 16.dp)) {
             ResponseGraph(
                 bands = editor.tuningGenerated?.bands ?: emptyList(),
                 preampTenths = editor.tuningGenerated?.preampTenths ?: 0,
                 bypassed = false,
                 graphMode = "shape",
-                curves = listOfNotNull(measurement, target),
+                curves = listOfNotNull(measurement?.copy(visible = true), target?.copy(visible = true)),
                 dac = dac,
                 selected = -1,
                 canvasModifier = Modifier.fillMaxSize(),
@@ -568,9 +576,10 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LegendSwatch("Measured", dashed = false, dotted = false)
-                if (editor.tuningGenerated != null) LegendSwatch("Predicted", dashed = true, dotted = false)
-                LegendSwatch("Target", dashed = false, dotted = true)
+                LegendSwatch("Measured", MaterialTheme.colorScheme.tertiary, dashed = true, dotted = false)
+                if (editor.tuningGenerated != null) LegendSwatch("Predicted", MaterialTheme.colorScheme.tertiary, dashed = false, dotted = false)
+                if (editor.tuningGenerated != null) LegendSwatch("EQ", MaterialTheme.colorScheme.primary, dashed = false, dotted = false)
+                LegendSwatch("Target", MaterialTheme.colorScheme.secondary, dashed = false, dotted = true)
             }
         }
         Column(
@@ -715,6 +724,8 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
         }
     }
 
+    }
+
     if (showTargetSheet) {
         ModalBottomSheet(onDismissRequest = { showTargetSheet = false }) {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -727,7 +738,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(curve.name, Modifier.weight(1f))
-                        if (curve.name == targetName) Icon(Icons.Filled.Check, contentDescription = null)
+                        if (curve.name == target?.name) Icon(Icons.Filled.Check, contentDescription = null)
                     }
                 }
                 Row(
@@ -741,10 +752,12 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
             }
         }
     }
+        SnackbarHost(tuningSnackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 84.dp))
+    }
 }
 
 @Composable
-private fun LegendSwatch(label: String, dashed: Boolean, dotted: Boolean) {
+private fun LegendSwatch(label: String, color: Color, dashed: Boolean, dotted: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(width = 22.dp, height = 8.dp)) {
             val effect = when {
@@ -753,7 +766,7 @@ private fun LegendSwatch(label: String, dashed: Boolean, dotted: Boolean) {
                 else -> null
             }
             drawLine(
-                color = Color(0xFFE8912D),
+                color = color,
                 start = Offset(0f, size.height / 2),
                 end = Offset(size.width, size.height / 2),
                 strokeWidth = 2.dp.toPx(),
@@ -764,4 +777,11 @@ private fun LegendSwatch(label: String, dashed: Boolean, dotted: Boolean) {
         Text(label, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+private fun uniqueCurveName(base: String, existing: List<Curve>): String {
+    if (existing.none { it.name == base }) return base
+    var n = 2
+    while (existing.any { it.name == "$base ($n)" }) n++
+    return "$base ($n)"
 }

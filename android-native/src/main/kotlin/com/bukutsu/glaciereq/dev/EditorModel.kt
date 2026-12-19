@@ -77,14 +77,14 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
     val dirty: Boolean get() = bands != baseline.bands || preampTenths != baseline.preampTenths
 
     init {
-        val draft = prefs.getString("draft_json", null)
+        val draft = prefs.getString("draft_json", null) ?: prefs.getString("working_draft_json", null)
         if (draft != null) {
             try {
                 val parsed = bandsFromJson(JSONObject(draft))
                 pendingDraft = EditorSnapshot(parsed.first, parsed.second)
-                pendingDraftName = prefs.getString("draft_name", null)
+                pendingDraftName = prefs.getString("draft_name", null) ?: prefs.getString("working_draft_name", null)
             } catch (_: Exception) {
-                prefs.edit().remove("draft_json").apply()
+                prefs.edit().remove("draft_json").remove("working_draft_json").apply()
             }
         }
         runCatching {
@@ -152,8 +152,8 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
 
     private fun persistDraft() {
         prefs.edit()
-            .putString("draft_json", bandsToJson(bands, preampTenths).toString())
-            .putString("draft_name", profileName)
+            .putString("working_draft_json", bandsToJson(bands, preampTenths).toString())
+            .putString("working_draft_name", profileName)
             .apply()
     }
 
@@ -239,7 +239,7 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
     fun markSaved(name: String?) {
         baseline = snapshot()
         profileName = name
-        prefs.edit().remove("draft_json").apply()
+        prefs.edit().remove("draft_json").remove("draft_name").remove("working_draft_json").remove("working_draft_name").apply()
         pendingDraft = null
         pendingDraftName = null
     }
@@ -277,14 +277,14 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         load(draft.bands, draft.preampTenths, pendingDraftName)
         pendingDraft = null
         pendingDraftName = null
-        prefs.edit().remove("draft_json").apply()
+        prefs.edit().remove("draft_json").remove("draft_name").remove("working_draft_json").remove("working_draft_name").apply()
         message = "Draft restored."
     }
 
     fun discardPendingDraft() {
         pendingDraft = null
         pendingDraftName = null
-        prefs.edit().remove("draft_json").apply()
+        prefs.edit().remove("draft_json").remove("draft_name").remove("working_draft_json").remove("working_draft_name").apply()
     }
 
     fun addCurve(curve: Curve) { curves = curves + curve }

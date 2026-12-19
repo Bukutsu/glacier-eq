@@ -66,7 +66,7 @@ internal fun EqScreen(
     var bandMenu by remember { mutableStateOf(false) }
     val exportFile = rememberExportLauncher()
     var importKind by remember { mutableStateOf(CurveKind.MEASUREMENT) }
-    val importFile = rememberImportLauncher { text ->
+    val importFile = rememberImportLauncher { text, _ ->
         scope.launch(Dispatchers.IO) {
             val curve = runCatching {
                 val points = AppStores.core.parseCurvePoints(text)
@@ -196,7 +196,7 @@ internal fun EqScreen(
 
     @Composable
     fun DraftBanner() {
-            if (editor.pendingDraft != null && !editor.dirty) editor.pendingDraft?.let { draft ->
+            if (editor.pendingDraft != null) editor.pendingDraft?.let { draft ->
                 Surface(shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth()) {
@@ -230,7 +230,9 @@ internal fun EqScreen(
     @Composable
     fun GraphOnly(modifier: Modifier = Modifier) {
         Column(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DraftBanner()
             if (settings?.showGraph != false) {
+                Box(Modifier.weight(1f)) {
                 ResponseGraph(
                     bands = editor.bands,
                     preampTenths = editor.preampTenths,
@@ -239,13 +241,23 @@ internal fun EqScreen(
                     curves = editor.curves,
                     dac = dac,
                     selected = selected,
-                    canvasModifier = Modifier.fillMaxWidth().weight(1f),
+                    canvasModifier = Modifier.fillMaxSize(),
                     onSelectBand = { editor.select(it) },
                     snapFrequency = settings?.snapIso != false,
                     onBeginBandDrag = { editor.beginTransientEdit() },
                     onBandDragLive = { index, live -> editor.editBandLive(index, live) },
                     onEndBandDrag = { editor.endTransientEdit() },
                 )
+                val visibleOverlays = editor.curves.count { it.visible }
+                if (editor.curves.isNotEmpty()) {
+                    AssistChip(
+                        onClick = { curvesDialog = true },
+                        label = { Text("${visibleOverlays} overlays") },
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+                            .semantics { contentDescription = "Curves and overlays" },
+                    )
+                }
+                }
             } else {
                 TextButton(onClick = { settings?.updateShowGraph(true) }) { Text("Show graph") }
             }
@@ -264,14 +276,7 @@ internal fun EqScreen(
                     modifier = Modifier.semantics { contentDescription = "Show flat response" },
                 )
             }
-            if (editor.curves.isNotEmpty()) {
-                AssistChip(
-                    onClick = { curvesDialog = true },
-                    label = { Text("${editor.curves.count { it.visible }} overlays") },
-                    modifier = Modifier.semantics { contentDescription = "Curves and overlays" },
-                )
-            }
-        }
+                    }
     }
 
     @Composable
@@ -305,7 +310,8 @@ internal fun EqScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            DraftBanner()
+            Text("Band ${selected + 1} · ${band.hz} Hz", style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Type", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -417,7 +423,7 @@ internal fun EqScreen(
                             }
                         }
                     } else {
-                        Box(Modifier.heightIn(max = containerHeight * 0.55f)) {
+                        Box(Modifier.heightIn(max = containerHeight * 0.45f)) {
                             Inspector(Modifier.fillMaxSize(), scrollState = inspectorScroll)
                         }
                     }
