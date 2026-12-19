@@ -307,4 +307,26 @@ fn headless_inner(cx: &mut TestAppContext) {
         window.try_find_by_label("Test Owner").is_some()
     });
     assert!(owner_listed, "owner dropdown should list cached owners");
+
+    // Device chooser intro wraps inside the modal (needs 2+ devices to
+    // open the chooser; skipped silently when it auto-connects instead).
+    click_label(&mut vcx2, "Close Add a curve");
+    draw(&mut vcx2);
+    click_label(&mut vcx2, "Device");
+    draw(&mut vcx2);
+    click_label(&mut vcx2, "Connect DAC");
+    draw(&mut vcx2);
+    draw(&mut vcx2);
+    let intro_height = vcx2.update(|window, app| {
+        window.render_frame(app);
+        window
+            .try_find("device-chooser-intro")
+            .map(|snapshot| snapshot.bounds().size.height)
+    });
+    if let Some(height) = intro_height {
+        assert!(
+            height >= px(36.),
+            "chooser intro should wrap to at least two lines, height {height:?}"
+        );
+    }
 }

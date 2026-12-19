@@ -399,7 +399,6 @@ impl GlacierApp {
 
     fn render_device_section_content(&self, cx: &mut Context<Self>) -> Div {
         let heading = div()
-            .mt(px(16.))
             .text_size(px(TYPE_BODY))
             .font_semibold()
             .line_height(relative(1.4))

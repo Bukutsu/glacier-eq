@@ -52,7 +52,9 @@ pub fn set_palette(palette: Palette) {
 /// overflow scroll calls are banned outside this function (enforced by
 /// scripts/check-scrolling.sh).
 pub fn v_scroll(id: &'static str) -> Scrollable<Stateful<Div>> {
-    div().id(id).flex_col().overflow_y_scrollbar().id(id)
+    // .flex() is required: div() defaults to display Block, where flex
+    // gap is ignored (children stack tight with no spacing).
+    div().id(id).flex().flex_col().overflow_y_scrollbar().id(id)
 }
 
 pub fn current_theme_id() -> &'static str {

@@ -2511,7 +2511,9 @@ impl GlacierApp {
                             .w_full()
                             .flex_1()
                             .min_h(px(0.))
-                            .p(px(16.))
+                            .pt(px(12.))
+                            .pb(px(24.))
+                            .px(px(24.))
                             .gap(px(16.))
                             .child(
                                 h_flex()
@@ -2525,8 +2527,11 @@ impl GlacierApp {
                                     )
                                     .child(
                                         div()
+                                            .id("device-chooser-intro")
+                                            .test_support()
                                             .flex_1()
-                                            .text_size(px(TYPE_LABEL))
+                                            .min_w(px(0.))
+                                            .text_size(px(TYPE_BODY))
                                             .line_height(relative(1.5))
                                             .text_color(muted)
                                             .child(intro),
