@@ -11,13 +11,17 @@ use glacier_core::profiles::ProfileStore;
 use super::*;
 use crate::eq::format_db;
 
+pub(super) fn profile_store() -> Result<ProfileStore, String> {
+    ProfileStore::new(settings::data_dir()?)
+}
+
 pub(super) fn load_profile_list() -> Vec<StoredProfile> {
     let mut list = vec![StoredProfile {
         name: DEFAULT_PROFILE_NAME.to_string(),
         data: default_peq(),
         modified: None,
     }];
-    match ProfileStore::default_location() {
+    match profile_store() {
         Ok(store) => match store.list_detailed() {
             Ok((stored, warnings)) => {
                 for warning in warnings {
@@ -68,20 +72,8 @@ fn paste_profile_name(headphone_name: Option<String>, translator: &Translator) -
 }
 
 fn save_profile_store(name: &str, peq: &PEQData) -> Result<(), String> {
-    let store = ProfileStore::default_location()?;
+    let store = profile_store()?;
     store.save(name, peq)
-}
-
-fn open_profiles_folder() {
-    if let Ok(store) = ProfileStore::default_location() {
-        let directory = store.directory().to_path_buf();
-        let program = if cfg!(target_os = "windows") {
-            "explorer"
-        } else {
-            "xdg-open"
-        };
-        let _ = std::process::Command::new(program).arg(directory).spawn();
-    }
 }
 
 fn sanitized_export_name(name: &str) -> String {
@@ -322,7 +314,7 @@ impl GlacierApp {
     ) {
         let deleted_key = profile_identity_key(name);
         let was_selected = profile_identity_key(&self.selected_preset) == deleted_key;
-        let result = ProfileStore::default_location().and_then(|store| store.delete(name));
+        let result = profile_store().and_then(|store| store.delete(name));
         if let Err(error) = result {
             eprintln!("glacier-eq-gpui: failed to delete profile: {error}");
             self.show_toast(
@@ -396,7 +388,7 @@ impl GlacierApp {
         };
         let to = self.rename_name_value(cx).trim().to_string();
         let old_key = profile_identity_key(&from);
-        let result = ProfileStore::default_location().and_then(|store| store.rename(&from, &to));
+        let result = profile_store().and_then(|store| store.rename(&from, &to));
         if let Err(error) = result {
             eprintln!("glacier-eq-gpui: failed to rename profile: {error}");
             self.show_toast(
@@ -606,12 +598,12 @@ impl GlacierApp {
             let Ok(Ok(Some(path))) = receiver.await else {
                 return;
             };
-            let write_result = std::fs::write(&path, text);
+            let write_result = crate::fsutil::atomic_write(&path, text.as_bytes());
             let _ = this.update_in(cx, |this, _window, cx| {
                 if let Err(error) = write_result {
                     eprintln!("glacier-eq-gpui: failed to export EQ file: {error}");
                     this.show_toast(
-                        this.tr_args("editor:export.failed", &[("error", &error.to_string())]),
+                        this.tr_args("editor:export.failed", &[("error", &error)]),
                         ToastKind::Error,
                         cx,
                     );
@@ -659,16 +651,17 @@ impl GlacierApp {
                 .file_stem()
                 .map(|stem| stem.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let content = std::fs::read_to_string(&path);
+            let content = cx
+                .background_executor()
+                .spawn(async move { crate::textfile::read_import_file(&path) })
+                .await;
             let _ = this.update_in(cx, |this, window, cx| match content {
                 Ok(content) => {
                     this.import_autoeq_text(&content, Some(fallback_name), window, cx);
                 }
                 Err(error) => {
-                    let message = this.tr_args(
-                        "library:profilesView.failedToImport",
-                        &[("error", &error.to_string())],
-                    );
+                    let message =
+                        this.tr_args("library:profilesView.failedToImport", &[("error", &error)]);
                     this.show_toast(message, ToastKind::Error, cx);
                 }
             });
@@ -1938,7 +1931,11 @@ impl GlacierApp {
                                     .px(px(10.))
                                     .rounded(px(6.))
                                     .accessibility_label(open_label.clone())
-                                    .on_click(|_, _, _| open_profiles_folder())
+                                    .on_click(|_, _, cx| {
+                                        if let Ok(store) = profile_store() {
+                                            cx.open_with_system(store.directory());
+                                        }
+                                    })
                                     .child(
                                         h_flex()
                                             .items_center()

@@ -425,25 +425,44 @@ impl SimDevice {
         self.peq.clone()
     }
 
-    pub fn write_eq(&mut self, peq: &PEQData, save: bool, destination_slot: Option<u8>) -> PEQData {
+    pub fn write_eq(
+        &mut self,
+        peq: &PEQData,
+        save: bool,
+        destination_slot: Option<u8>,
+    ) -> Result<PEQData, String> {
         let mut incoming = peq.clone();
         incoming.filters.truncate(self.capabilities.num_bands);
         let normalized = normalize_to_caps(incoming, &self.capabilities);
+        let slot = if save && !self.user_eq_slots.is_empty() {
+            let requested = match destination_slot {
+                Some(slot) => {
+                    if !self.user_eq_slots.contains(&slot) {
+                        return Err("Invalid user EQ bank for this preview".to_string());
+                    }
+                    slot
+                }
+                None => {
+                    if self.user_eq_slots.contains(&self.melody.preset) {
+                        self.melody.preset
+                    } else {
+                        self.user_eq_slots[0]
+                    }
+                }
+            };
+            Some(requested)
+        } else {
+            None
+        };
         self.peq = normalized.clone();
         if save {
             self.saved_peq = normalized.clone();
-            if !self.user_eq_slots.is_empty() {
-                let requested = destination_slot.unwrap_or(self.melody.preset);
-                let slot = if self.user_eq_slots.contains(&requested) {
-                    requested
-                } else {
-                    self.user_eq_slots[0]
-                };
+            if let Some(slot) = slot {
                 self.melody.preset = slot;
-                self.melody.banks.insert(slot, normalized);
+                self.melody.banks.insert(slot, normalized.clone());
             }
         }
-        self.peq.clone()
+        Ok(normalized)
     }
 
     /// Volatile preview update; leaves the stored EQ and banks untouched.
@@ -673,30 +692,46 @@ impl SimDevice {
         Ok(self.dawn.clone())
     }
 
-    pub fn reset_eq(&mut self) {
-        self.reset_eq_with_slots(None, None);
+    pub fn reset_eq(&mut self) -> Result<(), String> {
+        self.reset_eq_with_slots(None, None)
     }
 
-    pub fn reset_eq_with_slots(&mut self, melody_slot: Option<u8>, fiio_slot: Option<u8>) {
-        if self.controls == Some(Controls::Melody)
-            && let Some(slot) = melody_slot
-        {
-            self.melody.preset = slot;
-        }
-        if let Some(slot) = fiio_slot
-            && self.user_eq_slots.contains(&slot)
-        {
-            self.melody.preset = slot;
-            if let Some(bank) = self.melody.banks.get(&slot) {
-                self.peq = bank.clone();
+    pub fn reset_eq_with_slots(
+        &mut self,
+        melody_slot: Option<u8>,
+        fiio_slot: Option<u8>,
+    ) -> Result<(), String> {
+        let destination_slot = if self.controls == Some(Controls::Melody) {
+            let slot = melody_slot.unwrap_or(self.melody.preset);
+            self.melody_preset(Some(i32::from(slot)))?;
+            if self.user_eq_slots.contains(&slot) {
+                Some(slot)
+            } else {
+                self.user_eq_slots.first().copied()
             }
-        }
+        } else if let Some(slot) = fiio_slot {
+            if !self.user_eq_slots.contains(&slot) {
+                return Err("Invalid user EQ bank for this preview".to_string());
+            }
+            self.melody.preset = slot;
+            let bank = self
+                .melody
+                .banks
+                .get(&slot)
+                .cloned()
+                .unwrap_or_else(|| default_peq(&self.capabilities));
+            self.peq = bank;
+            Some(slot)
+        } else {
+            None
+        };
         let mut peq = self.read_eq();
         peq.global_gain = 0.0;
         for filter in &mut peq.filters {
             filter.gain = 0.0;
         }
-        self.write_eq(&peq, true, None);
+        self.write_eq(&peq, true, destination_slot)?;
+        Ok(())
     }
 
     pub fn cayin_reset(&mut self, factory: bool) -> Result<(), String> {
@@ -704,7 +739,7 @@ impl SimDevice {
             return Err("cayin preview required".into());
         }
         if factory {
-            self.reset_eq();
+            self.reset_eq()?;
         }
         self.reset_controls();
         Ok(())
@@ -725,9 +760,10 @@ impl SimDevice {
         }
     }
 
-    pub fn factory_reset(&mut self) {
-        self.reset_eq_with_slots(None, None);
+    pub fn factory_reset(&mut self) -> Result<(), String> {
+        self.reset_eq_with_slots(None, None)?;
         self.reset_controls();
+        Ok(())
     }
 }
 
@@ -760,12 +796,12 @@ mod tests {
         peq.filters[0].gain = 30.0;
         peq.filters[0].q = 40.0;
         peq.global_gain = 30.0;
-        let written = device.write_eq(&peq, true, None);
+        let written = device.write_eq(&peq, true, None).unwrap();
         assert_eq!(written.filters[0].gain, 16.0);
         assert_eq!(written.filters[0].q, 10.0);
         assert_eq!(written.global_gain, 16.0);
         assert_eq!(device.saved_peq, written);
-        device.reset_eq();
+        device.reset_eq().unwrap();
         assert_eq!(device.read_eq().global_gain, 0.0);
         assert!(device.read_eq().filters.iter().all(|f| f.gain == 0.0));
     }
@@ -820,13 +856,13 @@ mod tests {
         let mut modified = device.peq.clone();
         modified.global_gain = 1.0;
         modified.filters[0].gain = 5.0;
-        let committed = device.write_eq(&modified, true, Some(161));
+        let committed = device.write_eq(&modified, true, Some(161)).unwrap();
         assert_eq!(device.melody.preset, 161);
         device.melody_preset(Some(162)).unwrap();
         assert_eq!(device.melody.preset, 162);
         device.melody_preset(Some(161)).unwrap();
         assert_eq!(device.read_eq(), committed);
-        device.reset_eq_with_slots(Some(161), None);
+        device.reset_eq_with_slots(Some(161), None).unwrap();
         assert!(
             device
                 .read_eq()
@@ -835,6 +871,26 @@ mod tests {
                 .all(|filter| filter.gain == 0.0)
         );
         assert_eq!(device.read_eq().global_gain, 0.0);
+    }
+
+    #[test]
+    fn melody_reset_flattens_target_bank_and_rejects_invalid_slots() {
+        let mut device = SimDevice::catalog_previews()
+            .into_iter()
+            .find(|device| device.profile_name == "SNOWSKY Melody")
+            .expect("Melody preview");
+        let mut bank161 = device.read_eq();
+        bank161.filters[0].freq = 777;
+        bank161.filters[0].gain = 5.0;
+        device.write_eq(&bank161, true, Some(161)).unwrap();
+        device.melody_preset(Some(160)).unwrap();
+        device.reset_eq_with_slots(Some(161), None).unwrap();
+        let stored = device.melody.banks.get(&161).unwrap();
+        assert_eq!(stored.filters[0].freq, 777);
+        assert_eq!(stored.filters[0].gain, 0.0);
+        let before = device.melody.banks.get(&160).cloned();
+        assert!(device.write_eq(&device.read_eq(), true, Some(7)).is_err());
+        assert_eq!(device.melody.banks.get(&160), before.as_ref());
     }
 
     #[test]

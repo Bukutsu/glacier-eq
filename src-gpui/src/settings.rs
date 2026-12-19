@@ -12,47 +12,54 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use fs2::FileExt;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
 const APP_IDENTIFIER: &str = "com.bukutsu.glaciereq";
 const MAX_SETTINGS_BYTES: u64 = 1 << 20;
 
-fn default_auto_pull_on_connect() -> bool {
-    true
-}
-
 fn default_theme() -> String {
     "tokyo-night".to_string()
 }
 
-fn default_snap_to_iso_frequencies() -> bool {
-    true
+const KNOWN_THEMES: &[&str] = &[
+    "auto",
+    "tokyo-night",
+    "tokyo-night-storm",
+    "tokyo-night-day",
+    "nord",
+    "dracula",
+    "gruvbox",
+    "catppuccin-mocha",
+    "catppuccin-latte",
+    "material-you",
+];
+
+fn migrate_theme(theme: &str) -> &str {
+    match theme {
+        "glacier" => "tokyo-night",
+        "glacier-light" => "tokyo-night-day",
+        other => other,
+    }
 }
 
-fn default_floating_graph_preview() -> bool {
-    true
+fn is_known_theme(theme: &str) -> bool {
+    KNOWN_THEMES.contains(&theme)
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct AppSettings {
-    #[serde(default = "default_auto_pull_on_connect")]
     pub auto_pull_on_connect: bool,
-    #[serde(default)]
     pub skip_push_verification: bool,
-    #[serde(default)]
     pub live_apply: bool,
-    #[serde(default = "default_theme")]
     pub theme: String,
-    #[serde(default = "default_snap_to_iso_frequencies")]
     pub snap_to_iso_frequencies: bool,
-    #[serde(default = "default_floating_graph_preview")]
     pub floating_graph_preview: bool,
     /// GPUI-migrated UI preferences live under keys the Tauri settings
     /// struct preserves verbatim in its flattened `extra` map.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub graph_view_mode: Option<String>,
     #[serde(flatten)]
     pub extra: JsonMap<String, JsonValue>,
@@ -113,7 +120,7 @@ impl AppSettings {
         let result = (|| {
             let content = serde_json::to_string_pretty(self)
                 .map_err(|error| format!("Failed to serialize settings: {error}"))?;
-            atomic_write(&path, content.as_bytes())
+            crate::fsutil::atomic_write(&path, content.as_bytes())
         })();
         let _ = lock.unlock();
         result
@@ -139,27 +146,47 @@ fn default_data_dir() -> Result<PathBuf, String> {
         let base = std::env::var_os("APPDATA")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
             .ok_or_else(|| {
-                "APPDATA is not set; cannot resolve Glacier EQ data directory".to_string()
+                "APPDATA is not set or is not absolute; cannot resolve Glacier EQ data directory"
+                    .to_string()
             })?;
         Ok(base.join(APP_IDENTIFIER))
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let base = std::env::var_os("XDG_DATA_HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME")
-                    .filter(|value| !value.is_empty())
-                    .map(|home| PathBuf::from(home).join(".local/share"))
-            })
-            .ok_or_else(|| {
-                "Neither XDG_DATA_HOME nor HOME is set; cannot resolve Glacier EQ data directory"
-                    .to_string()
-            })?;
-        Ok(base.join(APP_IDENTIFIER))
+        resolve_unix_data_dir(APP_IDENTIFIER)
     }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn resolve_unix_data_dir(identifier: &str) -> Result<PathBuf, String> {
+    let xdg = std::env::var_os("XDG_DATA_HOME");
+    let home = std::env::var_os("HOME");
+    resolve_unix_data_dir_from(identifier, xdg.as_deref(), home.as_deref())
+}
+
+#[cfg(any(not(target_os = "windows"), test))]
+fn resolve_unix_data_dir_from(
+    identifier: &str,
+    xdg: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
+) -> Result<PathBuf, String> {
+    let xdg = xdg
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute());
+    let home = home
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute());
+    let base = xdg
+        .or_else(|| home.map(|home| home.join(".local/share")))
+        .ok_or_else(|| {
+            "Neither XDG_DATA_HOME nor absolute HOME is set; cannot resolve Glacier EQ data directory"
+                .to_string()
+        })?;
+    Ok(base.join(identifier))
 }
 
 pub fn settings_path() -> Result<PathBuf, String> {
@@ -242,25 +269,204 @@ pub fn udev_status() -> UdevStatus {
 }
 
 fn load_settings_from_path(path: &Path) -> AppSettings {
-    match read_settings(path) {
-        Ok(loaded) => loaded,
-        Err(error) => {
-            if let Ok(bytes) = fs::read(path) {
-                match preserve_settings_backup(path, &bytes) {
-                    Ok(backup) => eprintln!(
-                        "glacier-eq-gpui: using default settings ({error}); original preserved at {}",
-                        backup.display()
-                    ),
-                    Err(backup_error) => eprintln!(
-                        "glacier-eq-gpui: using default settings ({error}); failed to back up original: {backup_error}"
-                    ),
-                }
-            } else {
-                eprintln!("glacier-eq-gpui: using default settings: {error}");
+    match read_settings_recovering(path) {
+        Ok((loaded, recovery)) => {
+            if let Some(notice) = recovery {
+                eprintln!("glacier-eq-gpui: {notice}");
+                crate::diagnostics::record(crate::diagnostics::Level::Warn, "storage", notice);
             }
+            loaded
+        }
+        Err(error) => {
+            eprintln!("glacier-eq-gpui: using default settings: {error}");
+            crate::diagnostics::record(
+                crate::diagnostics::Level::Error,
+                "storage",
+                format!("Settings load failed; using defaults: {error}"),
+            );
             AppSettings::default()
         }
     }
+}
+
+fn read_settings_recovering(path: &Path) -> Result<(AppSettings, Option<String>), String> {
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok((AppSettings::default(), None));
+        }
+        Err(error) => return Err(format!("Failed to open settings file: {error}")),
+    };
+    if file
+        .metadata()
+        .map_err(|error| format!("Failed to inspect settings file: {error}"))?
+        .len()
+        > MAX_SETTINGS_BYTES
+    {
+        drop(file);
+        recover_oversized_settings(path)?;
+        return Ok((
+            AppSettings::default(),
+            Some(
+                "Settings file exceeded 1 MiB and was replaced with defaults; the original was preserved as a backup."
+                    .into(),
+            ),
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_SETTINGS_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Failed to read settings file: {error}"))?;
+    if bytes.len() as u64 > MAX_SETTINGS_BYTES {
+        recover_oversized_settings(path)?;
+        return Ok((
+            AppSettings::default(),
+            Some(
+                "Settings file exceeded 1 MiB and was replaced with defaults; the original was preserved as a backup."
+                    .into(),
+            ),
+        ));
+    }
+    let content = match String::from_utf8(bytes) {
+        Ok(content) => content,
+        Err(error) => {
+            let bytes = error.into_bytes();
+            preserve_settings_backup(path, &bytes)?;
+            let defaults = AppSettings::default();
+            write_recovered_settings(path, &defaults)?;
+            return Ok((
+                defaults,
+                Some(
+                    "Settings contained invalid UTF-8 and were replaced with defaults; the original was preserved as a backup."
+                        .into(),
+                ),
+            ));
+        }
+    };
+    let value: JsonValue = match serde_json::from_str(&content) {
+        Ok(value) => value,
+        Err(error) => {
+            preserve_settings_backup(path, content.as_bytes())?;
+            let defaults = AppSettings::default();
+            write_recovered_settings(path, &defaults)?;
+            return Ok((
+                defaults,
+                Some(format!(
+                    "Settings JSON was unreadable and was replaced with defaults; the original was preserved as a backup. ({error})"
+                )),
+            ));
+        }
+    };
+    let JsonValue::Object(values) = value else {
+        preserve_settings_backup(path, content.as_bytes())?;
+        let defaults = AppSettings::default();
+        write_recovered_settings(path, &defaults)?;
+        return Ok((
+            defaults,
+            Some(
+                "Settings JSON was not an object and was replaced with defaults; the original was preserved as a backup."
+                    .into(),
+            ),
+        ));
+    };
+    let (settings, malformed) = parse_settings_values(values);
+    if malformed {
+        preserve_settings_backup(path, content.as_bytes())?;
+        write_recovered_settings(path, &settings)?;
+        return Ok((
+            settings,
+            Some(
+                "Settings contained invalid fields and were replaced with a valid copy; the original was preserved as a backup."
+                    .into(),
+            ),
+        ));
+    }
+    Ok((settings, None))
+}
+
+fn parse_settings_values(mut values: JsonMap<String, JsonValue>) -> (AppSettings, bool) {
+    let mut settings = AppSettings::default();
+    let mut malformed = false;
+    for (field, target) in [
+        ("auto_pull_on_connect", &mut settings.auto_pull_on_connect),
+        (
+            "skip_push_verification",
+            &mut settings.skip_push_verification,
+        ),
+        ("live_apply", &mut settings.live_apply),
+        (
+            "snap_to_iso_frequencies",
+            &mut settings.snap_to_iso_frequencies,
+        ),
+        (
+            "floating_graph_preview",
+            &mut settings.floating_graph_preview,
+        ),
+    ] {
+        if let Some(value) = values.remove(field) {
+            if let Some(valid) = value.as_bool() {
+                *target = valid;
+            } else {
+                malformed = true;
+            }
+        }
+    }
+    if let Some(value) = values.remove("theme") {
+        if let Some(theme) = value.as_str() {
+            let migrated = migrate_theme(theme);
+            if is_known_theme(migrated) {
+                settings.theme = migrated.to_string();
+            } else {
+                // Unknown names stay intact for newer/forked builds, matching
+                // Tauri's extra-map preservation.
+                settings.theme = theme.to_string();
+            }
+        } else {
+            malformed = true;
+        }
+    }
+    if let Some(value) = values.remove("language") {
+        match value {
+            JsonValue::String(language) => settings.language = Some(language),
+            other => {
+                values.insert("language".to_string(), other);
+            }
+        }
+    }
+    if let Some(value) = values.remove("graph_view_mode") {
+        match value {
+            JsonValue::String(mode) => settings.graph_view_mode = Some(mode),
+            other => {
+                values.insert("graph_view_mode".to_string(), other);
+            }
+        }
+    }
+    settings.extra = values;
+    (settings, malformed)
+}
+
+#[cfg(test)]
+fn parse_settings_str(content: &str) -> Result<AppSettings, String> {
+    let value: JsonValue = serde_json::from_str(content).map_err(|error| error.to_string())?;
+    let JsonValue::Object(values) = value else {
+        return Err("settings JSON was not an object".to_string());
+    };
+    let (settings, _) = parse_settings_values(values);
+    Ok(settings)
+}
+
+fn write_recovered_settings(path: &Path, settings: &AppSettings) -> Result<(), String> {
+    let sanitized = serde_json::to_vec_pretty(settings)
+        .map_err(|error| format!("Failed to serialize recovered settings: {error}"))?;
+    crate::fsutil::atomic_write(path, &sanitized)
+}
+
+fn recover_oversized_settings(path: &Path) -> Result<(), String> {
+    let backup = next_settings_backup(path);
+    fs::rename(path, &backup)
+        .map_err(|error| format!("Failed to preserve oversized settings: {error}"))?;
+    let defaults = AppSettings::default();
+    write_recovered_settings(path, &defaults)
 }
 
 fn next_settings_backup(path: &Path) -> PathBuf {
@@ -288,55 +494,6 @@ fn preserve_settings_backup(path: &Path, bytes: &[u8]) -> Result<PathBuf, String
         .and_then(|_| file.sync_all())
         .map_err(|error| format!("Failed to write settings backup: {error}"))?;
     Ok(backup)
-}
-
-fn read_settings(path: &Path) -> Result<AppSettings, String> {
-    let file = match fs::File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(AppSettings::default());
-        }
-        Err(error) => return Err(format!("Failed to open settings file: {error}")),
-    };
-    let mut bytes = Vec::new();
-    file.take(MAX_SETTINGS_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| format!("Failed to read settings file: {error}"))?;
-    if bytes.len() as u64 > MAX_SETTINGS_BYTES {
-        return Err("Settings file exceeded 1 MiB and was replaced with defaults".to_string());
-    }
-    let content = String::from_utf8(bytes)
-        .map_err(|error| format!("Settings file is not valid UTF-8: {error}"))?;
-    serde_json::from_str(&content).map_err(|error| format!("Settings file is unreadable: {error}"))
-}
-
-fn atomic_write(path: &Path, contents: &[u8]) -> Result<(), String> {
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let temporary = path.with_file_name(format!(".glacier-eq-atomic-{nonce}.tmp"));
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
-        .map_err(|error| format!("Failed to write temporary file: {error}"))?;
-    if let Err(error) = file.write_all(contents).and_then(|_| file.sync_all()) {
-        let _ = fs::remove_file(&temporary);
-        return Err(format!("Failed to write settings: {error}"));
-    }
-    drop(file);
-    if let Err(error) = fs::rename(&temporary, path) {
-        let _ = fs::remove_file(&temporary);
-        return Err(format!("Failed to replace settings file: {error}"));
-    }
-    #[cfg(unix)]
-    if let Some(parent) = path.parent()
-        && let Ok(directory) = fs::File::open(parent)
-    {
-        let _ = directory.sync_all();
-    }
-    Ok(())
 }
 
 #[cfg(target_os = "linux")]
@@ -538,7 +695,7 @@ mod tests {
 
     #[test]
     fn unknown_fields_round_trip_through_extra() {
-        let parsed: AppSettings = serde_json::from_str(
+        let parsed = parse_settings_str(
             r#"{"theme":"nord","futureSetting":{"a":1},"language":"de","graph_view_mode":"level"}"#,
         )
         .unwrap();
@@ -547,7 +704,7 @@ mod tests {
         assert_eq!(parsed.graph_view_mode(), "level");
         assert!(parsed.extra.contains_key("futureSetting"));
         let encoded = serde_json::to_string(&parsed).unwrap();
-        let reparsed: AppSettings = serde_json::from_str(&encoded).unwrap();
+        let reparsed = parse_settings_str(&encoded).unwrap();
         assert!(reparsed.extra.contains_key("futureSetting"));
         assert_eq!(reparsed.language_preference(), "de");
     }
@@ -575,5 +732,96 @@ mod tests {
         assert_eq!(backups.len(), 1);
         assert_eq!(fs::read(backups[0].path()).unwrap(), b"{not valid json");
         let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn malformed_field_recovers_per_field_and_keeps_extra_keys() {
+        let directory = std::env::temp_dir().join(format!(
+            "glacier-eq-settings-malformed-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("settings.json");
+        fs::write(
+            &path,
+            r#"{"live_apply":"yes","theme":"nord","language":"de","tauriOnlyFutureKey":{"a":1}}"#,
+        )
+        .unwrap();
+        let loaded = load_settings_from_path(&path);
+        assert!(!loaded.live_apply);
+        assert_eq!(loaded.theme, "nord");
+        assert_eq!(loaded.language_preference(), "de");
+        assert!(loaded.extra.contains_key("tauriOnlyFutureKey"));
+        let saved: JsonValue = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(saved["theme"], "nord");
+        assert_eq!(saved["language"], "de");
+        assert_eq!(saved["live_apply"], false);
+        assert_eq!(saved["tauriOnlyFutureKey"]["a"], 1);
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn oversized_settings_are_renamed_not_read_into_memory() {
+        let directory = std::env::temp_dir().join(format!(
+            "glacier-eq-settings-large-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("settings.json");
+        let file = fs::File::create(&path).unwrap();
+        file.set_len(MAX_SETTINGS_BYTES + 1).unwrap();
+        drop(file);
+        let loaded = load_settings_from_path(&path);
+        assert!(loaded.auto_pull_on_connect);
+        let backups: Vec<_> = fs::read_dir(&directory)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("settings.json.bak.")
+            })
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(
+            fs::metadata(backups[0].path()).unwrap().len(),
+            MAX_SETTINGS_BYTES + 1
+        );
+        assert!(path.is_file());
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn unix_data_dir_ignores_empty_and_relative_xdg() {
+        let empty = std::ffi::OsStr::new("");
+        let relative = std::ffi::OsStr::new("relative-data");
+        let home = std::ffi::OsStr::new("/home/tester");
+        assert_eq!(
+            resolve_unix_data_dir_from("com.bukutsu.glaciereq", Some(empty), Some(home)).unwrap(),
+            PathBuf::from("/home/tester/.local/share/com.bukutsu.glaciereq")
+        );
+        assert_eq!(
+            resolve_unix_data_dir_from("com.bukutsu.glaciereq", Some(relative), Some(home))
+                .unwrap(),
+            PathBuf::from("/home/tester/.local/share/com.bukutsu.glaciereq")
+        );
+        assert_eq!(
+            resolve_unix_data_dir_from(
+                "com.bukutsu.glaciereq",
+                Some(std::ffi::OsStr::new("/tmp/xdg")),
+                Some(home),
+            )
+            .unwrap(),
+            PathBuf::from("/tmp/xdg/com.bukutsu.glaciereq")
+        );
     }
 }

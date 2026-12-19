@@ -8,7 +8,7 @@
 //! can replace themselves; development and unknown builds stay unsupported.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,12 +16,15 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use minisign_verify::{PublicKey, Signature};
+use semver::Version;
 use serde_json::Value;
 
 use crate::settings;
 
 pub const UPDATE_ENDPOINT: &str =
-    "https://github.com/Bukutsu/glacier-eq/releases/latest/download/latest.json";
+    "https://github.com/Bukutsu/glacier-eq/releases/latest/download/latest-gpui.json";
+const MAX_UPDATE_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_FEED_BYTES: u64 = 1024 * 1024;
 /// Public key from src-tauri/tauri.conf.json (minisign key id 9411C90E8264B780).
 const UPDATE_PUBLIC_KEY: &str = "RWSAt2SCDskRlP6kLxuRjo3xOQAhS50pxOV4fxXvrvzgTtZMyUScsXRD";
 
@@ -54,54 +57,140 @@ pub struct UpdateSupport {
 }
 
 pub fn detect_support() -> UpdateSupport {
-    let override_kind = std::env::var("GLACIER_EQ_UPDATE_KIND").ok();
-    let build_kind = option_env!("GLACIER_EQ_UPDATE_KIND");
-    let kind = override_kind.as_deref().or(build_kind);
-    match kind {
+    if cfg!(debug_assertions) {
+        return UpdateSupport {
+            supported: false,
+            reason: Some(UnsupportedReason::Unpackaged),
+            kind: None,
+        };
+    }
+    match option_env!("GLACIER_EQ_UPDATE_KIND") {
         Some("system") => UpdateSupport {
             supported: false,
             reason: Some(UnsupportedReason::SystemPackage),
             kind: None,
         },
-        Some("appimage") => UpdateSupport {
+        Some("appimage") if running_appimage_target().is_ok() => UpdateSupport {
             supported: true,
             reason: None,
             kind: Some(UpdateKind::AppImage),
         },
-        Some("nsis") => UpdateSupport {
+        Some("nsis") if cfg!(target_os = "windows") => UpdateSupport {
             supported: true,
             reason: None,
             kind: Some(UpdateKind::Nsis),
         },
-        _ => {
-            if !cfg!(debug_assertions) {
-                #[cfg(target_os = "linux")]
-                {
-                    if std::env::var_os("APPIMAGE")
-                        .filter(|value| !value.is_empty())
-                        .is_some_and(|path| Path::new(&path).is_file())
-                    {
-                        return UpdateSupport {
-                            supported: true,
-                            reason: None,
-                            kind: Some(UpdateKind::AppImage),
-                        };
-                    }
-                }
-            }
-            UpdateSupport {
-                supported: false,
-                reason: Some(UnsupportedReason::Unpackaged),
-                kind: None,
+        _ => UpdateSupport {
+            supported: false,
+            reason: Some(UnsupportedReason::Unpackaged),
+            kind: None,
+        },
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn running_appimage_target() -> Result<PathBuf, String> {
+    let appimage = std::env::var_os("APPIMAGE")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| "APPIMAGE is not set; cannot locate the installed AppImage".to_string())?;
+    let appdir = std::env::var_os("APPDIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| {
+            "APPDIR is not set; this process is not running from an AppImage".to_string()
+        })?;
+    let appdir =
+        fs::canonicalize(&appdir).map_err(|error| format!("Could not resolve APPDIR: {error}"))?;
+    let executable = std::env::current_exe()
+        .map_err(|error| format!("Could not resolve current executable: {error}"))?;
+    let executable = fs::canonicalize(&executable)
+        .map_err(|error| format!("Could not resolve current executable: {error}"))?;
+    verify_appimage_layout(&appdir, &executable)?;
+    let metadata =
+        fs::metadata(&appimage).map_err(|error| format!("APPIMAGE is not accessible: {error}"))?;
+    if !metadata.is_file() {
+        return Err("APPIMAGE does not point to a regular file".to_string());
+    }
+    verify_appimage_mount(&appdir, &appimage)?;
+    Ok(appimage)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn verify_appimage_layout(appdir: &Path, executable: &Path) -> Result<(), String> {
+    if executable.starts_with(appdir) {
+        Ok(())
+    } else {
+        Err("APPIMAGE/APPDIR do not belong to the running process".to_string())
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn verify_appimage_mount(appdir: &Path, appimage: &Path) -> Result<(), String> {
+    let mountinfo = fs::read_to_string("/proc/self/mountinfo")
+        .map_err(|error| format!("Could not inspect process mounts: {error}"))?;
+    let source = mountinfo_source_for(appdir, &mountinfo)
+        .ok_or_else(|| "Could not verify the running AppImage mount".to_string())?;
+    let source = fs::canonicalize(&source)
+        .map_err(|error| format!("Could not resolve AppImage mount source: {error}"))?;
+    let target = fs::canonicalize(appimage)
+        .map_err(|error| format!("Could not resolve APPIMAGE: {error}"))?;
+    if source == target {
+        Ok(())
+    } else {
+        Err("APPIMAGE does not match the running AppImage mount".to_string())
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn decode_mount_path(field: &str) -> String {
+    let mut bytes = Vec::with_capacity(field.len());
+    let raw = field.as_bytes();
+    let mut index = 0;
+    while index < raw.len() {
+        if raw[index] == b'\\' && index + 3 < raw.len() {
+            let digits = &raw[index + 1..index + 4];
+            if digits.iter().all(|byte| (b'0'..=b'7').contains(byte)) {
+                let value = (digits[0] - b'0') * 64 + (digits[1] - b'0') * 8 + (digits[2] - b'0');
+                bytes.push(value);
+                index += 4;
+                continue;
             }
         }
+        bytes.push(raw[index]);
+        index += 1;
     }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn mountinfo_source_for(appdir: &Path, mountinfo: &str) -> Option<PathBuf> {
+    let target = decode_mount_path(appdir.to_string_lossy().as_ref());
+    for line in mountinfo.lines() {
+        let Some((left, right)) = line.split_once(" - ") else {
+            continue;
+        };
+        let Some(mount_point) = left.split_whitespace().nth(4) else {
+            continue;
+        };
+        if decode_mount_path(mount_point) != target {
+            continue;
+        }
+        let source = right.split_whitespace().nth(1)?;
+        return Some(PathBuf::from(decode_mount_path(source)));
+    }
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+fn running_appimage_target() -> Result<PathBuf, String> {
+    Err("AppImage updates are only supported on Linux".to_string())
 }
 
 fn platform_key(kind: UpdateKind) -> &'static str {
     match kind {
-        UpdateKind::AppImage => "linux-x86_64-appimage",
-        UpdateKind::Nsis => "windows-x86_64-nsis",
+        UpdateKind::AppImage => "linux-x86_64-gpui-appimage",
+        UpdateKind::Nsis => "windows-x86_64-gpui-nsis",
     }
 }
 
@@ -154,43 +243,17 @@ impl UpdateProgress {
     }
 }
 
-fn parse_version(version: &str) -> Option<(u64, u64, u64, Option<String>)> {
-    let trimmed = version.trim().trim_start_matches('v');
-    let (core, pre) = match trimmed.split_once('-') {
-        Some((core, pre)) => (core, Some(pre.to_string())),
-        None => (trimmed, None),
-    };
-    let mut parts = core.split('.');
-    let major = parts.next()?.parse().ok()?;
-    let minor = parts.next()?.parse().ok()?;
-    let patch = parts.next()?.parse().ok()?;
-    if parts.next().is_some() {
-        return None;
-    }
-    Some((major, minor, patch, pre))
+fn parse_version(version: &str) -> Option<Version> {
+    Version::parse(version.trim().trim_start_matches('v')).ok()
 }
 
-/// True when `candidate` is strictly newer than `current`.
+/// True when candidate is strictly newer than current under SemVer precedence.
 pub fn is_newer_version(candidate: &str, current: &str) -> bool {
     let (Some(candidate), Some(current)) = (parse_version(candidate), parse_version(current))
     else {
         return false;
     };
-    if candidate.0 != current.0 {
-        return candidate.0 > current.0;
-    }
-    if candidate.1 != current.1 {
-        return candidate.1 > current.1;
-    }
-    if candidate.2 != current.2 {
-        return candidate.2 > current.2;
-    }
-    match (&candidate.3, &current.3) {
-        (Some(_), None) => false,
-        (None, Some(_)) => true,
-        (Some(left), Some(right)) => left > right,
-        (None, None) => false,
-    }
+    candidate.cmp_precedence(&current) == std::cmp::Ordering::Greater
 }
 
 fn parse_update_response(
@@ -255,27 +318,43 @@ pub fn check_for_update(
     if !response.status().is_success() {
         return Err(format!("GitHub returned {}", response.status()));
     }
-    let body = response.text().map_err(|error| error.to_string())?;
+    let total = response.content_length().unwrap_or(0);
+    if total > MAX_FEED_BYTES {
+        return Err("Update feed response is too large".to_string());
+    }
+    let mut body = Vec::new();
+    response
+        .take(MAX_FEED_BYTES + 1)
+        .read_to_end(&mut body)
+        .map_err(|error| error.to_string())?;
+    if body.len() as u64 > MAX_FEED_BYTES {
+        return Err("Update feed response is too large".to_string());
+    }
+    let body =
+        String::from_utf8(body).map_err(|error| format!("Update feed is not UTF-8: {error}"))?;
     parse_update_response(&body, kind, current_version)
 }
 
-fn verify_signature(bytes: &[u8], signature_b64: &str) -> Result<(), String> {
-    let signature_text = base64::engine::general_purpose::STANDARD
-        .decode(signature_b64.trim())
-        .map_err(|error| format!("Could not decode update signature: {error}"))?;
-    let signature_text = String::from_utf8(signature_text)
-        .map_err(|error| format!("Invalid update signature: {error}"))?;
-    let signature = Signature::decode(&signature_text)
-        .map_err(|error| format!("Invalid update signature: {error}"))?;
-    let public_key = PublicKey::from_base64(UPDATE_PUBLIC_KEY)
-        .map_err(|error| format!("Invalid update public key: {error}"))?;
-    let mut verifier = public_key
-        .verify_stream(&signature)
-        .map_err(|error| format!("Update signature verification failed: {error}"))?;
-    verifier.update(bytes);
-    verifier
-        .finalize()
-        .map_err(|error| format!("Update signature verification failed: {error}"))
+fn validate_update_url(url: &str) -> Result<reqwest::Url, String> {
+    let parsed =
+        reqwest::Url::parse(url).map_err(|error| format!("Invalid update URL: {error}"))?;
+    if parsed.scheme() != "https" {
+        return Err("Update downloads require HTTPS".to_string());
+    }
+    if parsed.host_str().is_none() {
+        return Err("Update URL is missing a host".to_string());
+    }
+    Ok(parsed)
+}
+
+fn artifact_file_name(update: &AvailableUpdate) -> Result<String, String> {
+    let parsed = validate_update_url(&update.url)?;
+    parsed
+        .path_segments()
+        .and_then(|mut segments| segments.next_back())
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| "Update URL has no artifact file name".to_string())
 }
 
 pub fn updates_dir() -> Result<PathBuf, String> {
@@ -283,20 +362,12 @@ pub fn updates_dir() -> Result<PathBuf, String> {
 }
 
 fn artifact_path(update: &AvailableUpdate) -> Result<PathBuf, String> {
-    let name = update
-        .url
-        .rsplit('/')
-        .next()
-        .filter(|name| !name.is_empty())
-        .unwrap_or("update-artifact")
-        .split('?')
-        .next()
-        .unwrap_or("update-artifact");
-    let safe: String = name
+    let raw = artifact_file_name(update)?;
+    let safe: String = raw
         .chars()
         .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_'))
         .collect();
-    let safe = if safe.is_empty() {
+    let safe = if safe.is_empty() || safe == "." || safe == ".." {
         "update-artifact".to_string()
     } else {
         safe
@@ -304,90 +375,140 @@ fn artifact_path(update: &AvailableUpdate) -> Result<PathBuf, String> {
     Ok(updates_dir()?.join(safe))
 }
 
+fn decode_update_signature(update: &AvailableUpdate) -> Result<(Signature, PublicKey), String> {
+    let expected_file = artifact_file_name(update)?;
+    let signature_text = base64::engine::general_purpose::STANDARD
+        .decode(update.signature.trim())
+        .map_err(|error| format!("Could not decode update signature: {error}"))?;
+    let signature_text = String::from_utf8(signature_text)
+        .map_err(|error| format!("Invalid update signature: {error}"))?;
+    let signature = Signature::decode(&signature_text)
+        .map_err(|error| format!("Invalid update signature: {error}"))?;
+    verify_trusted_comment(signature.trusted_comment(), &expected_file, &update.version)?;
+    let public_key = PublicKey::from_base64(UPDATE_PUBLIC_KEY)
+        .map_err(|error| format!("Invalid update public key: {error}"))?;
+    Ok((signature, public_key))
+}
+
+fn verify_trusted_comment(
+    comment: &str,
+    expected_file: &str,
+    expected_version: &str,
+) -> Result<(), String> {
+    let mut file = None;
+    let mut version = None;
+    for token in comment.split_whitespace() {
+        if let Some(value) = token.strip_prefix("file:") {
+            if file.replace(value).is_some() {
+                return Err("Update signature contains duplicate file metadata".to_string());
+            }
+        } else if let Some(value) = token.strip_prefix("version:")
+            && version.replace(value).is_some()
+        {
+            return Err("Update signature contains duplicate version metadata".to_string());
+        }
+    }
+    if file != Some(expected_file) || version != Some(expected_version) {
+        return Err("Update signature does not match the artifact name or version".to_string());
+    }
+    Ok(())
+}
+
+fn verify_artifact_reader<R: Read>(
+    reader: &mut R,
+    signature: &Signature,
+    public_key: &PublicKey,
+) -> Result<(), String> {
+    let mut verifier = public_key
+        .verify_stream(signature)
+        .map_err(|error| format!("Update signature verification failed: {error}"))?;
+    let mut chunk = [0u8; 64 * 1024];
+    loop {
+        let read = reader
+            .read(&mut chunk)
+            .map_err(|error| format!("Could not read update artifact: {error}"))?;
+        if read == 0 {
+            break;
+        }
+        verifier.update(&chunk[..read]);
+    }
+    verifier
+        .finalize()
+        .map_err(|error| format!("Update signature verification failed: {error}"))
+}
+
 pub fn download_update(
     update: &AvailableUpdate,
     progress: &UpdateProgress,
 ) -> Result<PathBuf, String> {
+    let url = validate_update_url(&update.url)?;
+    let (signature, public_key) = decode_update_signature(update)?;
+    let mut verifier = public_key
+        .verify_stream(&signature)
+        .map_err(|error| format!("Update signature verification failed: {error}"))?;
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(20))
         .timeout(Duration::from_secs(600))
         .user_agent(format!("Glacier-EQ/{}", update.version))
         .build()
         .map_err(|error| format!("Could not create HTTP client: {error}"))?;
-    let mut response = client
-        .get(&update.url)
-        .send()
-        .map_err(|error| error.to_string())?;
+    let mut response = client.get(url).send().map_err(|error| error.to_string())?;
     if !response.status().is_success() {
         return Err(format!("Download failed: {}", response.status()));
     }
     let total = response.content_length().unwrap_or(0);
-    progress.total.store(total, Ordering::Relaxed);
-    let directory = updates_dir()?;
-    fs::create_dir_all(&directory)
-        .map_err(|error| format!("Could not create update directory: {error}"))?;
-    let destination = artifact_path(update)?;
-    let temporary = destination.with_extension(format!("part.{}", std::process::id()));
-    let mut file = fs::File::create(&temporary)
-        .map_err(|error| format!("Could not create update file: {error}"))?;
-    let mut bytes = Vec::new();
-    let mut chunk = [0u8; 64 * 1024];
-    let result = (|| -> Result<(), String> {
-        loop {
-            let read = response
-                .read(&mut chunk)
-                .map_err(|error| format!("Download failed: {error}"))?;
-            if read == 0 {
-                break;
-            }
-            file.write_all(&chunk[..read])
-                .map_err(|error| format!("Could not write update file: {error}"))?;
-            bytes.extend_from_slice(&chunk[..read]);
-            progress
-                .received
-                .store(bytes.len() as u64, Ordering::Relaxed);
-        }
-        file.flush()
-            .map_err(|error| format!("Could not write update file: {error}"))?;
-        drop(file);
-        verify_signature(&bytes, &update.signature)?;
-        if destination.exists() {
-            let _ = fs::remove_file(&destination);
-        }
-        fs::rename(&temporary, &destination)
-            .map_err(|error| format!("Could not store update file: {error}"))?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
+    if total > MAX_UPDATE_BYTES {
+        return Err("Update artifact is too large".to_string());
     }
-    result?;
+    progress.total.store(total, Ordering::Relaxed);
+    let destination = artifact_path(update)?;
+    let mut temporary = crate::fsutil::AtomicFile::create(&destination, ".glacier-eq-update-")?;
+    let mut chunk = [0u8; 64 * 1024];
+    let mut received = 0u64;
+    loop {
+        let read = response
+            .read(&mut chunk)
+            .map_err(|error| format!("Download failed: {error}"))?;
+        if read == 0 {
+            break;
+        }
+        received += read as u64;
+        if received > MAX_UPDATE_BYTES {
+            return Err("Update artifact is too large".to_string());
+        }
+        temporary.write_all(&chunk[..read])?;
+        verifier.update(&chunk[..read]);
+        progress.received.store(received, Ordering::Relaxed);
+    }
+    verifier
+        .finalize()
+        .map_err(|error| format!("Update signature verification failed: {error}"))?;
+    temporary.commit(false)?;
+    progress.received.store(received, Ordering::Relaxed);
+    progress.total.store(received, Ordering::Relaxed);
     Ok(destination)
 }
 
-/// Installs a verified update and restarts the app. Returns an error without
-/// touching the running installation when support or artifacts are missing.
-pub fn install_update(path: &Path, kind: UpdateKind) -> Result<(), String> {
-    match kind {
+/// Installs a verified update and restarts the app. Re-verifies the artifact
+/// from an open handle so a file swapped after download cannot be installed.
+pub fn install_update(path: &Path, update: &AvailableUpdate) -> Result<(), String> {
+    let (signature, public_key) = decode_update_signature(update)?;
+    let mut source =
+        fs::File::open(path).map_err(|error| format!("Could not open update artifact: {error}"))?;
+    verify_artifact_reader(&mut source, &signature, &public_key)?;
+    {
+        use std::io::{Seek, SeekFrom};
+        source
+            .seek(SeekFrom::Start(0))
+            .map_err(|error| format!("Could not rewind update artifact: {error}"))?;
+    }
+    match update.kind {
         UpdateKind::AppImage => {
-            let target = std::env::var_os("APPIMAGE")
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from)
-                .ok_or_else(|| "APPIMAGE is not set; cannot replace the AppImage".to_string())?;
-            let parent = target
-                .parent()
-                .ok_or_else(|| "AppImage path has no parent".to_string())?;
-            let temporary = parent.join(format!(".glacier-eq-update-{}", std::process::id()));
-            fs::copy(path, &temporary)
+            let target = running_appimage_target()?;
+            let mut staged = crate::fsutil::AtomicFile::create(&target, ".glacier-eq-update-")?;
+            std::io::copy(&mut source, staged.file_mut())
                 .map_err(|error| format!("Could not stage update: {error}"))?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&temporary, fs::Permissions::from_mode(0o755))
-                    .map_err(|error| format!("Could not mark update executable: {error}"))?;
-            }
-            fs::rename(&temporary, &target)
-                .map_err(|error| format!("Could not replace AppImage: {error}"))?;
+            staged.commit(true)?;
             std::process::Command::new(&target)
                 .spawn()
                 .map_err(|error| format!("Could not restart updated app: {error}"))?;
@@ -396,7 +517,14 @@ pub fn install_update(path: &Path, kind: UpdateKind) -> Result<(), String> {
         UpdateKind::Nsis => {
             #[cfg(target_os = "windows")]
             {
-                std::process::Command::new(path)
+                let installer = std::env::temp_dir()
+                    .join(format!("glacier-eq-update-{}.exe", std::process::id()));
+                let mut staged =
+                    crate::fsutil::AtomicFile::create(&installer, ".glacier-eq-install-")?;
+                std::io::copy(&mut source, staged.file_mut())
+                    .map_err(|error| format!("Could not stage installer: {error}"))?;
+                staged.commit(false)?;
+                std::process::Command::new(&installer)
                     .arg("/S")
                     .spawn()
                     .map_err(|error| format!("Could not start installer: {error}"))?;
@@ -404,7 +532,6 @@ pub fn install_update(path: &Path, kind: UpdateKind) -> Result<(), String> {
             }
             #[cfg(not(target_os = "windows"))]
             {
-                let _ = path;
                 Err("This update package can only be installed on Windows".to_string())
             }
         }
@@ -424,6 +551,30 @@ mod tests {
         assert!(is_newer_version("0.20.0", "0.20.0-rc.1"));
         assert!(!is_newer_version("0.20.0-rc.1", "0.20.0"));
         assert!(!is_newer_version("garbage", "0.20.0"));
+        assert!(is_newer_version("0.20.0-rc.10", "0.20.0-rc.9"));
+        assert!(is_newer_version("0.21.0+build.1", "0.20.0"));
+        assert!(!is_newer_version("0.21", "0.20.0"));
+        assert!(!is_newer_version("1.0.0+build2", "1.0.0+build1"));
+    }
+
+    #[test]
+    fn update_download_requires_https_and_matches_artifact_comment() {
+        let insecure = AvailableUpdate {
+            version: "9.9.9".into(),
+            notes: None,
+            url: "http://example.com/app.AppImage".into(),
+            signature: "unused".into(),
+            kind: UpdateKind::AppImage,
+        };
+        let error = validate_update_url(&insecure.url).unwrap_err();
+        assert!(error.contains("HTTPS"));
+        let secure = AvailableUpdate {
+            url: "https://example.com/Glacier-EQ.AppImage".into(),
+            ..insecure
+        };
+        assert_eq!(artifact_file_name(&secure).unwrap(), "Glacier-EQ.AppImage");
+        let progress = UpdateProgress::default();
+        assert!(download_update(&secure, &progress).is_err());
     }
 
     #[test]
@@ -432,8 +583,8 @@ mod tests {
             "version": "9.9.9",
             "notes": "Big changes",
             "platforms": {
-                "linux-x86_64-appimage": {"url": "https://example.com/app.AppImage", "signature": "sig"},
-                "windows-x86_64-nsis": {"url": "https://example.com/setup.exe", "signature": "win"}
+                "linux-x86_64-gpui-appimage": {"url": "https://example.com/app.AppImage", "signature": "sig"},
+                "windows-x86_64-gpui-nsis": {"url": "https://example.com/setup.exe", "signature": "win"}
             }
         }"#;
         let update = parse_update_response(feed, UpdateKind::AppImage, "0.20.0")
@@ -448,6 +599,59 @@ mod tests {
         assert_eq!(windows.url, "https://example.com/setup.exe");
         let current = parse_update_response(feed, UpdateKind::AppImage, "9.9.9").unwrap();
         assert!(current.is_none());
+    }
+
+    #[test]
+    fn trusted_comment_requires_exact_file_and_version_fields() {
+        let comment = "timestamp:123 file:Glacier-EQ.AppImage version:1.2.3";
+        assert!(verify_trusted_comment(comment, "Glacier-EQ.AppImage", "1.2.3").is_ok());
+        assert!(verify_trusted_comment(comment, "Other.AppImage", "1.2.3").is_err());
+        assert!(verify_trusted_comment(comment, "Glacier-EQ.AppImage", "1.2.30").is_err());
+        assert!(
+            verify_trusted_comment(
+                "file:Glacier-EQ.AppImage file:Other version:1.2.3",
+                "Glacier-EQ.AppImage",
+                "1.2.3"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn mountinfo_source_matches_exact_mount_point() {
+        let info = "36 35 0:32 / /tmp/.mount_Glacier rw - fuse.AppImage /home/u/Apps/Glacier-EQ.AppImage ro
+";
+        assert_eq!(
+            mountinfo_source_for(Path::new("/tmp/.mount_Glacier"), info),
+            Some(PathBuf::from("/home/u/Apps/Glacier-EQ.AppImage"))
+        );
+        assert_eq!(mountinfo_source_for(Path::new("/tmp/other"), info), None);
+        let escaped = concat!(
+            r"36 35 0:32 / /tmp/.mount_A\040B rw - fuse.AppImage /home/u/My\040App.AppImage ro",
+            "\n"
+        );
+        assert_eq!(
+            mountinfo_source_for(Path::new("/tmp/.mount_A B"), escaped),
+            Some(PathBuf::from("/home/u/My App.AppImage"))
+        );
+    }
+
+    #[test]
+    fn appimage_marker_requires_matching_apdir() {
+        assert!(
+            verify_appimage_layout(
+                Path::new("/tmp/.mount_glacier/usr"),
+                Path::new("/tmp/.mount_glacier/usr/bin/glacier-eq-gpui")
+            )
+            .is_ok()
+        );
+        assert!(
+            verify_appimage_layout(
+                Path::new("/tmp/.mount_cursor/usr"),
+                Path::new("/usr/bin/glacier-eq-gpui")
+            )
+            .is_err()
+        );
     }
 
     #[test]

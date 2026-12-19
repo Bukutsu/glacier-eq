@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build a signed-update-ready Linux AppImage for the GPUI desktop spike.
-# Requires: cargo, cpio, gzip, and linuxdeploy (or appimagetool) on PATH.
+# Requires: cargo and linuxdeploy (or appimagetool) on PATH.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -27,7 +27,12 @@ install -m 0755 "$crate/packaging/AppRun" "$appdir/AppRun"
 ln -sf glacier-eq-gpui.png "$appdir/glacier-eq-gpui.png"
 ln -sf glacier-eq-gpui.desktop "$appdir/glacier-eq-gpui.desktop"
 
-out="$dist/Glacier-EQ-${VERSION:-dev}-x86_64.AppImage"
+cargo_version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$crate/Cargo.toml" | head -n1)"
+if [ -n "${VERSION:-}" ] && [ "$VERSION" != "$cargo_version" ]; then
+  echo "VERSION=$VERSION does not match src-gpui/Cargo.toml version $cargo_version; bump Cargo.toml instead" >&2
+  exit 1
+fi
+out="$dist/Glacier-EQ-$cargo_version-x86_64.AppImage"
 if command -v linuxdeploy >/dev/null; then
   pushd "$crate/target/appimage" >/dev/null
   linuxdeploy --appdir "$appdir" --output appimage

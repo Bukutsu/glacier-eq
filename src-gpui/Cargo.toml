@@ -1,6 +1,6 @@
 [package]
 name = "glacier-eq-gpui"
-version = "0.1.0"
+version = "0.20.0"
 edition = "2024"
 description = "Native GPUI desktop spike for Glacier EQ (Linux/Windows desktop only)."
 license = "GPL-3.0-only"
@@ -17,6 +17,10 @@ serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 minisign-verify = "0.2"
 base64 = "0.22"
+semver = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 # Keep the spike in its own workspace until it joins the root workspace
 # together with the Linux CI build dependencies (see PLAN.md).

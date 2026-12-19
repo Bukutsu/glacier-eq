@@ -327,25 +327,20 @@ impl GlacierApp {
                 .file_stem()
                 .map(|stem| stem.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "Target".to_string());
-            let content = match std::fs::read_to_string(&path) {
-                Ok(content) => content,
-                Err(error) => {
-                    let _ = this.update_in(cx, |this, _window, cx| {
-                        let message = this.tr_args(
-                            "library:addTraceModal.couldNotImportFile",
-                            &[("error", &error.to_string())],
-                        );
-                        this.tuning_error = Some(message.to_string());
-                        this.show_toast(message, ToastKind::Error, cx);
-                    });
-                    return;
-                }
-            };
-            let points = match parse_curve_text(&content) {
-                Ok(points) => points
-                    .into_iter()
-                    .map(|(freq, db)| (freq as f32, db as f32))
-                    .collect::<Vec<_>>(),
+            let parsed = cx
+                .background_executor()
+                .spawn(async move {
+                    let content = crate::textfile::read_import_file(&path)?;
+                    parse_curve_text(&content).map(|points| {
+                        points
+                            .into_iter()
+                            .map(|(freq, db)| (freq as f32, db as f32))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .await;
+            let points = match parsed {
+                Ok(points) => points,
                 Err(error) => {
                     let _ = this.update_in(cx, |this, _window, cx| {
                         let message = this.tr_args(
@@ -420,6 +415,8 @@ impl GlacierApp {
             .map(|&(freq, db)| (freq as f64, db as f64))
             .collect();
         let caps = self.active_caps();
+        let expected_revision = self.editor_revision;
+        let expected_generation = self.connection_generation;
         let caps_for_task = caps.clone();
         let bands = self.tuning_bands;
         let steps = self.tuning_steps;
@@ -460,6 +457,8 @@ impl GlacierApp {
                     || this.tuning_steps != steps
                     || this.tuning_smooth != smooth
                     || this.tuning_fs != fs
+                    || this.editor_revision != expected_revision
+                    || this.connection_generation != expected_generation
                 {
                     let message = this.t("library:autoEq.inputsChanged");
                     this.tuning_error = Some(message.to_string());

@@ -127,11 +127,7 @@ pub fn write_value(value: &str) -> Result<(), String> {
         }
         return Ok(());
     }
-    let temporary = path.with_extension("json.tmp");
-    std::fs::write(&temporary, value.as_bytes())
-        .map_err(|error| format!("Failed to write editor draft: {error}"))?;
-    std::fs::rename(&temporary, &path)
-        .map_err(|error| format!("Failed to store editor draft: {error}"))
+    crate::fsutil::atomic_write(&path, value.as_bytes())
 }
 
 #[cfg(test)]

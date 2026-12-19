@@ -7,15 +7,17 @@
 //! caches it under the app data directory, ranks curves per model, and
 //! exposes the same fuzzy search behaviour as `onlineDb.ts` / `onlineSearch.ts`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::Read;
+use std::io::{BufReader, Read};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use serde_json::{Map as JsonMap, Value};
+use serde::Deserialize;
+#[cfg(test)]
+use serde_json::Value;
 
 use crate::settings;
 
@@ -72,6 +74,24 @@ fn invalid(section: &str, reason: impl AsRef<str>) -> String {
     format!("Invalid online database {section}: {}", reason.as_ref())
 }
 
+#[derive(Deserialize)]
+struct RawDatabase {
+    meta: RawMeta,
+    curves: BTreeMap<String, RawCurve>,
+}
+
+#[derive(Deserialize)]
+struct RawMeta {
+    frequencies: Vec<f64>,
+}
+
+#[derive(Deserialize)]
+struct RawCurve {
+    d: Vec<f64>,
+    #[serde(default)]
+    p: Option<f64>,
+}
+
 fn validate_device_id(id: &str) -> Result<(), String> {
     if id.trim().is_empty() || id.len() > MAX_DEVICE_ID_LENGTH || id.starts_with("meta:") {
         return Err(invalid("manifest", format!("unusable device ID {id:?}")));
@@ -95,132 +115,89 @@ fn validate_device_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn parse_id_list(object: &JsonMap<String, Value>) -> Result<Vec<String>, String> {
-    let entries = object.keys().cloned().collect::<Vec<_>>();
-    if entries.is_empty() || entries.len() > MAX_DEVICE_COUNT {
-        return Err(invalid(
-            "curves",
-            format!("curves must contain between 1 and {MAX_DEVICE_COUNT} devices"),
-        ));
-    }
-    for id in &entries {
-        validate_device_id(id)?;
-    }
-    Ok(entries)
-}
-
-fn parse_frequencies(value: &Value) -> Result<Vec<f64>, String> {
-    let array = value
-        .as_array()
-        .ok_or_else(|| invalid("curves", "frequencies must be an array"))?;
-    if array.len() < 2 || array.len() > MAX_FREQUENCY_COUNT {
+fn validate_frequencies(frequencies: Vec<f64>) -> Result<Vec<f64>, String> {
+    if frequencies.len() < 2 || frequencies.len() > MAX_FREQUENCY_COUNT {
         return Err(invalid(
             "curves",
             format!("frequencies must contain between 2 and {MAX_FREQUENCY_COUNT} values"),
         ));
     }
-    let mut frequencies = Vec::with_capacity(array.len());
     let mut previous = f64::NEG_INFINITY;
-    for entry in array {
-        let frequency = entry.as_f64().ok_or_else(|| {
-            invalid(
-                "curves",
-                format!("frequencies must be finite and within {MIN_FREQUENCY}-{MAX_FREQUENCY} Hz"),
-            )
-        })?;
-        if !frequency.is_finite() || !(MIN_FREQUENCY..=MAX_FREQUENCY).contains(&frequency) {
+    for frequency in &frequencies {
+        if !frequency.is_finite() || !(MIN_FREQUENCY..=MAX_FREQUENCY).contains(frequency) {
             return Err(invalid(
                 "curves",
                 format!("frequencies must be finite and within {MIN_FREQUENCY}-{MAX_FREQUENCY} Hz"),
             ));
         }
-        if frequency <= previous {
+        if *frequency <= previous {
             return Err(invalid("curves", "frequencies must be strictly increasing"));
         }
-        frequencies.push(frequency);
-        previous = frequency;
+        previous = *frequency;
     }
     Ok(frequencies)
 }
 
 fn parse_curve_values(
-    value: &Value,
+    values: Vec<f64>,
     expected_len: usize,
     device_id: &str,
 ) -> Result<Vec<f32>, String> {
-    let array = value.as_array().ok_or_else(|| {
-        invalid(
-            "curves",
-            format!("curve {device_id:?} must contain {expected_len} values"),
-        )
-    })?;
-    if array.len() != expected_len {
+    if values.len() != expected_len {
         return Err(invalid(
             "curves",
             format!("curve {device_id:?} must contain {expected_len} values"),
         ));
     }
-    let mut values = Vec::with_capacity(expected_len);
-    for entry in array {
-        let db = entry
-            .as_f64()
-            .filter(|value| value.is_finite())
-            .ok_or_else(|| {
-                invalid(
-                    "curves",
-                    format!("curve {device_id:?} must contain only finite numbers"),
-                )
-            })?;
-        values.push(db as f32);
+    let mut converted = Vec::with_capacity(expected_len);
+    for db in values {
+        if !db.is_finite() {
+            return Err(invalid(
+                "curves",
+                format!("curve {device_id:?} must contain only finite numbers"),
+            ));
+        }
+        let value = db as f32;
+        if !value.is_finite() {
+            return Err(invalid(
+                "curves",
+                format!("curve {device_id:?} contains a value outside the supported range"),
+            ));
+        }
+        converted.push(value);
     }
-    Ok(values)
-}
-
-fn parse_price(value: Option<&Value>, device_id: &str) -> Result<Option<f64>, String> {
-    let Some(value) = value else { return Ok(None) };
-    if value.is_null() {
-        return Ok(None);
-    }
-    let Some(price) = value.as_f64().filter(|price| price.is_finite()) else {
-        return Err(invalid(
-            "curves",
-            format!("price for {device_id:?} must be finite or null"),
-        ));
-    };
-    Ok(Some(price))
+    Ok(converted)
 }
 
 type ParsedDatabase = (Vec<f64>, Vec<(String, CurveEntry)>);
 
-fn parse_database(value: &Value) -> Result<ParsedDatabase, String> {
-    let root = value
-        .as_object()
-        .ok_or_else(|| invalid("curves", "expected meta and curves records"))?;
-    let meta = root
-        .get("meta")
-        .and_then(Value::as_object)
-        .ok_or_else(|| invalid("curves", "expected meta and curves records"))?;
-    let curves_map = root
-        .get("curves")
-        .and_then(Value::as_object)
-        .ok_or_else(|| invalid("curves", "expected meta and curves records"))?;
-    let frequencies = parse_frequencies(
-        meta.get("frequencies")
-            .ok_or_else(|| invalid("curves", "frequencies must be an array"))?,
-    )?;
-    let ids = parse_id_list(curves_map)?;
-    let mut entries = Vec::with_capacity(ids.len());
-    for id in ids {
-        let curve = curves_map
-            .get(&id)
-            .and_then(Value::as_object)
-            .ok_or_else(|| invalid("curves", format!("curve {id:?} must be an object")))?;
-        let data = curve
-            .get("d")
-            .ok_or_else(|| invalid("curves", format!("curve {id:?} must be an object")))?;
-        let values = parse_curve_values(data, frequencies.len(), &id)?;
-        let price = parse_price(curve.get("p"), &id)?;
-        entries.push((id, CurveEntry { values, price }));
+fn parse_database(raw: RawDatabase) -> Result<ParsedDatabase, String> {
+    let frequencies = validate_frequencies(raw.meta.frequencies)?;
+    if raw.curves.is_empty() || raw.curves.len() > MAX_DEVICE_COUNT {
+        return Err(invalid(
+            "curves",
+            format!("curves must contain between 1 and {MAX_DEVICE_COUNT} devices"),
+        ));
+    }
+    let mut entries = Vec::with_capacity(raw.curves.len());
+    for (id, curve) in raw.curves {
+        validate_device_id(&id)?;
+        let values = parse_curve_values(curve.d, frequencies.len(), &id)?;
+        if let Some(price) = curve.p
+            && !price.is_finite()
+        {
+            return Err(invalid(
+                "curves",
+                format!("price for {id:?} must be finite or null"),
+            ));
+        }
+        entries.push((
+            id,
+            CurveEntry {
+                values,
+                price: curve.p,
+            },
+        ));
     }
     Ok((frequencies, entries))
 }
@@ -391,12 +368,14 @@ fn split_source(id: &str) -> (String, String, String) {
 }
 
 impl OnlineDatabase {
-    pub fn from_json_bytes(bytes: &[u8]) -> Result<Self, String> {
-        let value: Value = serde_json::from_slice(bytes)
-            .map_err(|error| invalid("curves", format!("invalid JSON: {error}")))?;
-        let (frequencies, entries) = parse_database(&value)?;
-        let curves: HashMap<String, CurveEntry> = entries.iter().cloned().collect();
-        let order: Vec<String> = entries.into_iter().map(|(id, _)| id).collect();
+    fn from_raw(raw: RawDatabase) -> Result<Self, String> {
+        let (frequencies, entries) = parse_database(raw)?;
+        let mut curves = HashMap::with_capacity(entries.len());
+        let mut order = Vec::with_capacity(entries.len());
+        for (id, entry) in entries {
+            order.push(id.clone());
+            curves.insert(id, entry);
+        }
         let quality = rank_measurements(&frequencies, &curves);
         let mut devices = Vec::with_capacity(order.len());
         for id in &order {
@@ -431,6 +410,19 @@ impl OnlineDatabase {
         })
     }
 
+    #[cfg(test)]
+    pub fn from_json_bytes(bytes: &[u8]) -> Result<Self, String> {
+        let raw: RawDatabase = serde_json::from_slice(bytes)
+            .map_err(|error| invalid("curves", format!("invalid JSON: {error}")))?;
+        Self::from_raw(raw)
+    }
+
+    fn from_reader<R: Read>(reader: R) -> Result<Self, String> {
+        let raw: RawDatabase = serde_json::from_reader(reader)
+            .map_err(|error| invalid("curves", format!("invalid JSON: {error}")))?;
+        Self::from_raw(raw)
+    }
+
     pub fn load_cached() -> Result<Option<Self>, String> {
         let path = cache_path()?;
         if !path.is_file() {
@@ -441,9 +433,9 @@ impl OnlineDatabase {
         if metadata.len() > MAX_DATABASE_BYTES {
             return Err("Online database cache is too large".to_string());
         }
-        let bytes =
-            fs::read(&path).map_err(|error| format!("Could not read database cache: {error}"))?;
-        Self::from_json_bytes(&bytes).map(Some)
+        let file = fs::File::open(&path)
+            .map_err(|error| format!("Could not read database cache: {error}"))?;
+        Self::from_reader(BufReader::new(file)).map(Some)
     }
 
     pub fn is_downloaded() -> bool {
@@ -478,6 +470,9 @@ impl OnlineDatabase {
         }
         for point in &mut points {
             point.1 -= reference;
+            if !point.0.is_finite() || !point.1.is_finite() {
+                return Err("Curve normalization produced non-finite dB values".into());
+            }
         }
         Ok(points)
     }
@@ -629,7 +624,7 @@ pub fn download_database(progress: &DownloadProgress) -> Result<OnlineDatabase, 
         .user_agent(concat!("Glacier-EQ/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|error| format!("Could not create HTTP client: {error}"))?;
-    let response = client
+    let mut response = client
         .get(DATABASE_URL)
         .send()
         .map_err(|error| format!("Failed to fetch database: {error}"))?;
@@ -641,45 +636,29 @@ pub fn download_database(progress: &DownloadProgress) -> Result<OnlineDatabase, 
         return Err("Online database response is too large".to_string());
     }
     progress.total.store(total, Ordering::Relaxed);
-    let mut reader = response;
-    let mut bytes = Vec::with_capacity(total.min(MAX_DATABASE_BYTES) as usize);
+    let path = cache_path()?;
+    let mut temporary = crate::fsutil::AtomicFile::create(&path, ".glacier-eq-online-")?;
     let mut chunk = [0u8; 64 * 1024];
+    let mut received = 0u64;
     loop {
-        let read = reader
+        let read = response
             .read(&mut chunk)
             .map_err(|error| format!("Failed to fetch database: {error}"))?;
         if read == 0 {
             break;
         }
-        bytes.extend_from_slice(&chunk[..read]);
-        if bytes.len() as u64 > MAX_DATABASE_BYTES {
+        received += read as u64;
+        if received > MAX_DATABASE_BYTES {
             return Err("Online database response is too large".to_string());
         }
-        progress
-            .received
-            .store(bytes.len() as u64, Ordering::Relaxed);
+        temporary.write_all(&chunk[..read])?;
+        progress.received.store(received, Ordering::Relaxed);
     }
-    let database = OnlineDatabase::from_json_bytes(&bytes)?;
-    let path = cache_path()?;
-    let directory = path
-        .parent()
-        .ok_or_else(|| "Database cache path has no parent".to_string())?;
-    fs::create_dir_all(directory)
-        .map_err(|error| format!("Could not create cache directory: {error}"))?;
-    let temporary = path.with_extension(format!("json.tmp.{}", std::process::id()));
-    fs::write(&temporary, &bytes)
-        .map_err(|error| format!("Could not write database cache: {error}"))?;
-    if path.exists() {
-        let _ = fs::remove_file(&path);
-    }
-    if let Err(error) = fs::rename(&temporary, &path) {
-        let _ = fs::remove_file(&temporary);
-        return Err(format!("Could not replace database cache: {error}"));
-    }
-    progress
-        .received
-        .store(bytes.len() as u64, Ordering::Relaxed);
-    progress.total.store(bytes.len() as u64, Ordering::Relaxed);
+    temporary.rewind()?;
+    let database = OnlineDatabase::from_reader(BufReader::new(temporary.file_mut()))?;
+    temporary.commit(false)?;
+    progress.received.store(received, Ordering::Relaxed);
+    progress.total.store(received, Ordering::Relaxed);
     Ok(database)
 }
 
@@ -717,6 +696,15 @@ mod tests {
         assert_eq!(quality.of, 3);
         assert!(!quality.confident);
         assert!(quality.rank <= 3);
+    }
+
+    #[test]
+    fn rejects_values_that_overflow_f32() {
+        let value = serde_json::json!({
+            "meta": {"frequencies": [20.0, 1000.0, 20000.0]},
+            "curves": {"rig::Huge": {"d": [0.0, 1.0, 1e40]}}
+        });
+        assert!(OnlineDatabase::from_json_bytes(value.to_string().as_bytes()).is_err());
     }
 
     #[test]

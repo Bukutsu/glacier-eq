@@ -35,7 +35,7 @@ impl GlacierApp {
 
     /// Returns `(is_melody_preview, melody_bank)` when live apply is active.
     fn live_apply_active_scope(&self) -> Option<(bool, Option<u8>)> {
-        if !self.connected || self.draft_pending() || self.hardware_busy {
+        if !self.connected || self.draft_pending() {
             return None;
         }
         let caps = self.active_caps();
@@ -115,6 +115,7 @@ impl GlacierApp {
             return;
         }
         let peq = self.peq.clone();
+        let sent_snapshot = peq.clone();
         let generation = self.live_apply_generation;
         let real = self.selected_real_device_index().is_some();
         let (is_melody, bank) = scope;
@@ -122,33 +123,39 @@ impl GlacierApp {
         self.live_apply_running = true;
         self.live_apply_again = false;
         if real {
-            let Some(path) = self.selected_device.clone() else {
+            let Some(identity) = self.selected_real_identity() else {
                 self.live_apply_running = false;
                 return;
             };
-            let Some((vendor_id, product_id)) = self.selected_real_identity() else {
-                self.live_apply_running = false;
-                return;
-            };
+            let connection_generation = self.connection_generation;
+            let identity_for_done = identity.clone();
             let melody_slot = if is_melody { bank } else { None };
-            self.spawn_background_task(
+            let started = self.spawn_hardware_task(
                 cx,
                 move || -> Result<(PEQData, Vec<String>), String> {
-                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
-                    crate::hardware::live_apply(&path, peq, melody_slot)
+                    crate::hardware::live_apply(&identity, peq, melody_slot)
                 },
                 move |this, result, window, cx| {
+                    if !this.is_current_real(&identity_for_done, connection_generation) {
+                        this.live_apply_running = false;
+                        return;
+                    }
                     this.finish_live_apply(
                         result,
                         generation,
                         unsaved,
                         auto_save,
                         scope,
+                        sent_snapshot,
                         Some(window),
                         cx,
                     );
                 },
             );
+            if !started {
+                self.live_apply_running = false;
+                self.schedule_live_apply_delay(250, cx);
+            }
             return;
         }
         let Some(index) = self.selected_sim_device_index() else {
@@ -160,7 +167,16 @@ impl GlacierApp {
         } else {
             Err("Simulated device is no longer available".to_string())
         };
-        self.finish_live_apply(result, generation, unsaved, false, scope, None, cx);
+        self.finish_live_apply(
+            result,
+            generation,
+            unsaved,
+            false,
+            scope,
+            sent_snapshot,
+            None,
+            cx,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -168,9 +184,10 @@ impl GlacierApp {
         &mut self,
         result: Result<(PEQData, Vec<String>), String>,
         generation: u64,
-        unsaved: bool,
+        _unsaved: bool,
         auto_save: bool,
         scope: (bool, Option<u8>),
+        sent_snapshot: PEQData,
         window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
@@ -187,7 +204,7 @@ impl GlacierApp {
             return;
         }
         match result {
-            Ok((_committed, warnings)) => {
+            Ok((committed, warnings)) => {
                 if !warnings.is_empty() {
                     crate::diagnostics::record(
                         crate::diagnostics::Level::Info,
@@ -195,8 +212,14 @@ impl GlacierApp {
                         format!("Live apply warnings: {}", warnings.join("; ")),
                     );
                 }
-                self.live_apply_diverged = unsaved;
-                if auto_save && unsaved {
+                let _ = committed;
+                let editor_drifted = self.peq != sent_snapshot;
+                let still_unsaved = self.unsaved_on_dac();
+                self.live_apply_diverged = editor_drifted || still_unsaved;
+                if editor_drifted {
+                    self.schedule_live_apply_delay(100, cx);
+                }
+                if auto_save && still_unsaved {
                     self.schedule_live_save(cx);
                 }
             }
@@ -284,12 +307,11 @@ impl GlacierApp {
         if !real {
             return;
         }
-        let Some(path) = self.selected_device.clone() else {
+        let Some(identity) = self.selected_real_identity() else {
             return;
         };
-        let Some((vendor_id, product_id)) = self.selected_real_identity() else {
-            return;
-        };
+        let connection_generation = self.connection_generation;
+        let identity_for_done = identity.clone();
         let snapshot = self.peq.clone();
         let snapshot_for_done = snapshot.clone();
         let snapshot_for_work = snapshot.clone();
@@ -304,12 +326,11 @@ impl GlacierApp {
             None
         };
         self.live_apply_saving = true;
-        self.spawn_background_task(
+        let started = self.spawn_hardware_task(
             cx,
             move || -> Result<crate::hardware::PushOutcome, String> {
-                crate::hardware::verify_identity(&path, vendor_id, product_id)?;
                 crate::hardware::persistent_push(
-                    &path,
+                    &identity,
                     snapshot_for_work,
                     skip_verification,
                     None,
@@ -317,9 +338,16 @@ impl GlacierApp {
                 )
             },
             move |this, result, window, cx| {
+                if !this.is_current_real(&identity_for_done, connection_generation) {
+                    this.live_apply_saving = false;
+                    return;
+                }
                 this.finish_live_save(result, generation, snapshot_for_done, window, cx);
             },
         );
+        if !started {
+            self.live_apply_saving = false;
+        }
     }
 
     fn finish_live_save(
@@ -367,7 +395,7 @@ impl GlacierApp {
                     self.schedule_live_apply(cx);
                 }
                 if outcome.restarts {
-                    self.disconnect_simulated(window, cx);
+                    self.expect_restart(window, cx);
                 }
             }
             Err(error) => {

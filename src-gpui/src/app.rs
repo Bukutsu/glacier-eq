@@ -151,7 +151,7 @@ struct DragGesture {
 const MAX_HISTORY: usize = 50;
 const DRAG_THRESHOLD_PX: f32 = 4.0;
 const WHEEL_GESTURE_MS: u64 = 250;
-const APP_VERSION: &str = "0.20.0";
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const DEFAULT_PROFILE_NAME: &str = "Default EQ";
 const PULLED_PROFILE_NAME: &str = "Pulled from device";
 
@@ -169,6 +169,7 @@ enum ConfirmAction {
     SimPull,
     SimPush,
     PushToBank { slot: u8, melody: bool },
+    SaveEditorToBank { slot: u8, melody: bool },
     MelodyBankSwitch(u8),
     MelodyPreset(i32),
     CayinControl { control: String, target: i32 },
@@ -213,6 +214,21 @@ pub(super) enum ToastKind {
 pub(super) struct ProfileImportState {
     pub peq: PEQData,
     pub warnings: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct ConfirmBinding {
+    pub selected_device: Option<String>,
+    pub identity: Option<crate::hardware::DeviceIdentity>,
+    pub generation: u64,
+    pub connected: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct ReconnectTarget {
+    pub identity: crate::hardware::DeviceIdentity,
+    pub deadline: Instant,
+    pub expected_revision: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -370,6 +386,8 @@ pub struct GlacierApp {
     device_paths: Vec<String>,
     selected_device: Option<String>,
     connected: bool,
+    connection_generation: u64,
+    reconnecting: Option<ReconnectTarget>,
     hardware_busy: bool,
     last_pushed_peq: Option<PEQData>,
     firmware_version: Option<String>,
@@ -441,6 +459,7 @@ pub struct GlacierApp {
     rename_from: Option<String>,
     save_as_open: bool,
     confirm_dialog: Option<ConfirmState>,
+    confirm_binding: Option<ConfirmBinding>,
     toast: Option<ToastState>,
     toast_seq: u64,
     diagnostics_open: bool,
@@ -451,6 +470,8 @@ pub struct GlacierApp {
     draft_last_value: String,
     draft_warned: bool,
     peq: PEQData,
+    last_recomputed_peq: PEQData,
+    editor_revision: u64,
     active_band: usize,
     collapsed_bands: bool,
     drag: Option<DragGesture>,
@@ -534,7 +555,7 @@ impl GlacierApp {
 
     pub(super) fn run_hardware_task<T, F, D>(
         &mut self,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
         work: F,
         done: D,
@@ -543,24 +564,9 @@ impl GlacierApp {
         F: FnOnce() -> T + Send + 'static,
         D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
     {
-        if self.hardware_busy {
-            return;
-        }
-        self.hardware_busy = true;
-        cx.notify();
-        let task = cx.background_executor().spawn(async move { work() });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.hardware_busy = false;
-                done(this, result, window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
+        let _ = self.spawn_hardware_task(cx, work, done);
     }
 
-    #[allow(dead_code)]
     pub(super) fn spawn_background_task<T, F, D>(
         &mut self,
         cx: &mut Context<Self>,
@@ -951,6 +957,8 @@ impl GlacierApp {
             device_paths,
             selected_device,
             connected: false,
+            connection_generation: 0,
+            reconnecting: None,
             hardware_busy: false,
             last_pushed_peq: None,
             firmware_version: None,
@@ -1022,6 +1030,7 @@ impl GlacierApp {
             rename_from: None,
             save_as_open: false,
             confirm_dialog: None,
+            confirm_binding: None,
             toast: None,
             toast_seq: 0,
             diagnostics_open: false,
@@ -1032,6 +1041,8 @@ impl GlacierApp {
             draft_last_value,
             draft_warned: false,
             peq,
+            last_recomputed_peq: PEQData::default(),
+            editor_revision: 0,
             active_band: 0,
             collapsed_bands: false,
             drag: None,
@@ -1622,6 +1633,7 @@ impl GlacierApp {
             this.show_toast(message, ToastKind::Error, cx);
         }
         this.start_initial_device_scan(window, cx);
+        this.start_device_poll(cx);
         this.check_update_on_launch(cx);
         this
     }
@@ -1711,10 +1723,6 @@ impl GlacierApp {
             return false;
         }
         if self.confirm_dialog.is_some() {
-            if key == "enter" {
-                self.confirm_action(window, cx);
-                return true;
-            }
             return false;
         }
         if self.rename_from.is_some()
@@ -2121,20 +2129,72 @@ impl GlacierApp {
     }
 
     fn open_confirm(&mut self, state: ConfirmState, cx: &mut Context<Self>) {
+        self.pause_live_apply_for_operation();
+        self.confirm_binding = Some(ConfirmBinding {
+            selected_device: self.selected_device.clone(),
+            identity: self.selected_real_identity(),
+            generation: self.connection_generation,
+            connected: self.connected,
+        });
         self.confirm_dialog = Some(state);
         cx.notify();
     }
 
     fn cancel_confirm(&mut self, cx: &mut Context<Self>) {
         if self.confirm_dialog.take().is_some() {
+            self.confirm_binding = None;
+            self.schedule_live_apply(cx);
             cx.notify();
         }
+    }
+
+    fn confirm_binding_matches(&self, binding: &ConfirmBinding) -> bool {
+        if !self.connected || !binding.connected || self.connection_generation != binding.generation
+        {
+            return false;
+        }
+        if let Some(identity) = &binding.identity {
+            self.selected_real_identity().as_ref() == Some(identity)
+        } else {
+            self.selected_real_identity().is_none()
+                && self.selected_device == binding.selected_device
+                && self.is_simulated_selected()
+        }
+    }
+
+    fn confirm_needs_device(action: &ConfirmAction) -> bool {
+        matches!(
+            action,
+            ConfirmAction::SimPull
+                | ConfirmAction::SimPush
+                | ConfirmAction::PushToBank { .. }
+                | ConfirmAction::SaveEditorToBank { .. }
+                | ConfirmAction::MelodyBankSwitch(_)
+                | ConfirmAction::MelodyPreset(_)
+                | ConfirmAction::CayinControl { .. }
+                | ConfirmAction::Ja11Control { .. }
+                | ConfirmAction::SimResetEq
+                | ConfirmAction::SimResetControls
+                | ConfirmAction::SimFactoryReset
+                | ConfirmAction::UseProfileOnDac(_)
+        )
     }
 
     fn confirm_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(state) = self.confirm_dialog.take() else {
             return;
         };
+        let binding = self.confirm_binding.take();
+        if Self::confirm_needs_device(&state.action)
+            && !binding
+                .as_ref()
+                .is_some_and(|binding| self.confirm_binding_matches(binding))
+        {
+            let message = self.t("device:useDeviceSession.deviceDisconnected");
+            self.show_toast(message, ToastKind::Error, cx);
+            cx.notify();
+            return;
+        }
         match state.action {
             ConfirmAction::UdevInstall => self.install_udev_clicked(window, cx),
             ConfirmAction::UdevRemove => self.remove_udev_clicked(window, cx),
@@ -2158,6 +2218,9 @@ impl GlacierApp {
             ConfirmAction::SimPush => self.apply_push_sim(window, cx),
             ConfirmAction::PushToBank { slot, melody } => {
                 self.apply_push_to_bank(self.peq.clone(), slot, melody, false, window, cx);
+            }
+            ConfirmAction::SaveEditorToBank { slot, melody } => {
+                self.apply_push_to_bank(self.peq.clone(), slot, melody, true, window, cx);
             }
             ConfirmAction::MelodyBankSwitch(slot) => {
                 self.perform_melody_bank_switch(slot, window, cx);
@@ -2507,6 +2570,10 @@ impl GlacierApp {
     }
 
     fn recompute(&mut self, cx: &mut Context<Self>) {
+        if self.peq != self.last_recomputed_peq {
+            self.last_recomputed_peq = self.peq.clone();
+            self.editor_revision = self.editor_revision.wrapping_add(1);
+        }
         self.graph_error = None;
         let level = self.settings.graph_view_mode() == "level";
         let sample_rate = self.active_caps().dsp_sample_rate;

@@ -5,29 +5,34 @@ without touching the root Tauri workspace.
 
 ## Linux AppImage
 
-Requirements: Rust toolchain, `cpio`, `gzip`, and `linuxdeploy` or
-`appimagetool` on `PATH`.
+Requirements: Rust toolchain and `linuxdeploy` or `appimagetool` on `PATH`.
 
 ```sh
-VERSION=0.20.0 src-gpui/packaging/build-linux-appimage.sh
+src-gpui/packaging/build-linux-appimage.sh
 ```
 
 The script sets `GLACIER_EQ_UPDATE_KIND=appimage` at compile time so the
 in-app updater downloads, verifies (minisign) and swaps the running AppImage.
-At runtime an AppImage launched normally also sets `APPIMAGE` and is detected
-as self-updatable.
+At runtime the updater additionally requires `APPIMAGE`/`APPDIR` to belong to
+the running process; debug builds and unmarked release builds are unsupported.
 
 ## Windows NSIS
 
 Requirements: Rust toolchain and NSIS (`makensis`) on `PATH`.
 
 ```powershell
-pwsh src-gpui/packaging/build-windows.ps1 -Version 0.20.0
+pwsh src-gpui/packaging/build-windows.ps1
 ```
 
-The script sets `GLACIER_EQ_UPDATE_KIND=nsis` at compile time. The in-app
-updater downloads and verifies the installer with the same minisign public key
-as `src-tauri/tauri.conf.json`, then launches it silently (`/S`).
+The script sets `GLACIER_EQ_UPDATE_KIND=nsis` only for the cargo build and
+restores the environment afterwards. The in-app updater reads the GPUI-specific
+release feed `latest-gpui.json` with platform keys
+`linux-x86_64-gpui-appimage` and `windows-x86_64-gpui-nsis`, verifies downloads
+with the same minisign key as `src-tauri/tauri.conf.json`, then installs and
+restarts. Publish that feed alongside the Tauri release feed when packaging
+GPUI artifacts (`node src-gpui/scripts/make_gpui_update_manifest.mjs <assets-dir>
+<version> <tag> <owner/repo> [notes-file]` writes `latest-gpui.json` into the
+assets directory).
 
 ## CI
 

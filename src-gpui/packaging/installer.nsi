@@ -14,6 +14,7 @@ SetCompressor /SOLID lzma
 
 Page directory
 Page instfiles
+InstallDirRegKey HKCU "Software\GlacierEQ" "InstallDir"
 UninstPage uninstConfirm
 UninstPage instfiles
 
@@ -29,10 +30,13 @@ Section "Install"
   CreateDirectory "$SMPROGRAMS\Glacier EQ"
   CreateShortcut "$SMPROGRAMS\Glacier EQ\Glacier EQ.lnk" "$INSTDIR\glacier-eq-gpui.exe"
   CreateShortcut "$DESKTOP\Glacier EQ.lnk" "$INSTDIR\glacier-eq-gpui.exe"
+  WriteRegStr HKCU "Software\GlacierEQ" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\GlacierEQ" "DisplayName" "Glacier EQ"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\GlacierEQ" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\GlacierEQ" "Publisher" "Bukutsu"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\GlacierEQ" "UninstallString" "$INSTDIR\uninstall.exe"
+  IfSilent 0 +2
+  Exec "$INSTDIR\glacier-eq-gpui.exe"
 SectionEnd
 
 Section "Uninstall"

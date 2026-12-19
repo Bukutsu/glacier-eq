@@ -151,6 +151,9 @@ impl GlacierApp {
     }
 
     pub(super) fn request_install_update(&mut self, cx: &mut Context<Self>) {
+        if self.hardware_busy {
+            return;
+        }
         let Some(update) = self.update_available.as_ref() else {
             return;
         };
@@ -176,6 +179,9 @@ impl GlacierApp {
     }
 
     pub(super) fn install_downloaded_update(&mut self, cx: &mut Context<Self>) {
+        if self.hardware_busy {
+            return;
+        }
         let Some(update) = self.update_available.clone() else {
             return;
         };
@@ -183,15 +189,17 @@ impl GlacierApp {
             return;
         };
         let version = update.version.clone();
+        self.hardware_busy = true;
         self.update_state = updater::UpdateState::Restarting {
             version: version.clone(),
         };
         cx.notify();
         self.spawn_background_task(
             cx,
-            move || updater::install_update(&path, update.kind),
+            move || updater::install_update(&path, &update),
             move |this, result, _window, cx| {
                 if let Err(error) = result {
+                    this.hardware_busy = false;
                     crate::diagnostics::record(
                         crate::diagnostics::Level::Error,
                         "updates",
@@ -382,6 +390,9 @@ impl GlacierApp {
             updater::UpdateState::Ready { .. } => Some(ActionOrCheck::Install),
             _ => None,
         };
+        let action_disabled = action_disabled
+            || (matches!(self.update_state, updater::UpdateState::Ready { .. })
+                && self.hardware_busy);
         let mut action_button = Button::new("update-action")
             .disabled(action_disabled)
             .h(px(36.))

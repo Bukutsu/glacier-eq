@@ -398,26 +398,28 @@ impl GlacierApp {
                 .file_stem()
                 .map(|stem| stem.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "Curve".to_string());
-            let content = match std::fs::read_to_string(&path) {
-                Ok(content) => content,
-                Err(error) => {
-                    let _ = this.update_in(cx, |this, _window, cx| {
-                        let message = this.tr_args(
-                            "library:addTraceModal.couldNotImportFile",
-                            &[("error", &error.to_string()), ("err", &error.to_string())],
-                        );
-                        this.trace_error = Some(message.clone());
-                        this.show_toast(message, ToastKind::Error, cx);
-                        cx.notify();
-                    });
-                    return;
-                }
-            };
-            let points = match parse_curve_text(&content) {
-                Ok(points) => points
-                    .into_iter()
-                    .map(|(freq, db)| (freq as f32, db as f32))
-                    .collect::<Vec<_>>(),
+            let name_for_parse = name.clone();
+            let parsed = cx
+                .background_executor()
+                .spawn(async move {
+                    let content = crate::textfile::read_import_file(&path)?;
+                    let points = parse_curve_text(&content)?
+                        .into_iter()
+                        .map(|(freq, db)| (freq as f32, db as f32))
+                        .collect::<Vec<_>>();
+                    let lower_name = name_for_parse.to_lowercase();
+                    let header_hint = content
+                        .lines()
+                        .filter(|line| line.trim_start().starts_with(['#', '/']))
+                        .collect::<String>()
+                        .to_lowercase();
+                    let is_target = kind == TraceImportKind::General
+                        && (lower_name.contains("target") || header_hint.contains("target"));
+                    Ok::<_, String>((points, is_target))
+                })
+                .await;
+            let (points, is_target) = match parsed {
+                Ok(parsed) => parsed,
                 Err(error) => {
                     let _ = this.update_in(cx, |this, _window, cx| {
                         let message = this.tr_args(
@@ -432,14 +434,6 @@ impl GlacierApp {
                 }
             };
             let point_count = points.len().to_string();
-            let lower_name = name.to_lowercase();
-            let header_hint = content
-                .lines()
-                .filter(|line| line.trim_start().starts_with(['#', '/']))
-                .collect::<String>()
-                .to_lowercase();
-            let is_target = kind == TraceImportKind::General
-                && (lower_name.contains("target") || header_hint.contains("target"));
             let _ = this.update_in(cx, |this, window, cx| {
                 this.trace_modal_kind = None;
                 this.trace_error = None;

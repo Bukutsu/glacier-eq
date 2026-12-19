@@ -246,26 +246,24 @@ impl GlacierApp {
             cx.notify();
             return;
         }
-        let Some(path) = self.selected_device.clone() else {
+        let Some(identity) = self.selected_real_identity() else {
             return;
         };
-        let Some((vendor_id, product_id)) = self.selected_real_identity() else {
+        let generation = self.connection_generation;
+        if self.hardware_busy {
             return;
-        };
+        }
         self.controls_ui.dawn.loading = true;
         self.controls_ui.dawn.error = None;
         cx.notify();
-        let path_for_done = path.clone();
-        self.spawn_background_task(
+        let identity_for_done = identity.clone();
+        let _ = self.spawn_hardware_task(
             cx,
             move || -> Result<crate::hardware::DawnSnapshot, String> {
-                crate::hardware::verify_identity(&path, vendor_id, product_id)?;
-                crate::hardware::dawn_state(&path)
+                crate::hardware::dawn_state(&identity)
             },
             move |this, result, window, cx| {
-                if !this.connected
-                    || this.selected_device.as_deref() != Some(path_for_done.as_str())
-                {
+                if !this.is_current_real(&identity_for_done, generation) {
                     return;
                 }
                 this.controls_ui.dawn.loading = false;
@@ -378,25 +376,20 @@ impl GlacierApp {
             self.sync_dawn_ui(window, cx);
             return;
         }
-        let Some(path) = self.selected_device.clone() else {
+        let Some(identity) = self.selected_real_identity() else {
             return;
         };
-        let Some((vendor_id, product_id)) = self.selected_real_identity() else {
-            return;
-        };
+        let generation = self.connection_generation;
         self.controls_ui.dawn.working = true;
-        let path_for_done = path.clone();
+        let identity_for_done = identity.clone();
         let control_owned = control.to_string();
         let started = self.spawn_hardware_task(
             cx,
             move || -> Result<crate::hardware::DawnSnapshot, String> {
-                crate::hardware::verify_identity(&path, vendor_id, product_id)?;
-                crate::hardware::set_dawn_control(&path, &control_owned, value as u8)
+                crate::hardware::set_dawn_control(&identity, &control_owned, value as u8)
             },
             move |this, result, window, cx| {
-                if !this.connected
-                    || this.selected_device.as_deref() != Some(path_for_done.as_str())
-                {
+                if !this.is_current_real(&identity_for_done, generation) {
                     return;
                 }
                 this.controls_ui.dawn.working = false;
@@ -527,12 +520,13 @@ impl GlacierApp {
             cx.notify();
             return;
         }
-        let Some(path) = self.selected_device.clone() else {
+        let Some(identity) = self.selected_real_identity() else {
             return;
         };
-        let Some((vendor_id, product_id)) = self.selected_real_identity() else {
+        let generation = self.connection_generation;
+        if self.hardware_busy {
             return;
-        };
+        }
         self.controls_ui.ja11_loading = true;
         self.controls_ui.ja11_error = None;
         let mut cleared = BTreeMap::new();
@@ -541,17 +535,14 @@ impl GlacierApp {
         }
         self.controls_ui.ja11 = cleared;
         cx.notify();
-        let path_for_done = path.clone();
-        self.spawn_background_task(
+        let identity_for_done = identity.clone();
+        let _ = self.spawn_hardware_task(
             cx,
             move || -> Result<crate::hardware::Ja11ReadResults, String> {
-                crate::hardware::verify_identity(&path, vendor_id, product_id)?;
-                crate::hardware::ja11_read_all(&path)
+                crate::hardware::ja11_read_all(&identity)
             },
             move |this, result, window, cx| {
-                if !this.connected
-                    || this.selected_device.as_deref() != Some(path_for_done.as_str())
-                {
+                if !this.is_current_real(&identity_for_done, generation) {
                     return;
                 }
                 this.controls_ui.ja11_loading = false;
@@ -742,27 +733,21 @@ impl GlacierApp {
             cx.notify();
             return;
         }
-        let Some(path) = self.selected_device.clone() else {
+        let Some(identity) = self.selected_real_identity() else {
             self.controls_ui.ja11_working = false;
             return;
         };
-        let Some((vendor_id, product_id)) = self.selected_real_identity() else {
-            self.controls_ui.ja11_working = false;
-            return;
-        };
+        let generation = self.connection_generation;
         let key_owned = key.to_string();
         let key_for_done = key.to_string();
-        let path_for_done = path.clone();
+        let identity_for_done = identity.clone();
         let started = self.spawn_hardware_task(
             cx,
             move || -> Result<Option<u8>, String> {
-                crate::hardware::verify_identity(&path, vendor_id, product_id)?;
-                crate::hardware::ja11_control(&path, &key_owned, Some(target as u8))
+                crate::hardware::ja11_control(&identity, &key_owned, Some(target as u8))
             },
             move |this, result, window, cx| {
-                if !this.connected
-                    || this.selected_device.as_deref() != Some(path_for_done.as_str())
-                {
+                if !this.is_current_real(&identity_for_done, generation) {
                     return;
                 }
                 this.controls_ui.ja11_working = false;
@@ -900,12 +885,13 @@ impl GlacierApp {
             cx.notify();
             return;
         }
-        let Some(path) = self.selected_device.clone() else {
+        let Some(identity) = self.selected_real_identity() else {
             return;
         };
-        let Some((vendor_id, product_id)) = self.selected_real_identity() else {
+        let generation = self.connection_generation;
+        if self.hardware_busy {
             return;
-        };
+        }
         self.controls_ui.cayin_loading = true;
         self.controls_ui.cayin_error = None;
         let mut cleared = BTreeMap::new();
@@ -917,17 +903,14 @@ impl GlacierApp {
         }
         self.controls_ui.cayin = cleared;
         cx.notify();
-        let path_for_done = path.clone();
-        self.spawn_background_task(
+        let identity_for_done = identity.clone();
+        let _ = self.spawn_hardware_task(
             cx,
             move || -> Result<crate::hardware::CayinReadResults, String> {
-                crate::hardware::verify_identity(&path, vendor_id, product_id)?;
-                crate::hardware::cayin_read_all(&path)
+                crate::hardware::cayin_read_all(&identity)
             },
             move |this, result, window, cx| {
-                if !this.connected
-                    || this.selected_device.as_deref() != Some(path_for_done.as_str())
-                {
+                if !this.is_current_real(&identity_for_done, generation) {
                     return;
                 }
                 this.controls_ui.cayin_loading = false;
@@ -1158,27 +1141,21 @@ impl GlacierApp {
             cx.notify();
             return;
         }
-        let Some(path) = self.selected_device.clone() else {
+        let Some(identity) = self.selected_real_identity() else {
             self.controls_ui.cayin_working = false;
             return;
         };
-        let Some((vendor_id, product_id)) = self.selected_real_identity() else {
-            self.controls_ui.cayin_working = false;
-            return;
-        };
+        let generation = self.connection_generation;
         let control_owned = control.to_string();
         let control_for_done = control.to_string();
-        let path_for_done = path.clone();
+        let identity_for_done = identity.clone();
         let started = self.spawn_hardware_task(
             cx,
             move || -> Result<Option<i16>, String> {
-                crate::hardware::verify_identity(&path, vendor_id, product_id)?;
-                crate::hardware::cayin_control(&path, &control_owned, Some(target as i16))
+                crate::hardware::cayin_control(&identity, &control_owned, Some(target as i16))
             },
             move |this, result, window, cx| {
-                if !this.connected
-                    || this.selected_device.as_deref() != Some(path_for_done.as_str())
-                {
+                if !this.is_current_real(&identity_for_done, generation) {
                     return;
                 }
                 this.controls_ui.cayin_working = false;
@@ -1205,7 +1182,7 @@ impl GlacierApp {
                             },
                         );
                         if control == "uac" {
-                            this.disconnect_simulated(window, cx);
+                            this.expect_restart(window, cx);
                             return;
                         }
                     }

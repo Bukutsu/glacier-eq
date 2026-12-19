@@ -57,30 +57,28 @@ impl GlacierApp {
             .map(|device| device.user_eq_slots.clone())
             .unwrap_or_default();
         if self.selected_real_device_index().is_some() {
-            let Some(path) = self.selected_device.clone() else {
+            let Some(identity) = self.selected_real_identity() else {
                 return;
             };
-            let Some((vendor_id, product_id)) = self.selected_real_identity() else {
+            if self.hardware_busy {
                 return;
-            };
+            }
+            let generation = self.connection_generation;
             self.melody_ui.names_loading = true;
             self.melody_ui.names_error = None;
             cx.notify();
-            let path_for_done = path.clone();
-            self.spawn_background_task(
+            let identity_for_done = identity.clone();
+            let _ = self.spawn_hardware_task(
                 cx,
                 move || -> Result<BTreeMap<u8, String>, String> {
-                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
                     let mut names = BTreeMap::new();
                     for slot in slots {
-                        names.insert(slot, crate::hardware::melody_name(&path, slot)?);
+                        names.insert(slot, crate::hardware::melody_name(&identity, slot)?);
                     }
                     Ok(names)
                 },
                 move |this, result, window, cx| {
-                    if !this.connected
-                        || this.selected_device.as_deref() != Some(path_for_done.as_str())
-                    {
+                    if !this.is_current_real(&identity_for_done, generation) {
                         return;
                     }
                     this.melody_ui.names_loading = false;
@@ -222,25 +220,26 @@ impl GlacierApp {
         self.melody_ui.bank = None;
         self.last_pushed_peq = None;
         let is_melody = device.controls == Some(glacier_core::device::Controls::Melody);
+        let generation = self.connection_generation;
+        let expected_revision = self.editor_revision;
         if self.selected_real_device_index().is_some() {
-            let Some(path) = self.selected_device.clone() else {
+            let Some(identity) = self.selected_real_identity() else {
                 self.melody_ui.switching = false;
                 return;
             };
-            let Some((vendor_id, product_id)) = self.selected_real_identity() else {
-                self.melody_ui.switching = false;
-                return;
-            };
-            let path_for_done = path.clone();
+            let path_for_done = identity.path.clone();
+            let identity_for_done = identity.clone();
             let started = self.spawn_hardware_task(
                 cx,
                 move || -> Result<(PEQData, Vec<String>), String> {
-                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
-                    crate::hardware::select_user_bank_and_read(&path, slot, is_melody)
+                    crate::hardware::select_user_bank_and_read(&identity, slot, is_melody)
                 },
                 move |this, result, window, cx| {
                     this.finish_melody_bank_switch(
                         &path_for_done,
+                        Some(&identity_for_done),
+                        generation,
+                        expected_revision,
                         slot,
                         is_melody,
                         result,
@@ -273,19 +272,47 @@ impl GlacierApp {
             Ok((device.read_eq(), Vec::new()))
         })();
         let path = device.path;
-        self.finish_melody_bank_switch(&path, slot, is_melody, result, window, cx);
+        self.finish_melody_bank_switch(
+            &path,
+            None,
+            generation,
+            expected_revision,
+            slot,
+            is_melody,
+            result,
+            window,
+            cx,
+        );
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn finish_melody_bank_switch(
         &mut self,
         path: &str,
+        identity: Option<&crate::hardware::DeviceIdentity>,
+        generation: u64,
+        expected_revision: u64,
         slot: u8,
         is_melody: bool,
         result: Result<(PEQData, Vec<String>), String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.connected || self.selected_device.as_deref() != Some(path) {
+        let current = if let Some(identity) = identity {
+            self.is_current_real(identity, generation)
+        } else {
+            self.connected
+                && self.connection_generation == generation
+                && self.selected_device.as_deref() == Some(path)
+        };
+        if !current {
+            return;
+        }
+        if self.editor_revision != expected_revision {
+            self.melody_ui.switching = false;
+            self.melody_ui.bank = None;
+            self.last_pushed_peq = None;
+            cx.notify();
             return;
         }
         self.melody_ui.switching = false;
@@ -388,7 +415,7 @@ impl GlacierApp {
                 confirm_label,
                 cancel_label: self.t("shell:actions.cancel"),
                 danger: true,
-                action: ConfirmAction::PushToBank {
+                action: ConfirmAction::SaveEditorToBank {
                     slot,
                     melody: is_melody,
                 },
@@ -435,23 +462,18 @@ impl GlacierApp {
             return;
         };
         if self.selected_real_device_index().is_some() {
-            let Some(path) = self.selected_device.clone() else {
+            let Some(identity) = self.selected_real_identity() else {
                 return;
             };
-            let Some((vendor_id, product_id)) = self.selected_real_identity() else {
-                return;
-            };
-            let path_for_done = path.clone();
-            self.spawn_hardware_task(
+            let generation = self.connection_generation;
+            let identity_for_done = identity.clone();
+            let _ = self.spawn_hardware_task(
                 cx,
                 move || -> Result<Option<u8>, String> {
-                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
-                    crate::hardware::melody_preset(&path, Some(preset as u8))
+                    crate::hardware::melody_preset(&identity, Some(preset as u8))
                 },
                 move |this, result, window, cx| {
-                    if !this.connected
-                        || this.selected_device.as_deref() != Some(path_for_done.as_str())
-                    {
+                    if !this.is_current_real(&identity_for_done, generation) {
                         return;
                     }
                     match result {
@@ -514,6 +536,7 @@ impl GlacierApp {
         let Some(device) = self.selected_sim_device().cloned() else {
             return;
         };
+        self.pause_live_apply_for_operation();
         let slots = device.user_eq_slots.clone();
         if slots.len() <= 1 {
             return;
@@ -546,6 +569,7 @@ impl GlacierApp {
 
     pub(super) fn close_bank_chooser(&mut self, cx: &mut Context<Self>) {
         if self.melody_ui.chooser.take().is_some() {
+            self.schedule_live_apply(cx);
             cx.notify();
         }
     }
@@ -669,26 +693,20 @@ impl GlacierApp {
         self.melody_ui.rename_error = None;
         cx.notify();
         if self.selected_real_device_index().is_some() {
-            let Some(path) = self.selected_device.clone() else {
+            let Some(identity) = self.selected_real_identity() else {
                 self.melody_ui.rename_busy = false;
                 return;
             };
-            let Some((vendor_id, product_id)) = self.selected_real_identity() else {
-                self.melody_ui.rename_busy = false;
-                return;
-            };
-            let path_for_done = path.clone();
+            let generation = self.connection_generation;
+            let identity_for_done = identity.clone();
             let name_for_done = name.clone();
             let started = self.spawn_hardware_task(
                 cx,
                 move || -> Result<String, String> {
-                    crate::hardware::verify_identity(&path, vendor_id, product_id)?;
-                    crate::hardware::set_melody_name(&path, slot, &name)
+                    crate::hardware::set_melody_name(&identity, slot, &name)
                 },
                 move |this, result, window, cx| {
-                    if !this.connected
-                        || this.selected_device.as_deref() != Some(path_for_done.as_str())
-                    {
+                    if !this.is_current_real(&identity_for_done, generation) {
                         return;
                     }
                     this.finish_melody_rename(slot, name_for_done.clone(), result, window, cx);

@@ -25,6 +25,28 @@ use crate::sim_device::SimDevice;
 static NONCE: AtomicU8 = AtomicU8::new(0);
 static HID_LOCK: Mutex<()> = Mutex::new(());
 
+/// Identity of one connected DAC, captured at connect and required for every
+/// subsequent operation. Path alone is not enough because the kernel reuses
+/// hidraw names and multiple profiles share VID/PID pairs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceIdentity {
+    pub path: String,
+    pub vendor_id: u16,
+    pub product_id: u16,
+    pub profile_name: String,
+}
+
+impl DeviceIdentity {
+    pub fn from_device(device: &SimDevice) -> Self {
+        Self {
+            path: device.path.clone(),
+            vendor_id: device.vendor_id,
+            product_id: device.product_id,
+            profile_name: device.profile_name.clone(),
+        }
+    }
+}
+
 pub struct UtilitySnapshot {
     pub supported: bool,
     pub filter_mode: String,
@@ -139,12 +161,17 @@ fn is_permission_error(message: &str) -> bool {
     lower.contains("permission denied") || lower.contains("os error 13")
 }
 
-fn open_device(path: &str) -> Result<(hidapi::HidDevice, &'static DeviceProfile), String> {
+fn open_device(
+    identity: &DeviceIdentity,
+) -> Result<(hidapi::HidDevice, &'static DeviceProfile), String> {
     let api = hidapi::HidApi::new().map_err(|error| error.to_string())?;
     for info in api.device_list() {
         let candidate = info.path().to_string_lossy();
-        if candidate != path {
+        if candidate != identity.path {
             continue;
+        }
+        if info.vendor_id() != identity.vendor_id || info.product_id() != identity.product_id {
+            return Err("Device at this path changed (previous DAC disconnected)".to_string());
         }
         let profile = get_supported_device_with_name(
             info.vendor_id(),
@@ -158,6 +185,9 @@ fn open_device(path: &str) -> Result<(hidapi::HidDevice, &'static DeviceProfile)
                 info.product_id()
             )
         })?;
+        if profile.name != identity.profile_name {
+            return Err("Device at this path changed (previous DAC disconnected)".to_string());
+        }
         // After a udev rule is installed the node can take a few hundred
         // milliseconds to settle before it becomes writable.
         let mut last_error = None;
@@ -175,15 +205,15 @@ fn open_device(path: &str) -> Result<(hidapi::HidDevice, &'static DeviceProfile)
                 }
             }
         }
-        return Err(last_error.unwrap_or_else(|| format!("Failed to open device: {path}")));
+        return Err(
+            last_error.unwrap_or_else(|| format!("Failed to open device: {}", identity.path))
+        );
     }
-    Err(format!("Device not found: {path}"))
+    Err(format!("Device not found: {}", identity.path))
 }
 
-pub fn scan_devices() -> Vec<SimDevice> {
-    let Ok(api) = hidapi::HidApi::new() else {
-        return Vec::new();
-    };
+pub fn scan_devices() -> Result<Vec<SimDevice>, String> {
+    let api = hidapi::HidApi::new().map_err(|error| error.to_string())?;
     let mut devices: Vec<SimDevice> = Vec::new();
     for info in api.device_list() {
         let Some(profile) = get_supported_device_with_name(
@@ -211,38 +241,24 @@ pub fn scan_devices() -> Vec<SimDevice> {
         devices.push(device);
     }
     devices.sort_by(|a, b| a.profile_name.cmp(&b.profile_name));
-    devices
+    Ok(devices)
 }
 
-pub fn verify_identity(path: &str, vendor_id: u16, product_id: u16) -> Result<(), String> {
-    let api = hidapi::HidApi::new().map_err(|error| error.to_string())?;
-    for info in api.device_list() {
-        if info.path().to_string_lossy() != path {
-            continue;
-        }
-        if info.vendor_id() == vendor_id && info.product_id() == product_id {
-            return Ok(());
-        }
-        return Err("Device at this path changed (previous DAC disconnected)".to_string());
-    }
-    Err(format!("Device not found: {path}"))
-}
-
-pub fn probe(path: &str) -> Result<(), String> {
+pub fn probe(identity: &DeviceIdentity) -> Result<(), String> {
     let _guard = HID_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let _ = open_device(path)?;
+    let _ = open_device(identity)?;
     Ok(())
 }
 
 fn with_session<T>(
-    path: &str,
+    identity: &DeviceIdentity,
     operation: impl FnOnce(
         &mut DeviceSession<'_, BlockingIo<'_>>,
         &'static DeviceProfile,
     ) -> Result<T, String>,
 ) -> Result<T, String> {
     let _guard = HID_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (hid, profile) = open_device(path)?;
+    let (hid, profile) = open_device(identity)?;
     let mut io = HidBlockingIo {
         device: &hid,
         protocol: profile.protocol,
@@ -255,32 +271,26 @@ fn with_session<T>(
     result
 }
 
-pub fn read_eq(path: &str) -> Result<(PEQData, Vec<String>), String> {
-    with_session(path, |session, _profile| {
+pub fn read_eq(identity: &DeviceIdentity) -> Result<(PEQData, Vec<String>), String> {
+    with_session(identity, |session, _profile| {
         glacier_core::device::block_on(session.read_eq())
     })
 }
 
 pub fn persistent_push(
-    path: &str,
+    identity: &DeviceIdentity,
     peq: PEQData,
     skip_verification: bool,
     melody_slot: Option<u8>,
     fiio_slot: Option<u8>,
 ) -> Result<PushOutcome, String> {
-    with_session(path, |session, profile| {
+    with_session(identity, |session, profile| {
         if let Some(slot) = fiio_slot {
             session.set_fiio_write_slot(slot)?;
         } else if let Some(slot) = melody_slot {
             session.set_melody_write_slot(slot)?;
-        } else if profile.controls == Some(Controls::Melody) {
-            let slot = profile
-                .protocol
-                .user_eq_slots()
-                .first()
-                .copied()
-                .ok_or_else(|| "Melody writes require an explicit USER bank".to_string())?;
-            session.set_melody_write_slot(slot)?;
+        } else {
+            let _ = profile;
         }
         let (committed, warnings) = if skip_verification {
             glacier_core::device::block_on(session.unverified_push(peq))?
@@ -296,18 +306,18 @@ pub fn persistent_push(
 }
 
 pub fn live_apply(
-    path: &str,
+    identity: &DeviceIdentity,
     peq: PEQData,
     melody_slot: Option<u8>,
 ) -> Result<(PEQData, Vec<String>), String> {
-    with_session(path, |session, _profile| {
+    with_session(identity, |session, _profile| {
         session.set_live_melody_slot(melody_slot)?;
         glacier_core::device::block_on(session.live_apply(peq))
     })
 }
 
-pub fn firmware_version(path: &str) -> Result<Option<String>, String> {
-    with_session(path, |session, _profile| {
+pub fn firmware_version(identity: &DeviceIdentity) -> Result<Option<String>, String> {
+    with_session(identity, |session, _profile| {
         glacier_core::device::block_on(session.firmware_version())
     })
 }
@@ -323,48 +333,48 @@ fn to_snapshot(state: glacier_core::device::DacUtilityState) -> UtilitySnapshot 
     }
 }
 
-pub fn utility_status(path: &str) -> Result<UtilitySnapshot, String> {
-    with_session(path, |session, _profile| {
+pub fn utility_status(identity: &DeviceIdentity) -> Result<UtilitySnapshot, String> {
+    with_session(identity, |session, _profile| {
         glacier_core::device::block_on(session.utility_status()).map(to_snapshot)
     })
 }
 
-pub fn set_filter_mode(path: &str, mode: &str) -> Result<UtilitySnapshot, String> {
-    with_session(path, |session, _profile| {
+pub fn set_filter_mode(identity: &DeviceIdentity, mode: &str) -> Result<UtilitySnapshot, String> {
+    with_session(identity, |session, _profile| {
         glacier_core::device::block_on(session.set_filter_mode(mode)).map(to_snapshot)
     })
 }
 
-pub fn set_amp_mode(path: &str, class_ab: bool) -> Result<UtilitySnapshot, String> {
-    with_session(path, |session, _profile| {
+pub fn set_amp_mode(identity: &DeviceIdentity, class_ab: bool) -> Result<UtilitySnapshot, String> {
+    with_session(identity, |session, _profile| {
         glacier_core::device::block_on(session.set_amp_mode(class_ab)).map(to_snapshot)
     })
 }
 
-pub fn set_gain_mode(path: &str, high: bool) -> Result<UtilitySnapshot, String> {
-    with_session(path, |session, _profile| {
+pub fn set_gain_mode(identity: &DeviceIdentity, high: bool) -> Result<UtilitySnapshot, String> {
+    with_session(identity, |session, _profile| {
         glacier_core::device::block_on(session.set_gain_mode(high)).map(to_snapshot)
     })
 }
 
-pub fn set_mic_volume(path: &str, db: i8) -> Result<UtilitySnapshot, String> {
-    with_session(path, |session, _profile| {
+pub fn set_mic_volume(identity: &DeviceIdentity, db: i8) -> Result<UtilitySnapshot, String> {
+    with_session(identity, |session, _profile| {
         glacier_core::device::block_on(session.set_mic_volume(db)).map(to_snapshot)
     })
 }
 
-pub fn set_balance(path: &str, balance: i8) -> Result<UtilitySnapshot, String> {
-    with_session(path, |session, _profile| {
+pub fn set_balance(identity: &DeviceIdentity, balance: i8) -> Result<UtilitySnapshot, String> {
+    with_session(identity, |session, _profile| {
         glacier_core::device::block_on(session.set_balance(balance)).map(to_snapshot)
     })
 }
 
 pub fn reset_eq(
-    path: &str,
+    identity: &DeviceIdentity,
     melody_slot: Option<u8>,
     fiio_slot: Option<u8>,
 ) -> Result<bool, String> {
-    with_session(path, |session, _profile| {
+    with_session(identity, |session, _profile| {
         if let Some(slot) = fiio_slot {
             session.set_fiio_write_slot(slot)?;
         } else if let Some(slot) = melody_slot {
@@ -374,8 +384,8 @@ pub fn reset_eq(
     })
 }
 
-pub fn reset_controls(path: &str) -> Result<UtilitySnapshot, String> {
-    with_session(path, |session, profile| {
+pub fn reset_controls(identity: &DeviceIdentity) -> Result<UtilitySnapshot, String> {
+    with_session(identity, |session, profile| {
         if profile.controls == Some(Controls::Cayin) {
             glacier_core::device::block_on(session.cayin_reset_controls())?;
             return glacier_core::device::block_on(session.utility_status()).map(to_snapshot);
@@ -384,26 +394,26 @@ pub fn reset_controls(path: &str) -> Result<UtilitySnapshot, String> {
     })
 }
 
-pub fn factory_reset(path: &str) -> Result<(), String> {
-    with_session(path, |session, _profile| {
+pub fn factory_reset(identity: &DeviceIdentity) -> Result<(), String> {
+    with_session(identity, |session, _profile| {
         glacier_core::device::block_on(session.factory_reset())
     })
 }
 
-pub fn melody_name(path: &str, slot: u8) -> Result<String, String> {
-    with_session(path, |session, _profile| {
+pub fn melody_name(identity: &DeviceIdentity, slot: u8) -> Result<String, String> {
+    with_session(identity, |session, _profile| {
         glacier_core::device::block_on(session.melody_name(slot))
     })
 }
 
-pub fn set_melody_name(path: &str, slot: u8, name: &str) -> Result<String, String> {
-    with_session(path, |session, _profile| {
+pub fn set_melody_name(identity: &DeviceIdentity, slot: u8, name: &str) -> Result<String, String> {
+    with_session(identity, |session, _profile| {
         glacier_core::device::block_on(session.set_melody_name(slot, name))
     })
 }
 
-pub fn melody_preset(path: &str, preset: Option<u8>) -> Result<Option<u8>, String> {
-    with_session(path, |session, profile| {
+pub fn melody_preset(identity: &DeviceIdentity, preset: Option<u8>) -> Result<Option<u8>, String> {
+    with_session(identity, |session, profile| {
         if let Some(preset) = preset {
             glacier_core::device::block_on(session.set_melody_preset(preset)).map(Some)
         } else {
@@ -415,11 +425,11 @@ pub fn melody_preset(path: &str, preset: Option<u8>) -> Result<Option<u8>, Strin
 }
 
 pub fn select_user_bank_and_read(
-    path: &str,
+    identity: &DeviceIdentity,
     slot: u8,
     is_melody: bool,
 ) -> Result<(PEQData, Vec<String>), String> {
-    with_session(path, |session, _profile| {
+    with_session(identity, |session, _profile| {
         glacier_core::device::block_on(async {
             if is_melody {
                 session.set_melody_preset(slot).await?;
@@ -431,8 +441,8 @@ pub fn select_user_bank_and_read(
     })
 }
 
-pub fn ja11_read_all(path: &str) -> Result<Ja11ReadResults, String> {
-    with_session(path, |session, _profile| {
+pub fn ja11_read_all(identity: &DeviceIdentity) -> Result<Ja11ReadResults, String> {
+    with_session(identity, |session, _profile| {
         let mut results = Vec::new();
         for key in ["microphone", "uac", "volume"] {
             let mut last_error = String::from("JA11 read timeout");
@@ -455,8 +465,12 @@ pub fn ja11_read_all(path: &str) -> Result<Ja11ReadResults, String> {
     })
 }
 
-pub fn ja11_control(path: &str, control: &str, value: Option<u8>) -> Result<Option<u8>, String> {
-    with_session(path, |session, _profile| {
+pub fn ja11_control(
+    identity: &DeviceIdentity,
+    control: &str,
+    value: Option<u8>,
+) -> Result<Option<u8>, String> {
+    with_session(identity, |session, _profile| {
         glacier_core::device::block_on(async {
             match value {
                 Some(value) => session.set_ja11_control(control, value).await,
@@ -483,8 +497,8 @@ fn parse_cayin_control(control: &str) -> Result<Ru3Control, String> {
     }
 }
 
-pub fn cayin_read_all(path: &str) -> Result<CayinReadResults, String> {
-    with_session(path, |session, _profile| {
+pub fn cayin_read_all(identity: &DeviceIdentity) -> Result<CayinReadResults, String> {
+    with_session(identity, |session, _profile| {
         let mut results = Vec::new();
         for (key, control) in [
             ("eq_mode", Ru3Control::EqMode),
@@ -505,9 +519,13 @@ pub fn cayin_read_all(path: &str) -> Result<CayinReadResults, String> {
     })
 }
 
-pub fn cayin_control(path: &str, control: &str, value: Option<i16>) -> Result<Option<i16>, String> {
+pub fn cayin_control(
+    identity: &DeviceIdentity,
+    control: &str,
+    value: Option<i16>,
+) -> Result<Option<i16>, String> {
     let control = parse_cayin_control(control)?;
-    with_session(path, |session, _profile| {
+    with_session(identity, |session, _profile| {
         glacier_core::device::block_on(async {
             match value {
                 Some(value) => session.set_cayin_control(control, value).await,
@@ -530,11 +548,11 @@ fn read_dawn_state(dawn: &mut DawnPro<'_>) -> Result<DawnSnapshot, String> {
 }
 
 fn with_dawn<T>(
-    path: &str,
+    identity: &DeviceIdentity,
     operation: impl FnOnce(&mut DawnPro<'_>) -> Result<T, String>,
 ) -> Result<T, String> {
     let _guard = HID_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (hid, profile) = open_device(path)?;
+    let (hid, profile) = open_device(identity)?;
     if profile.controls != Some(Controls::DawnPro) {
         return Err("These controls require the original Dawn Pro (2FC6:F06A)".to_string());
     }
@@ -542,12 +560,16 @@ fn with_dawn<T>(
     operation(&mut DawnPro::new(&mut io))
 }
 
-pub fn dawn_state(path: &str) -> Result<DawnSnapshot, String> {
-    with_dawn(path, read_dawn_state)
+pub fn dawn_state(identity: &DeviceIdentity) -> Result<DawnSnapshot, String> {
+    with_dawn(identity, read_dawn_state)
 }
 
-pub fn set_dawn_control(path: &str, control: &str, value: u8) -> Result<DawnSnapshot, String> {
-    with_dawn(path, |dawn| {
+pub fn set_dawn_control(
+    identity: &DeviceIdentity,
+    control: &str,
+    value: u8,
+) -> Result<DawnSnapshot, String> {
+    with_dawn(identity, |dawn| {
         match control {
             "filter" => dawn.set_filter(value)?,
             "gain" => {
