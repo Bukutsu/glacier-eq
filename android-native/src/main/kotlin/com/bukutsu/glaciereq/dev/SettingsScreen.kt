@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -56,20 +58,22 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit) {
             "diagnostics" -> DiagnosticsSection(usb) { section = "root" }
             "about" -> AboutSection(onOpenDeviceTab) { section = "root" }
             else -> {
-                Text("Settings", style = MaterialTheme.typography.headlineSmall)
-                Text("Settings are saved automatically on this device.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Saved automatically on this device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp))
 
                 val session = usb.current
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.clickable { onOpenDeviceTab() }
-                        .semantics { contentDescription = "Open device" },
+                Row(
+                    Modifier.fillMaxWidth().clickable { onOpenDeviceTab() }
+                        .semantics { contentDescription = "Open device" }
+                        .padding(vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.padding(16.dp)) {
+                    Column(Modifier.weight(1f)) {
                         Text(session?.dac?.name ?: "No DAC connected",
-                            style = MaterialTheme.typography.titleMedium)
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold)
                         Text(
                             when {
                                 session == null -> "Connect a DAC to manage its sound controls and reset options."
@@ -80,7 +84,10 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                HorizontalDivider()
 
                 SettingsLink("Behavior & audio", "Connection behavior and EQ editing") { section = "general" }
                 SettingsLink("Interface & theme", "Theme, graph, and display preferences") { section = "appearance" }
@@ -94,28 +101,35 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit) {
 
 @Composable
 private fun SettingsLink(title: String, description: String, onClick: () -> Unit) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.clickable(onClick = onClick)
-            .semantics { contentDescription = title },
-    ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onClick)
+                .semantics { contentDescription = title }
+                .padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(title, style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold)
                 Text(description, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null)
+            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        HorizontalDivider()
     }
 }
 
 @Composable
 private fun SectionHeader(title: String, onBack: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onBack) { Text("Back") }
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        IconButton(onClick = onBack,
+            modifier = Modifier.semantics { contentDescription = "Back" }) {
+            Icon(Icons.Filled.ArrowBack, contentDescription = null)
+        }
+        Text(title, style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
     }
 }
 
@@ -278,17 +292,15 @@ private fun DiagnosticsSection(usb: UsbModel, onBack: () -> Unit) {
     Text("${entries.size} entries", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     entries.takeLast(200).reversed().forEach { entry ->
-        Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(10.dp)) {
-                Text(
-                    "${timeFormat.format(Date(entry.time))} · ${entry.level.uppercase()} · ${entry.source}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(entry.message, style = MaterialTheme.typography.bodySmall)
-            }
+        Column(Modifier.padding(vertical = 8.dp)) {
+            Text(
+                "${timeFormat.format(Date(entry.time))} · ${entry.level.uppercase()} · ${entry.source}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(entry.message, style = MaterialTheme.typography.bodySmall)
         }
+        HorizontalDivider()
     }
 }
 
@@ -326,18 +338,22 @@ private fun AboutSection(onOpenDeviceTab: () -> Unit, onBack: () -> Unit) {
 
 @Composable
 private fun LinkRow(title: String, description: String, onClick: () -> Unit) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.clickable(onClick = onClick).semantics { contentDescription = title },
-    ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onClick)
+                .semantics { contentDescription = title }
+                .padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(title, style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold)
                 Text(description, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null)
+            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        HorizontalDivider()
     }
 }

@@ -218,11 +218,11 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             Box(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize().statusBarsPadding()) {
                     Header()
-                    Box(Modifier.weight(1f).padding(bottom = 88.dp)) { TabContent() }
+                    Box(Modifier.weight(1f).padding(bottom = 112.dp)) { TabContent() }
                 }
                 SnackbarHost(
                     snackbar,
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 120.dp),
                 )
                 FloatingNavBar(
                     activeId = if (tab == "settings") lastMainTab else tab,

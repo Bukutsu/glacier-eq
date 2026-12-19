@@ -1,9 +1,11 @@
 package com.bukutsu.glaciereq.dev
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -16,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -74,57 +77,95 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        // Current editor EQ
-        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
-            Column(Modifier.padding(16.dp)) {
-                Text("In the editor", style = MaterialTheme.typography.labelLarge)
+        // Current editor EQ as one quiet row. Primary action is Save;
+        // everything else lives in the overflow menu.
+        var currentMenu by remember { mutableStateOf(false) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("In the editor", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     editor.profileName ?: "Unsaved EQ",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
                 )
                 Text(
-                    when {
+                    (when {
                         editor.profileName == null -> "Not saved yet"
                         editor.dirty -> "Modified since it was saved"
                         else -> "Saved"
-                    },
+                    }) + " · preamp " +
+                        "${Parameter.Gain.format(editor.preampTenths)} dB",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
-                Text("${editor.bands.count { it.enabled }} active bands · preamp ${Parameter.Gain.format(editor.preampTenths)} dB")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { nameDialog = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(if (editor.profileName != null) "Save changes" else "Save as profile")
-                    }
-                    OutlinedButton(onClick = onOpenEq, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Edit EQ")
-                    }
+            }
+            Button(onClick = { nameDialog = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(if (editor.profileName != null) "Save changes" else "Save as profile")
+            }
+            Box {
+                IconButton(onClick = { currentMenu = true },
+                    modifier = Modifier.semantics { contentDescription = "Current EQ actions" }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = null)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = {
-                        clipboard.setText(AnnotatedString(editor.toJson()))
-                        editor.updateMessage("EQ text copied to the clipboard.")
-                    }) { Text("Copy EQ text") }
-                    TextButton(onClick = { exportFile(editor.toJson()) }) { Text("Export file") }
-                    TextButton(onClick = { shareText(context, editor.toJson(), "Glacier EQ") }) { Text("Share") }
+                DropdownMenu(expanded = currentMenu, onDismissRequest = { currentMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Edit EQ") },
+                        onClick = { currentMenu = false; onOpenEq() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Copy EQ text") },
+                        onClick = {
+                            currentMenu = false
+                            clipboard.setText(AnnotatedString(editor.toJson()))
+                            editor.updateMessage("EQ text copied to the clipboard.")
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Save EQ file") },
+                        onClick = { currentMenu = false; exportFile(editor.toJson()) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Share") },
+                        onClick = { currentMenu = false; shareText(context, editor.toJson(), "Glacier EQ") },
+                    )
                 }
             }
         }
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
+        var libraryMenu by remember { mutableStateOf(false) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Your library", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            Text("${profiles.size} saved", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { importFile() }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Import file")
+            Text("Your library", style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("${profiles.size} saved", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box {
+                IconButton(onClick = { libraryMenu = true },
+                    modifier = Modifier.semantics { contentDescription = "Library actions" }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = null)
+                }
+                DropdownMenu(expanded = libraryMenu, onDismissRequest = { libraryMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Import file") },
+                        onClick = { libraryMenu = false; importFile() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Paste EQ") },
+                        onClick = { libraryMenu = false; pasteDialog = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Refresh") },
+                        onClick = { libraryMenu = false; reload() },
+                    )
+                }
             }
-            OutlinedButton(onClick = { pasteDialog = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Paste EQ")
-            }
-            TextButton(onClick = { reload() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Refresh") }
         }
         OutlinedTextField(
             value = query,
@@ -134,7 +175,7 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
             trailingIcon = {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Filled.Search, contentDescription = "Clear profile search")
+                        Icon(Icons.Filled.Close, contentDescription = "Clear profile search")
                     }
                 }
             },
@@ -142,26 +183,29 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search profiles" },
         )
 
-        // Built-in flat profile
-        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Flat (bypass)", style = MaterialTheme.typography.titleMedium)
-                    Text("All bands at 0 dB. Built in.", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                TextButton(onClick = {
-                    editor.load(flatBands, 0, "Flat (bypass)")
-                    editor.updateMessage("Flat EQ loaded into the editor.")
-                }) { Text("Load") }
+        // Built-in flat profile, as a plain list row.
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                editor.load(flatBands, 0, "Flat (bypass)")
+                editor.updateMessage("Flat EQ loaded into the editor.")
+            }.padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Flat (bypass)", style = MaterialTheme.typography.titleSmall)
+                Text("All bands at 0 dB · Built in", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Text("Load", color = MaterialTheme.colorScheme.primary)
         }
+        HorizontalDivider()
 
         if (shown.isEmpty()) {
             Text(
                 if (profiles.isEmpty()) "No saved profiles yet. Save the current EQ, or import one."
                 else "No matching profiles. Try another name or clear the search.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 16.dp),
             )
             if (query.isNotEmpty()) {
                 TextButton(onClick = { query = "" }) { Text("Clear search") }
@@ -170,69 +214,86 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
 
         shown.forEach { profile ->
             val isCurrent = editor.profileName.equals(profile.name, ignoreCase = true)
-            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-                Column(Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(profile.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        if (isCurrent) AssistChip(onClick = {}, label = { Text("In editor") })
-                        Box {
-                            IconButton(onClick = { menuFor = profile.name }) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = "Actions for ${profile.name}")
-                            }
-                            DropdownMenu(
-                                expanded = menuFor == profile.name,
-                                onDismissRequest = { menuFor = null },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Load into editor") },
-                                    onClick = { menuFor = null; loadTarget = profile },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Export file") },
-                                    onClick = { menuFor = null; exportFile(profile.json) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Copy EQ text") },
-                                    onClick = {
-                                        menuFor = null
-                                        clipboard.setText(AnnotatedString(profile.json))
-                                        editor.updateMessage("Copied ${profile.name}.")
-                                    },
-                                )
-                                if (session != null && session.dac.supportsRamApply) {
-                                    DropdownMenuItem(
-                                        text = { Text("Apply temporarily to DAC") },
-                                        onClick = {
-                                            menuFor = null
-                                            usb.applyTemporary(session, profile.json) { reading ->
-                                                if (session.reading != null &&
-                                                    reading.bands.size == session.reading!!.bands.size) {
-                                                    editor.loadReading(reading)
-                                                }
-                                            }
-                                        },
-                                    )
-                                }
-                                if (session != null) {
-                                    DropdownMenuItem(
-                                        text = { Text("Save to DAC") },
-                                        onClick = { menuFor = null; saveToDacTarget = profile },
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = { Text("Rename") },
-                                    onClick = { menuFor = null; renameTarget = profile },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Delete") },
-                                    onClick = { menuFor = null; deleteTarget = profile },
-                                )
+            Column {
+                Row(
+                    Modifier.fillMaxWidth().clickable { loadTarget = profile }
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                profile.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (isCurrent) {
+                                Spacer(Modifier.width(8.dp))
+                                Text("In editor", style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary)
                             }
                         }
+                        Text(profileSummary(profile), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
-                    Text(profileSummary(profile), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box {
+                        IconButton(onClick = { menuFor = profile.name }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Actions for ${profile.name}")
+                        }
+                        DropdownMenu(
+                            expanded = menuFor == profile.name,
+                            onDismissRequest = { menuFor = null },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Load into editor") },
+                                onClick = { menuFor = null; loadTarget = profile },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Export file") },
+                                onClick = { menuFor = null; exportFile(profile.json) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Copy EQ text") },
+                                onClick = {
+                                    menuFor = null
+                                    clipboard.setText(AnnotatedString(profile.json))
+                                    editor.updateMessage("Copied ${profile.name}.")
+                                },
+                            )
+                            if (session != null && session.dac.supportsRamApply) {
+                                DropdownMenuItem(
+                                    text = { Text("Apply temporarily to DAC") },
+                                    onClick = {
+                                        menuFor = null
+                                        usb.applyTemporary(session, profile.json) { reading ->
+                                            if (session.reading != null &&
+                                                reading.bands.size == session.reading!!.bands.size) {
+                                                editor.loadReading(reading)
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                            if (session != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Save to DAC") },
+                                    onClick = { menuFor = null; saveToDacTarget = profile },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Rename") },
+                                onClick = { menuFor = null; renameTarget = profile },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Delete") },
+                                onClick = { menuFor = null; deleteTarget = profile },
+                            )
+                        }
+                    }
                 }
+                HorizontalDivider()
             }
         }
         Spacer(Modifier.height(24.dp))

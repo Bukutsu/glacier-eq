@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -54,61 +55,72 @@ private fun DisconnectedDevices(usb: UsbModel) {
             .onFailure { catalogError = "Could not load the device list: ${it.message}" }
     }
 
-    Text("No DAC connected", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-    Text("Connect and power on a supported USB DAC, then scan. Android asks for permission the first time.",
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("No DAC connected", style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold)
+            Text("Connect and power on a supported USB DAC, then scan.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Button(onClick = { usb.scan() }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Scan USB devices")
+        }
+    }
     if (usb.notice.isNotEmpty()) {
         Text(usb.notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Button(onClick = { usb.scan() }, modifier = Modifier.heightIn(min = 48.dp)) {
-        Text("Scan USB devices")
-    }
 
     if (usb.devices.isEmpty()) {
-        Text("No supported DAC found yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
-            "Reconnect the DAC, close other apps using it, and scan again. " +
-                "On phones without USB host mode, Glacier cannot reach the DAC.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            "No supported DAC found yet. Reconnect the DAC, close other apps using it, and scan again.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
     usb.devices.forEach { dac ->
-        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(dac.name, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "USB ${dac.vid.toString(16).uppercase().padStart(4, '0')}:${dac.pid.toString(16).uppercase().padStart(4, '0')}" +
-                            if (dac.hardwareEq) " · ${dac.numBands} EQ bands" else " · no hardware EQ",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (dac.hardwareEq) {
-                    Button(onClick = { usb.connect(dac) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Connect")
-                    }
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(dac.name, style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(
+                    "USB ${dac.vid.toString(16).uppercase().padStart(4, '0')}:${dac.pid.toString(16).uppercase().padStart(4, '0')}" +
+                        if (dac.hardwareEq) " · ${dac.numBands} EQ bands" else " · no hardware EQ",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (dac.hardwareEq) {
+                Button(onClick = { usb.connect(dac) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Connect")
                 }
             }
         }
+        HorizontalDivider()
     }
 
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Simulated TRN Black Pearl", style = MaterialTheme.typography.titleMedium)
-                Text("Try read, edit and save without hardware. No USB commands are sent.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            OutlinedButton(onClick = { usb.connectSimulated() }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Connect")
-            }
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Simulated TRN Black Pearl", style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold)
+            Text("Try read, edit and save without hardware. No USB commands are sent.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        OutlinedButton(onClick = { usb.connectSimulated() }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Connect")
         }
     }
+    HorizontalDivider(Modifier.padding(bottom = 8.dp))
 
     SectionTitle("Supported devices")
-    Text("Search the device registry included in this build. EQ support and extra sound controls are separate; a listed model does not guarantee every firmware or USB mode works.",
+    Text("EQ support and extra sound controls are separate. A listed model does not guarantee every firmware works.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     OutlinedTextField(
         value = query,
@@ -130,21 +142,31 @@ private fun DisconnectedDevices(usb: UsbModel) {
     Text("${shown.size} of ${catalog.size} models", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     shown.take(120).forEach { device ->
-        Surface(
-            shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.clickable { catalogDetail = device }
-                .semantics { contentDescription = "Details for ${device.name}" },
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Text(device.name, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "${device.vid.toString(16).uppercase().padStart(4, '0')}:${device.pid?.toString(16)?.uppercase()?.padStart(4, '0') ?: "····"}" +
-                        " · " + if (device.hardwareEq) "${device.numBands} EQ bands" else "Sound controls only" +
-                        " · " + device.status.ifBlank { "Registered" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Column {
+            Row(
+                Modifier.fillMaxWidth().clickable { catalogDetail = device }
+                    .semantics { contentDescription = "Details for ${device.name}" }
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(device.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    Text(
+                        "${device.vid.toString(16).uppercase().padStart(4, '0')}:${device.pid?.toString(16)?.uppercase()?.padStart(4, '0') ?: "····"}" +
+                            " · " + if (device.hardwareEq) "${device.numBands} EQ bands" else "Sound controls only" +
+                            " · " + device.status.ifBlank { "Registered" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                Icon(
+                    Icons.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            HorizontalDivider()
         }
     }
 
@@ -184,24 +206,6 @@ private fun ConnectedDevice(usb: UsbModel, session: Connection) {
     var resetControlsConfirm by remember { mutableStateOf(false) }
     var factoryConfirm by remember { mutableStateOf(false) }
 
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.padding(16.dp)) {
-            Text(dac.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text(
-                if (dac.simulated) "Simulated · no hardware changes" else "Connected",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (session.status.isNotEmpty()) {
-                Text(session.status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { usb.reread(session) }, enabled = !session.writing,
-                    modifier = Modifier.heightIn(min = 48.dp)) { Text("Read EQ") }
-                TextButton(onClick = { usb.disconnect() }, enabled = !session.writing,
-                    modifier = Modifier.heightIn(min = 48.dp)) { Text("Disconnect") }
-            }
-        }
-    }
     if (session.controlMessage.isNotEmpty()) {
         Text(session.controlMessage, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -255,27 +259,70 @@ private fun ConnectedDevice(usb: UsbModel, session: Connection) {
         }
         "Maintenance" -> {
             SectionTitle("Reset & maintenance")
-            Text("Reset device EQ", style = MaterialTheme.typography.titleMedium)
-            Text("Resets all EQ bands on the DAC to 0 dB" + if (dac.slots.isNotEmpty()) " in the chosen bank" else "",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(onClick = { resetEqConfirm = true }, enabled = !session.writing,
-                modifier = Modifier.heightIn(min = 48.dp)) { Text("Reset device EQ") }
-            Spacer(Modifier.height(12.dp))
-            Text("Reset device controls", style = MaterialTheme.typography.titleMedium)
-            Text("Resets filter mode, amplifier mode, gain and balance to defaults",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(
-                onClick = { resetControlsConfirm = true },
-                enabled = !session.writing && !dac.simulated && (dac.controls == "walkplay" || dac.controls == "cayin"),
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text("Reset controls") }
-            Spacer(Modifier.height(12.dp))
-            Text("Factory reset", style = MaterialTheme.typography.titleMedium)
-            Text("Restores the DAC to its factory defaults. This replaces the saved EQ.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(onClick = { factoryConfirm = true },
-                enabled = !session.writing && !dac.simulated,
-                modifier = Modifier.heightIn(min = 48.dp)) { Text("Factory reset") }
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Reset device EQ", style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold)
+                    Text("Resets all EQ bands on the DAC to 0 dB" +
+                        if (dac.slots.isNotEmpty()) " in the chosen bank" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(onClick = { resetEqConfirm = true }, enabled = !session.writing,
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text("Reset EQ") }
+            }
+            HorizontalDivider()
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Reset device controls", style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold)
+                    Text("Resets filter mode, amplifier mode, gain and balance to defaults",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(
+                    onClick = { resetControlsConfirm = true },
+                    enabled = !session.writing && !dac.simulated && (dac.controls == "walkplay" || dac.controls == "cayin"),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Reset controls") }
+            }
+            HorizontalDivider()
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Factory reset", style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold)
+                    Text("Restores the DAC to its factory defaults. This replaces the saved EQ.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(onClick = { factoryConfirm = true },
+                    enabled = !session.writing && !dac.simulated,
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text("Factory reset") }
+            }
+            HorizontalDivider()
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Disconnect DAC", style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold)
+                    Text("End this session. Your saved EQ stays on the DAC.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(onClick = { usb.disconnect() }, enabled = !session.writing,
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text("Disconnect") }
+            }
             if (dac.simulated) {
                 Text("Reset controls and factory reset are disabled for the simulated DAC.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
