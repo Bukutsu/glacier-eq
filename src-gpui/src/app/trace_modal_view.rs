@@ -8,6 +8,94 @@ use glacier_core::autoeq::parse_curve_text;
 
 use super::*;
 
+pub(super) enum AddMeasurementError {
+    Capacity,
+    Unsaved(String),
+}
+
+const TARGET_KEYWORDS: &[&str] = &[
+    "target",
+    "harman",
+    "ief",
+    "diffuse field",
+    "diffuse-field",
+    "diffuse_field",
+    "free field",
+    "free-field",
+    "free_field",
+    "house curve",
+    "house-curve",
+    "house_curve",
+    "housecurve",
+    "preference",
+    "tilt",
+    "df-neutral",
+    "df_neutral",
+    "jm-1",
+    "soundid",
+    "reference",
+    "bass boost",
+    "bass-boost",
+    "bass_boost",
+    "autoeq target",
+    "autoeq-target",
+    "autoeq_target",
+    "peqdb",
+    "endgame",
+    "hifiendgame",
+    "compensation",
+];
+
+const MEASUREMENT_KEYWORDS: &[&str] = &[
+    "measurement",
+    "meas",
+    "raw",
+    "sample",
+    "coupler",
+    "coupled",
+    "711",
+    "5128",
+    "iec",
+    "spl",
+    "sweep",
+];
+
+fn classify_import_is_target(name: &str, content: &str, point_count: usize) -> bool {
+    let header: String = content
+        .lines()
+        .take(30)
+        .filter(|line| {
+            let trimmed = line.trim_start().to_lowercase();
+            trimmed.starts_with("#")
+                || trimmed.starts_with("/")
+                || trimmed.starts_with("*")
+                || trimmed.starts_with(";")
+                || trimmed.starts_with("frequency")
+                || trimmed.starts_with("freq")
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    if TARGET_KEYWORDS.iter().any(|kw| header.contains(kw)) {
+        return true;
+    }
+    if MEASUREMENT_KEYWORDS.iter().any(|kw| header.contains(kw)) {
+        return false;
+    }
+    let lower_name = name.to_lowercase();
+    let is_target_name = TARGET_KEYWORDS.iter().any(|kw| lower_name.contains(kw));
+    let is_meas_name = MEASUREMENT_KEYWORDS
+        .iter()
+        .any(|kw| lower_name.contains(kw));
+    if is_target_name && !is_meas_name {
+        return true;
+    }
+    if is_meas_name {
+        return false;
+    }
+    (2..=45).contains(&point_count)
+}
+
 impl GlacierApp {
     pub(super) fn close_trace_modal_for_key(&mut self, cx: &mut Context<Self>) {
         self.trace_modal_kind = None;
@@ -309,12 +397,12 @@ impl GlacierApp {
         points: Vec<(f32, f32)>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Result<(), AddMeasurementError> {
         if self.tuning_measurements.len() >= crate::traces_persist::TRACE_LIBRARY_LIMIT {
             let limit = crate::traces_persist::TRACE_LIBRARY_LIMIT.to_string();
             let message = self.tr_args("library:traces.collectionLimit", &[("limit", &limit)]);
             self.show_toast(message, ToastKind::Error, cx);
-            return false;
+            return Err(AddMeasurementError::Capacity);
         }
         let id = self.fresh_measurement_id();
         self.tuning_measurements.push(TraceData {
@@ -330,9 +418,10 @@ impl GlacierApp {
             select.set_selected_value(&selected, window, cx);
         });
         self.tuning_measurement_id = Some(id);
-        self.persist_traces(cx);
         self.sync_tuning_target_select(window, cx);
-        true
+        self.persist_traces()
+            .map_err(AddMeasurementError::Unsaved)?;
+        Ok(())
     }
 
     pub(super) fn load_online_device(
@@ -355,10 +444,29 @@ impl GlacierApp {
         match points {
             Ok(points) => {
                 let name = format!("{} {} ({})", device.brand, device.name, device.source);
-                if !self.add_measurement_trace(name, points, window, cx) {
-                    self.online.loading_device = None;
-                    cx.notify();
-                    return;
+                match self.add_measurement_trace(name, points, window, cx) {
+                    Ok(()) => {}
+                    Err(AddMeasurementError::Capacity) => {
+                        self.online.loading_device = None;
+                        cx.notify();
+                        return;
+                    }
+                    Err(AddMeasurementError::Unsaved(error)) => {
+                        self.online.loading_device = None;
+                        let message = self.tr_args(
+                            "library:addTraceModal.couldNotLoad",
+                            &[
+                                ("name", &device.brand),
+                                ("name2", &device.name),
+                                ("error", &error),
+                                ("err", &error),
+                            ],
+                        );
+                        self.trace_error = Some(message.clone());
+                        self.show_toast(message, ToastKind::Error, cx);
+                        cx.notify();
+                        return;
+                    }
                 }
                 self.online.loaded_ids.insert(device.id.clone());
                 self.online.loading_device = None;
@@ -431,14 +539,8 @@ impl GlacierApp {
                         .into_iter()
                         .map(|(freq, db)| (freq as f32, db as f32))
                         .collect::<Vec<_>>();
-                    let lower_name = name_for_parse.to_lowercase();
-                    let header_hint = content
-                        .lines()
-                        .filter(|line| line.trim_start().starts_with(['#', '/']))
-                        .collect::<String>()
-                        .to_lowercase();
                     let is_target = kind == TraceImportKind::General
-                        && (lower_name.contains("target") || header_hint.contains("target"));
+                        && classify_import_is_target(&name_for_parse, &content, points.len());
                     Ok::<_, String>((points, is_target))
                 })
                 .await;
@@ -481,20 +583,44 @@ impl GlacierApp {
                             points,
                         });
                         this.active_target_ids.push(id);
-                        this.persist_traces(cx);
                         this.sync_tuning_target_select(window, cx);
-                        let message = this.tr_args(
-                            "library:addTraceModal.loadedTarget",
-                            &[("name", &name), ("count", &point_count)],
-                        );
-                        this.show_toast(message, ToastKind::Success, cx);
+                        match this.persist_traces() {
+                            Ok(()) => {
+                                let message = this.tr_args(
+                                    "library:addTraceModal.loadedTarget",
+                                    &[("name", &name), ("count", &point_count)],
+                                );
+                                this.show_toast(message, ToastKind::Success, cx);
+                            }
+                            Err(error) => {
+                                let message = this.tr_args(
+                                    "library:addTraceModal.couldNotImportFile",
+                                    &[("error", &error), ("err", &error)],
+                                );
+                                this.trace_error = Some(message.clone());
+                                this.show_toast(message, ToastKind::Error, cx);
+                            }
+                        }
                     }
-                } else if this.add_measurement_trace(name.clone(), points, window, cx) {
-                    let message = this.tr_args(
-                        "library:addTraceModal.loadedMeasurement",
-                        &[("name", &name), ("count", &point_count)],
-                    );
-                    this.show_toast(message, ToastKind::Success, cx);
+                } else {
+                    match this.add_measurement_trace(name.clone(), points, window, cx) {
+                        Ok(()) => {
+                            let message = this.tr_args(
+                                "library:addTraceModal.loadedMeasurement",
+                                &[("name", &name), ("count", &point_count)],
+                            );
+                            this.show_toast(message, ToastKind::Success, cx);
+                        }
+                        Err(AddMeasurementError::Capacity) => {}
+                        Err(AddMeasurementError::Unsaved(error)) => {
+                            let message = this.tr_args(
+                                "library:addTraceModal.couldNotImportFile",
+                                &[("error", &error), ("err", &error)],
+                            );
+                            this.trace_error = Some(message.clone());
+                            this.show_toast(message, ToastKind::Error, cx);
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -1214,5 +1340,27 @@ impl GlacierApp {
                     ),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod classify_tests {
+    use super::classify_import_is_target;
+
+    #[test]
+    fn classifier_matches_ts_precedence() {
+        // Sparse curves default to target; measurement keywords in the
+        // filename win over target keywords; header hints win over names.
+        assert!(classify_import_is_target("flat", "", 3));
+        assert!(!classify_import_is_target("raw-target", "", 3));
+        assert!(!classify_import_is_target("raw", "", 100));
+        assert!(classify_import_is_target("target", "", 100));
+        assert!(classify_import_is_target("meas", "# Harman target\n", 100));
+        assert!(!classify_import_is_target(
+            "target",
+            "# measurement sweep\n",
+            100
+        ));
+        assert!(!classify_import_is_target("curve", "", 100));
     }
 }

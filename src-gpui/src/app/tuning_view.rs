@@ -3,7 +3,7 @@
 
 //! Tuning workspace ported from TuningPanel.tsx.
 
-use glacier_core::autoeq::{parse_curve_text, run_autoeq};
+use glacier_core::autoeq::{AutoEqTarget, parse_curve_text, run_autoeq_with_target};
 
 use super::*;
 
@@ -161,12 +161,16 @@ pub(super) fn steps_select_items(translator: &Translator) -> Vec<SharedString> {
     ]
 }
 
-pub(super) fn fs_select_items(translator: &Translator) -> Vec<SharedString> {
-    vec![
-        translator.t("library:tuningPanel.sampleRate44100"),
-        translator.t("library:tuningPanel.sampleRate48000"),
-        translator.t("library:tuningPanel.sampleRate96000"),
-    ]
+pub(super) fn fs_select_items(translator: &Translator, caps_rate: usize) -> Vec<SharedString> {
+    let mut rates = vec![44_100usize, 48_000, 96_000];
+    if caps_rate > 0 && !rates.contains(&caps_rate) {
+        rates.push(caps_rate);
+        rates.sort_unstable();
+    }
+    rates
+        .iter()
+        .map(|rate| fs_label(*rate, translator))
+        .collect()
 }
 
 pub(super) fn smooth_label(value: &str, translator: &Translator) -> SharedString {
@@ -190,12 +194,12 @@ pub(super) fn steps_label(value: usize, translator: &Translator) -> SharedString
 }
 
 pub(super) fn fs_label(value: usize, translator: &Translator) -> SharedString {
-    let key = match value {
-        44_100 => "library:tuningPanel.sampleRate44100",
-        48_000 => "library:tuningPanel.sampleRate48000",
-        _ => "library:tuningPanel.sampleRate96000",
-    };
-    translator.t(key)
+    match value {
+        44_100 => translator.t("library:tuningPanel.sampleRate44100"),
+        48_000 => translator.t("library:tuningPanel.sampleRate48000"),
+        96_000 => translator.t("library:tuningPanel.sampleRate96000"),
+        _ => SharedString::from(format!("{value} Hz")),
+    }
 }
 
 pub(super) fn smooth_from_label(label: &str, translator: &Translator) -> Option<&'static str> {
@@ -314,6 +318,60 @@ fn legend_item(color: Hsla, dashed: bool, label: SharedString) -> Div {
 }
 
 impl GlacierApp {
+    /// Resolve the immutable AutoEQ target for the connected device
+    /// (capabilities + protocol), falling back to desktop caps + UNKNOWN
+    /// protocol offline. Mirrors the Tauri command's match_target_for_connected.
+    fn autoeq_target(
+        &self,
+    ) -> (
+        glacier_core::device::DeviceCapabilities,
+        &'static glacier_core::device::Protocol,
+    ) {
+        if let Some(identity) = self.selected_real_identity()
+            && let Some(profile) = glacier_core::device::get_supported_device_with_name(
+                identity.vendor_id,
+                identity.product_id,
+                Some(&identity.profile_name),
+            )
+        {
+            return (profile.caps.clone(), profile.protocol);
+        }
+        (
+            glacier_core::device::capabilities::DESKTOP_DAC_CAPS.clone(),
+            &glacier_core::device::protocol::UNKNOWN,
+        )
+    }
+
+    /// Clamp tuning defaults to the active device's capabilities and
+    /// resync the bands/sample-rate inputs. Called on connect, disconnect,
+    /// and startup so Generate EQ defaults are always valid.
+    pub(super) fn apply_tuning_caps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let caps = self.active_caps();
+        let mut changed = false;
+        if caps.num_bands > 0 && self.tuning_bands > caps.num_bands {
+            self.tuning_bands = caps.num_bands;
+            let value = self.tuning_bands.to_string();
+            self.tuning_bands_input
+                .update(cx, |input, cx| input.set_value(value, window, cx));
+            changed = true;
+        }
+        if caps.dsp_sample_rate > 0.0 && (self.tuning_fs as f64 - caps.dsp_sample_rate).abs() > 0.5
+        {
+            self.tuning_fs = caps.dsp_sample_rate as usize;
+            changed = true;
+            let rate = self.tuning_fs;
+            let items = fs_select_items(&self.translator, rate);
+            let label = fs_label(rate, &self.translator);
+            self.tuning_fs_select.update(cx, |select, cx| {
+                select.set_items(items, window, cx);
+                select.set_selected_value(&label, window, cx);
+            });
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
     fn tuning_target(&self) -> Option<&TraceData> {
         self.builtin_targets
             .iter()
@@ -379,7 +437,8 @@ impl GlacierApp {
     }
 
     fn step_tuning_bands(&mut self, direction: i8, window: &mut Window, cx: &mut Context<Self>) {
-        let next = (self.tuning_bands as i32 + i32::from(direction)).clamp(1, 10) as usize;
+        let max_bands = self.active_caps().num_bands.max(1) as i32;
+        let next = (self.tuning_bands as i32 + i32::from(direction)).clamp(1, max_bands) as usize;
         if next == self.tuning_bands {
             return;
         }
@@ -469,7 +528,7 @@ impl GlacierApp {
                 this.tuning_target_id = id.clone();
                 this.active_target_ids = vec![id];
                 this.sync_tuning_target_select(window, cx);
-                this.persist_traces(cx);
+                this.persist_traces_or_toast(cx);
                 cx.notify();
             });
         })
@@ -532,7 +591,7 @@ impl GlacierApp {
             .iter()
             .map(|&(freq, db)| (freq as f64, db as f64))
             .collect();
-        let caps = self.active_caps();
+        let (caps, protocol) = self.autoeq_target();
         let expected_revision = self.editor_revision;
         let expected_generation = self.connection_generation;
         let caps_for_task = caps.clone();
@@ -553,14 +612,14 @@ impl GlacierApp {
             window,
             cx,
             move || {
-                run_autoeq(
+                run_autoeq_with_target(
                     &measurement_points,
                     &target_points,
                     bands,
                     steps,
                     &smooth_for_task,
                     fs as f32,
-                    Some(&caps_for_task),
+                    AutoEqTarget::device(&caps_for_task, protocol),
                 )
                 .map(|mut peq| {
                     let warnings = peq.clamp_to_capabilities(&caps_for_task);
@@ -979,7 +1038,7 @@ impl GlacierApp {
             ));
 
         let bands_label = self.t("library:tuningPanel.filterBands");
-        let max_bands = "10".to_string();
+        let max_bands = self.active_caps().num_bands.to_string();
         let band_limit = self.tr_args("library:tuningPanel.bandLimit", &[("count", &max_bands)]);
         let bands_heading = h_flex()
             .w_full()

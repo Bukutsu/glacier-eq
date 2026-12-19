@@ -7,6 +7,57 @@ use super::*;
 use crate::diagnostics::{self, Level};
 
 impl GlacierApp {
+    fn diagnostic_context(&self) -> diagnostics::ReportContext {
+        let (device_name, device_id, protocol) =
+            if let Some(identity) = self.selected_real_identity() {
+                let profile = glacier_core::device::get_supported_device_with_name(
+                    identity.vendor_id,
+                    identity.product_id,
+                    Some(&identity.profile_name),
+                );
+                (
+                    Some(identity.profile_name.clone()),
+                    Some(format!(
+                        "{:04X}:{:04X}",
+                        identity.vendor_id, identity.product_id
+                    )),
+                    profile.map(|profile| profile.protocol.id.to_string()),
+                )
+            } else if self.connected {
+                match self.selected_sim_device() {
+                    Some(device) => (
+                        Some(device.profile_name.clone()),
+                        Some(format!(
+                            "{:04X}:{:04X}",
+                            device.vendor_id, device.product_id
+                        )),
+                        None,
+                    ),
+                    None => (None, None, None),
+                }
+            } else {
+                (None, None, None)
+            };
+        let has_device = device_name.is_some();
+        diagnostics::ReportContext {
+            generated_at: diagnostics::iso_timestamp_now(),
+            app_version: option_env!("GLACIER_EQ_RELEASE_VERSION")
+                .unwrap_or(env!("CARGO_PKG_VERSION"))
+                .to_string(),
+            runtime: "Desktop".to_string(),
+            platform: std::env::consts::OS.to_string(),
+            architecture: Some(std::env::consts::ARCH.to_string()),
+            device_name,
+            device_id,
+            protocol,
+            transport: if has_device {
+                Some("HIDAPI (direct)".to_string())
+            } else {
+                None
+            },
+        }
+    }
+
     fn close_diagnostics(&mut self, cx: &mut Context<Self>) {
         self.diagnostics_open = false;
         cx.notify();
@@ -46,11 +97,12 @@ impl GlacierApp {
                     || crate::online_db::fuzzy_match(&query, &event.timestamp)
             })
             .collect();
+        let filtered_events: Vec<diagnostics::Event> =
+            filtered.iter().map(|event| (*event).clone()).collect();
         let report = diagnostics::format_report(
-            &filtered
-                .iter()
-                .map(|event| (*event).clone())
-                .collect::<Vec<_>>(),
+            &filtered_events,
+            &self.diagnostic_context(),
+            &self.translator,
         );
         let copy_label = self.t("editor:diagnostics.copy");
         let clear_label = self.t("editor:diagnostics.clear");

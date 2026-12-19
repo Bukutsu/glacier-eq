@@ -644,14 +644,11 @@ impl SimDevice {
             return Err("invalid melody slot".into());
         }
         if let Some(name) = name {
-            let trimmed = name.trim();
-            if trimmed.is_empty()
-                || trimmed.len() > 8
-                || !trimmed.chars().all(|c| c.is_ascii_alphanumeric())
+            if name.is_empty() || name.len() > 8 || !name.chars().all(|c| c.is_ascii_alphanumeric())
             {
                 return Err("invalid melody name".into());
             }
-            self.melody.names.insert(slot, trimmed.to_ascii_uppercase());
+            self.melody.names.insert(slot, name.to_ascii_uppercase());
         }
         Ok(self
             .melody

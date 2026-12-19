@@ -213,7 +213,7 @@ impl GlacierApp {
         } else {
             self.active_target_ids.push(id.to_string());
         }
-        self.persist_traces(cx);
+        self.persist_traces_or_toast(cx);
         cx.notify();
     }
 
@@ -227,7 +227,7 @@ impl GlacierApp {
         } else {
             self.visible_measurement_ids.push(id.to_string());
         }
-        self.persist_traces(cx);
+        self.persist_traces_or_toast(cx);
         cx.notify();
     }
 
@@ -264,7 +264,7 @@ impl GlacierApp {
             }
         });
         self.sync_tuning_target_select(window, cx);
-        self.persist_traces(cx);
+        self.persist_traces_or_toast(cx);
         cx.notify();
     }
 
@@ -279,7 +279,7 @@ impl GlacierApp {
                 .unwrap_or_default();
         }
         self.sync_tuning_target_select(window, cx);
-        self.persist_traces(cx);
+        self.persist_traces_or_toast(cx);
         cx.notify();
     }
 

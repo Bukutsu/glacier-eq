@@ -951,7 +951,10 @@ impl GlacierApp {
                 cx,
             )
         });
-        let tuning_fs_items = tuning_view::fs_select_items(&translator);
+        let tuning_fs_items = tuning_view::fs_select_items(
+            &translator,
+            glacier_core::device::capabilities::DESKTOP_DAC_CAPS.dsp_sample_rate as usize,
+        );
         let tuning_fs_select = cx.new(|cx| {
             SelectState::new(
                 tuning_fs_items,
@@ -1648,7 +1651,7 @@ impl GlacierApp {
                         visible.push(reference.id.clone());
                     }
                     this.visible_measurement_ids = visible;
-                    this.persist_traces(cx);
+                    this.persist_traces_or_toast(cx);
                     cx.notify();
                 }
             },
@@ -1685,7 +1688,7 @@ impl GlacierApp {
                                 this.visible_measurement_ids = vec![measurement_id.clone()];
                             }
                         }
-                        this.persist_traces(cx);
+                        this.persist_traces_or_toast(cx);
                         cx.notify();
                     }
                 }
@@ -2069,7 +2072,10 @@ impl GlacierApp {
             select.set_items(steps_items, window, cx);
             select.set_selected_value(&steps_label, window, cx);
         });
-        let fs_items = tuning_view::fs_select_items(&self.translator);
+        let fs_items = tuning_view::fs_select_items(
+            &self.translator,
+            self.active_caps().dsp_sample_rate as usize,
+        );
         let fs_label = tuning_view::fs_label(self.tuning_fs, &self.translator);
         self.tuning_fs_select.update(cx, |select, cx| {
             select.set_items(fs_items, window, cx);
@@ -2156,17 +2162,9 @@ impl GlacierApp {
         self.udev_status = settings::udev_status();
     }
 
-    pub(super) fn persist_traces(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn persist_traces(&self) -> Result<(), String> {
         if self.traces_save_blocked {
-            let message = self.tr_args(
-                "library:traces.saveFailed",
-                &[
-                    ("key", "traces"),
-                    ("error", "the damaged original has no backup and was kept"),
-                ],
-            );
-            self.show_toast(message, ToastKind::Error, cx);
-            return;
+            return Err("the damaged original has no backup and was kept".to_string());
         }
         let traces = crate::traces_persist::PersistedTraces {
             measurements: self.tuning_measurements.clone(),
@@ -2179,7 +2177,11 @@ impl GlacierApp {
                 .collect(),
             active_target_ids: self.active_target_ids.clone(),
         };
-        if let Err(error) = crate::traces_persist::save(&traces) {
+        crate::traces_persist::save(&traces)
+    }
+
+    pub(super) fn persist_traces_or_toast(&mut self, cx: &mut Context<Self>) {
+        if let Err(error) = self.persist_traces() {
             let message = self.tr_args(
                 "library:traces.saveFailed",
                 &[("key", "traces"), ("error", &error)],
@@ -3344,9 +3346,11 @@ impl GlacierApp {
         gesture.current = next.clone();
         self.peq.filters[gesture.index] = next;
         self.active_band = gesture.index;
+        // Restore the gesture before recompute so its draft-sync guard
+        // sees an active drag and defers the file write until release.
+        self.drag = Some(gesture);
         self.sync_controls_to_active(window, cx);
         self.recompute(cx);
-        self.drag = Some(gesture);
         cx.notify();
     }
 
@@ -4202,9 +4206,8 @@ impl GlacierApp {
                         .px(px(12.))
                         .rounded(px(6.))
                         .accessibility_label(view_logs_label.clone())
-                        .on_click(cx.listener(|this, _, window, cx| {
+                        .on_click(cx.listener(|this, _, _window, cx| {
                             this.diagnostics_open = true;
-                            window.focus(&this.diag_search_input.read(cx).focus_handle(cx), cx);
                             cx.notify();
                         }))
                         .child(

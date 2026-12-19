@@ -659,7 +659,6 @@ impl GlacierApp {
         self.melody_ui.rename_error = None;
         self.melody_rename_input.update(cx, |input, cx| {
             input.set_value(current, window, cx);
-            input.focus(window, cx);
         });
         cx.notify();
     }
@@ -681,7 +680,7 @@ impl GlacierApp {
         let Some(slot) = self.melody_ui.rename_slot else {
             return;
         };
-        let name = self.melody_rename_input.read(cx).value().trim().to_string();
+        let name = self.melody_rename_input.read(cx).value().to_string();
         if name.is_empty() || name.len() > 8 || !name.chars().all(|ch| ch.is_ascii_alphanumeric()) {
             return;
         }
@@ -1077,7 +1076,7 @@ impl GlacierApp {
         let title = self.tr_args("device:melodyBanks.renameLabel", &[("number", &number)]);
         let close_label = self.tr_args("shell:actions.close", &[("title", &title)]);
         let busy = self.melody_ui.rename_busy;
-        let name = self.melody_rename_input.read(cx).value().trim().to_string();
+        let name = self.melody_rename_input.read(cx).value().to_string();
         let valid = !name.is_empty()
             && name.len() <= 8
             && name.chars().all(|ch| ch.is_ascii_alphanumeric());

@@ -1044,6 +1044,7 @@ impl GlacierApp {
         self.device_chooser_open = false;
         self.device_choice = None;
         self.initialize_controls_for_connection(true, window, cx);
+        self.apply_tuning_caps(window, cx);
         let warnings = if let Some((raw, warnings)) = data.raw {
             let normalized = normalize_to_caps(raw, &caps);
             self.last_pushed_peq = Some(normalized.clone());
@@ -1288,6 +1289,7 @@ impl GlacierApp {
         if !self.draft_pending() {
             self.retarget_editor_to_active_caps(cx);
         }
+        self.apply_tuning_caps(window, cx);
         self.rebuild_editor_sliders(window, cx);
         self.sync_controls_to_active(window, cx);
         self.sync_preamp_controls(window, cx);

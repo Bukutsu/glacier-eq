@@ -428,17 +428,13 @@ fn parse_settings_values(mut values: JsonMap<String, JsonValue>) -> (AppSettings
     if let Some(value) = values.remove("language") {
         match value {
             JsonValue::String(language) => settings.language = Some(language),
-            other => {
-                values.insert("language".to_string(), other);
-            }
+            _ => malformed = true,
         }
     }
     if let Some(value) = values.remove("graph_view_mode") {
         match value {
             JsonValue::String(mode) => settings.graph_view_mode = Some(mode),
-            other => {
-                values.insert("graph_view_mode".to_string(), other);
-            }
+            _ => malformed = true,
         }
     }
     settings.extra = values;

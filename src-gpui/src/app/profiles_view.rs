@@ -348,7 +348,6 @@ impl GlacierApp {
         self.rename_input.update(cx, |input, cx| {
             input.set_value(name, window, cx);
         });
-        window.focus(&self.rename_input.read(cx).focus_handle(cx), cx);
         cx.notify();
     }
 
@@ -718,10 +717,7 @@ impl GlacierApp {
         self.profile_import_name_input.update(cx, |input, cx| {
             input.set_value(name, window, cx);
         });
-        window.focus(
-            &self.profile_import_name_input.read(cx).focus_handle(cx),
-            cx,
-        );
+
         let placeholder = self.t("library:profilesView.selectProfile");
         let mut items = vec![placeholder];
         items.extend(
