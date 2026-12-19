@@ -13,6 +13,7 @@
     "build:web": "npm run check:locales && npm run wasm:build && tsc -p tsconfig.web.json && vite build --mode web",
     "build:desktop": "npm run check:locales && tsc -p tsconfig.desktop.json && vite build --mode desktop",
     "verify": "npm run wasm:build && npm run check:locales && npm run typecheck && npm run test:unit && npm run test:e2e",
+    "verify:web": "npm run test:unit && cross-env VITE_BASE_PATH=/glacier-eq/ PLAYWRIGHT_WEB_DIST=dist-web npm run test:e2e",
     "typecheck": "tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.desktop.json --noEmit",
     "verify:rust": "cargo metadata --locked --no-deps --format-version 1 > /dev/null && cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings",
     "tauri": "tauri",

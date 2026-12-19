@@ -4,7 +4,7 @@ test("loads the EQ workspace without page errors", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
 
-  await page.goto("/");
+  await page.goto("./");
 
   await expect(page.getByText("No bands yet. The EQ is flat.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Connect DAC" })).toBeVisible();
@@ -12,7 +12,7 @@ test("loads the EQ workspace without page errors", async ({ page }) => {
 });
 
 test("navigates between the main sections", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
 
   const sections = [
     { link: "Tuning", heading: "Headphone tuning" },
@@ -33,7 +33,7 @@ test("opens every workspace on a phone-sized screen", async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 850 });
 
   for (const path of ["eq", "tuning", "profiles", "settings", "device/overview"]) {
-    await page.goto(`/#/${path}`);
+    await page.goto(`./#/${path}`);
     await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
     await expect(page.getByText("Application error")).toHaveCount(0);
   }

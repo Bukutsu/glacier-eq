@@ -1,4 +1,4 @@
-// Real-throttle load benchmark. Serves dist/ like GitHub Pages (gzip, short
+// Real-throttle load benchmark. Serves dist-web/ like GitHub Pages (gzip, short
 // cache, HTTP/2 over a throwaway self-signed cert) through a server-side 3G
 // pipe shared by the page and its service worker, with CDP CPU throttling.
 // Usage: npm run bench:3g -- [fast3g|slow3g] [runs]   (BENCH_VERBOSE=1 for the waterfall)
@@ -19,7 +19,7 @@ const PROFILES = {
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json", ".txt": "text/plain", ".xml": "application/xml" };
 const COMPRESSIBLE = new Set([".wasm", ".html", ".js", ".css", ".json", ".svg", ".webmanifest", ".txt", ".xml"]);
 const BASE = "/glacier-eq/";
-const dist = new URL("../dist", import.meta.url).pathname;
+const dist = new URL("../dist-web", import.meta.url).pathname;
 const profileName = process.argv[2] ?? "fast3g";
 const runs = Number(process.argv[3] ?? 3);
 const net = PROFILES[profileName];

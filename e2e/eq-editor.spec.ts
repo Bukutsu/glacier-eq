@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("adding a band updates the band count", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
 
   const bandsHeader = page.getByRole("button", { name: /Filter bands/ });
   await expect(bandsHeader).toContainText("0/10");

@@ -33,7 +33,7 @@ test("Windows titlebar works without the global Tauri API", async ({ page }) => 
       },
     });
   });
-  await page.goto("/");
+  await page.goto("./");
 
   await page.getByRole("button", { name: "Restore", exact: true }).click();
   const maximize = page.getByRole("button", { name: "Maximize", exact: true });
