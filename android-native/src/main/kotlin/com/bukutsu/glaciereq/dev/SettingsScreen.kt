@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -81,8 +82,10 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     ) { padding ->
+    val scrollStates = remember { mutableMapOf<String, ScrollState>() }
+    val scrollState = scrollStates.getOrPut(section) { ScrollState(0) }
     Column(
-        Modifier.fillMaxWidth().widthIn(max = 640.dp).padding(padding).verticalScroll(rememberScrollState())
+        Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(padding).verticalScroll(scrollState)
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -151,7 +154,6 @@ private fun SettingsLink(title: String, description: String, onClick: () -> Unit
             Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        HorizontalDivider()
     }
 }
 

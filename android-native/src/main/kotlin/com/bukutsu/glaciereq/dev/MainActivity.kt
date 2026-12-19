@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,6 +99,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     var saveConfirm by remember { mutableStateOf(false) }
     var profileDialog by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
+    val stateHolder = rememberSaveableStateHolder()
     val clipboard = LocalClipboardManager.current
     val exportFile = rememberExportLauncher()
     val session = usb.current
@@ -254,7 +256,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             },
             label = "destination",
         ) { destination ->
-            key(destination) {
+            stateHolder.SaveableStateProvider(destination) {
                 when (destination) {
                     "library" -> LibraryScreen(
                         usb = usb,

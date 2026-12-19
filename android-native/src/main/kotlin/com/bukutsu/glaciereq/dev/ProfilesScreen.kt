@@ -2,6 +2,7 @@ package com.bukutsu.glaciereq.dev
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -76,7 +77,7 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
         Band(isoFrequencies.getOrElse(index * 3) { 1000 }, 0, 100)
     }
 
-    val scrollState = rememberScrollState()
+    val scrollState = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     LaunchedEffect(resetCounter) { if (resetCounter > 0) scrollState.animateScrollTo(0) }
     Column(
         Modifier.fillMaxSize().verticalScroll(scrollState)
@@ -143,11 +144,25 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
         var libraryMenu by remember { mutableStateOf(false) }
+        SectionTitle("Built-in")
+        // Built-in flat profile, as a plain list row.
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                loadTarget = StoredProfile("Flat", 0, bandsToJson(flatBands, 0).toString())
+            }.padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Flat", style = MaterialTheme.typography.titleSmall)
+                Text("Built in · all bands 0 dB", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        HorizontalDivider()
+
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Saved profiles", style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("${profiles.size}", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
             Box {
                 IconButton(onClick = { libraryMenu = true },
                     modifier = Modifier.semantics { contentDescription = "Library actions" }) {
@@ -187,20 +202,6 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
         )
         }
 
-        // Built-in flat profile, as a plain list row.
-        Row(
-            Modifier.fillMaxWidth().clickable {
-                loadTarget = StoredProfile("Flat", 0, bandsToJson(flatBands, 0).toString())
-            }.padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Flat", style = MaterialTheme.typography.titleSmall)
-                Text("Built in · all bands 0 dB", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        HorizontalDivider()
 
         if (shown.isEmpty()) {
             Text(

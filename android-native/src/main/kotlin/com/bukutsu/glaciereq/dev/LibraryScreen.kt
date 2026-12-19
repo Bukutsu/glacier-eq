@@ -3,6 +3,7 @@ package com.bukutsu.glaciereq.dev
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -22,6 +23,7 @@ internal fun LibraryScreen(
     resetCounter: Int = 0,
     onOpenEq: () -> Unit,
 ) {
+    val holder = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
         SecondaryTabRow(selectedTabIndex = if (section == "Tuning") 1 else 0) {
             Tab(selected = section == "Profiles", onClick = { onSectionChange("Profiles") },
@@ -30,10 +32,12 @@ internal fun LibraryScreen(
                 text = { Text("Tuning") })
         }
         Box(Modifier.weight(1f)) {
-            if (section == "Tuning") {
-                TuningScreen(usb, editor, bottomInset, resetCounter)
-            } else {
-                ProfilesScreen(usb, editor, onOpenEq, bottomInset, resetCounter)
+            holder.SaveableStateProvider(section) {
+                if (section == "Tuning") {
+                    TuningScreen(usb, editor, bottomInset, resetCounter)
+                } else {
+                    ProfilesScreen(usb, editor, onOpenEq, bottomInset, resetCounter)
+                }
             }
         }
     }

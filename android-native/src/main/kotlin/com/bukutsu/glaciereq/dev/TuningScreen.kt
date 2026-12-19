@@ -2,6 +2,7 @@ package com.bukutsu.glaciereq.dev
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -238,23 +239,23 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, bottomInset: andro
     fun generate() {
         val meas = measurement ?: return
         val targ = target ?: return
-        editor.tuningGenerating = true
-        editor.tuningGenerated = null
-        scope.launch(Dispatchers.IO) {
-            val smooth = listOf("IE", "OE", "None")[smoothIndex]
-            val result = runCatching {
-                AppStores.core.autoEq(dac, meas.points, targ.points, bands, stepsOptions[stepsIndex], smooth, effectiveRate)
-            }
-            withContext(Dispatchers.Main) {
-                editor.tuningGenerating = false
-                result.onSuccess { editor.tuningGenerated = it }
-                    .onFailure { editor.updateMessage("Could not generate EQ: ${it.message}") }
+        val smooth = listOf("IE", "OE", "None")[smoothIndex]
+        val steps = stepsOptions[stepsIndex]
+        editor.runTuning {
+            withContext(Dispatchers.IO) {
+                AppStores.core.autoEq(dac, meas.points, targ.points, bands, steps, smooth, effectiveRate)
             }
         }
     }
 
-    val tuningScroll = rememberScrollState()
+    val tuningScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     LaunchedEffect(resetCounter) { if (resetCounter > 0) tuningScroll.animateScrollTo(0) }
+    LaunchedEffect(measurementName, targetName, maxBands, stepsIndex, smoothIndex, rateIndex) {
+        editor.tuningGenerated = null
+    }
+    LaunchedEffect(editor.tuningGenerated) {
+        if (editor.tuningGenerated != null) tuningScroll.animateScrollTo(tuningScroll.maxValue)
+    }
     Column(Modifier.fillMaxSize()) {
         Column(
             Modifier.weight(1f).verticalScroll(tuningScroll)

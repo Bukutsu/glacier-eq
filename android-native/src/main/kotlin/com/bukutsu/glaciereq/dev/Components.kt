@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -178,6 +179,7 @@ internal fun ResponseGraph(
     curves: List<Curve>,
     dac: Dac?,
     selected: Int,
+    height: Dp = 168.dp,
     onSelectBand: (Int) -> Unit,
     snapFrequency: Boolean = false,
     onBeginBandDrag: () -> Unit = {},
@@ -219,7 +221,7 @@ internal fun ResponseGraph(
 
     Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
         Canvas(
-            Modifier.fillMaxWidth().height(168.dp).padding(16.dp)
+            Modifier.fillMaxWidth().height(height).padding(16.dp)
                 .clearAndSetSemantics {
                     contentDescription = "Frequency response graph. ${bands.size} bands, preamp " +
                         "${Parameter.Gain.format(preampTenths)} dB${if (bypassed) ", bypassed" else ""}. " +
@@ -387,6 +389,12 @@ internal fun ResponseGraph(
                 drawCircle(color, if (active) 8.dp.toPx() else 4.dp.toPx(), tip,
                     style = if (band.enabled) androidx.compose.ui.graphics.drawscope.Fill else Stroke(2.dp.toPx()))
                 if (active) drawCircle(color, 13.dp.toPx(), tip, style = Stroke(2.dp.toPx()))
+                if (index == selected && dragIndex == null) {
+                    val num = (index + 1).toString()
+                    drawContext.canvas.nativeCanvas.drawText(
+                        num, tip.x, (tip.y - 10.dp.toPx()).coerceAtLeast(top + 10.sp.toPx()), labelPaint,
+                    )
+                }
                 if (index == dragIndex) {
                     val text = band.hz.toString() + " Hz · " + Parameter.Gain.format(band.tenthsDb) + " dB"
                     val textWidth = labelPaint.measureText(text)
@@ -408,6 +416,7 @@ internal fun BandPicker(bands: List<Band>, selected: Int, onSelect: (Int) -> Uni
     }
     LazyRow(
         state = listState,
+        contentPadding = PaddingValues(end = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -419,7 +428,7 @@ internal fun BandPicker(bands: List<Band>, selected: Int, onSelect: (Int) -> Uni
                 color = if (active) colors.primary else colors.surfaceContainer,
             ) {
                 Box(
-                    Modifier.width(76.dp).heightIn(min = 56.dp)
+                    Modifier.widthIn(min = 76.dp).heightIn(min = 56.dp)
                         .selectable(active, role = Role.RadioButton) { onSelect(index) }
                         .semantics {
                             contentDescription = "Band ${index + 1}, ${band.hz} Hz, " +

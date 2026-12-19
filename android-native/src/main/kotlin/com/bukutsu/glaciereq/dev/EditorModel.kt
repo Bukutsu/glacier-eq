@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 internal enum class CurveKind { MEASUREMENT, TARGET }
@@ -77,6 +79,24 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
     var onlineDatabaseJson by mutableStateOf<JSONObject?>(null)
     var onlineFrequencies by mutableStateOf(emptyList<Double>())
     var onlineAddedIds by mutableStateOf(emptySet<String>())
+
+    /** Runs tuning generation in the model scope so leaving the screen cannot strand it. */
+    fun runTuning(work: suspend () -> Reading) {
+        if (tuningGenerating) return
+        tuningGenerating = true
+        tuningGenerated = null
+        viewModelScope.launch {
+            try {
+                tuningGenerated = work()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                updateMessage("Could not generate EQ: " + e.message)
+            } finally {
+                tuningGenerating = false
+            }
+        }
+    }
 
     fun updateMessage(text: String) { message = text }
 

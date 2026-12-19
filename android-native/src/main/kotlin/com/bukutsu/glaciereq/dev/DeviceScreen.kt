@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,10 +31,10 @@ import org.json.JSONObject
 @Composable
 internal fun DeviceScreen(usb: UsbModel, bottomInset: androidx.compose.ui.unit.Dp = 0.dp, resetCounter: Int = 0) {
     val session = usb.current
-    val deviceScroll = rememberScrollState()
+    val deviceScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     LaunchedEffect(resetCounter) { if (resetCounter > 0) deviceScroll.animateScrollTo(0) }
     Column(
-        Modifier.fillMaxWidth().widthIn(max = 640.dp).verticalScroll(deviceScroll)
+        Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(deviceScroll)
             .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -83,7 +84,7 @@ private fun DisconnectedDevices(usb: UsbModel) {
 
     if (usb.devices.isEmpty()) {
         Text(
-            "No supported DAC found yet. Reconnect the DAC, close other apps using it, and scan again.",
+            "Close other apps using the DAC, and check USB host mode in system settings.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -123,7 +124,7 @@ private fun DisconnectedDevices(usb: UsbModel) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         OutlinedButton(onClick = { usb.connectSimulated() }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("Connect")
+            Text("Try demo")
         }
     }
     HorizontalDivider(Modifier.padding(bottom = 8.dp))

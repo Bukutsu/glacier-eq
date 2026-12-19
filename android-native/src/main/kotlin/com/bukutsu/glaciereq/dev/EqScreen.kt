@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -47,7 +48,8 @@ internal fun EqScreen(
     resetCounter: Int = 0,
 ) {
     val settings = AppStores.settingsOrNull()
-    val inspectorScroll = rememberScrollState()
+    val inspectorScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
+    val wideWindow = isWideWindow(LocalConfiguration.current)
     LaunchedEffect(resetCounter) { if (resetCounter > 0) inspectorScroll.animateScrollTo(0) }
     val session = usb.current
     val dac = session?.dac
@@ -128,6 +130,7 @@ internal fun EqScreen(
                     .semantics { contentDescription = "Preamp value" }
                     .padding(horizontal = 8.dp),
             )
+            Icon(Icons.Filled.Edit, contentDescription = null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(4.dp))
             Slider(
                 value = preampSlider,
@@ -213,13 +216,7 @@ internal fun EqScreen(
                             )
                         }
                         TextButton(onClick = { editor.restorePendingDraft() }) { Text("Restore") }
-                        IconButton(
-                            onClick = { editor.discardPendingDraft() },
-                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .semantics { contentDescription = "Discard draft" },
-                        ) {
-                            Icon(Icons.Filled.Close, contentDescription = null)
-                        }
+                        TextButton(onClick = { editor.discardPendingDraft() }) { Text("Discard") }
                     }
                 }
             }
@@ -237,6 +234,7 @@ internal fun EqScreen(
                     curves = editor.curves,
                     dac = dac,
                     selected = selected,
+                    height = if (wideWindow) 168.dp else 132.dp,
                     onSelectBand = { editor.select(it) },
                     snapFrequency = settings?.snapIso != false,
                     onBeginBandDrag = { editor.beginTransientEdit() },
@@ -248,18 +246,6 @@ internal fun EqScreen(
             }
             session?.reading?.warnings?.forEach { warning ->
                 Text(warning, color = MaterialTheme.colorScheme.error)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PreampSection(Modifier.weight(1f))
-                Spacer(Modifier.width(12.dp))
-                Text("Bypass", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(4.dp))
-                Switch(
-                    checked = editor.bypassed,
-                    onCheckedChange = { editor.updateBypassed(it) },
-                    modifier = Modifier.semantics { contentDescription = "Bypass EQ" },
-                )
             }
             if (editor.curves.isNotEmpty()) {
                 AssistChip(
@@ -387,6 +373,18 @@ internal fun EqScreen(
         ) {
             DraftBanner()
             Row(verticalAlignment = Alignment.CenterVertically) {
+                PreampSection(Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
+                Text("Bypass", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(4.dp))
+                Switch(
+                    checked = editor.bypassed,
+                    onCheckedChange = { editor.updateBypassed(it) },
+                    modifier = Modifier.semantics { contentDescription = "Bypass EQ" },
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Type", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(12.dp))
@@ -424,12 +422,23 @@ internal fun EqScreen(
         }
     }
 
-    val wideWindow = isWideWindow(LocalConfiguration.current)
     Box(Modifier.fillMaxSize()) {
             if (wideWindow) {
                 Row(Modifier.fillMaxSize()) {
                     Column(Modifier.weight(1.15f).verticalScroll(rememberScrollState())) {
                                     GraphOnly()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PreampSection(Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
+                Text("Bypass", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(4.dp))
+                Switch(
+                    checked = editor.bypassed,
+                    onCheckedChange = { editor.updateBypassed(it) },
+                    modifier = Modifier.semantics { contentDescription = "Bypass EQ" },
+                )
+            }
                         BandStrip()
                     }
                     VerticalDivider()
@@ -440,7 +449,7 @@ internal fun EqScreen(
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    if (settings?.floatingPreview == false) {
+                    if (settings?.floatingPreview == false || LocalConfiguration.current.screenHeightDp < 600) {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             GraphOnly()
                             BandStrip()
