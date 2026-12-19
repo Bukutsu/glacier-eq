@@ -313,6 +313,7 @@ impl GlacierApp {
             .flex()
             .items_center()
             .justify_center()
+            .px(px(16.))
             .bg(rgba(0x00000073))
             .on_mouse_down(
                 MouseButton::Left,
@@ -323,7 +324,7 @@ impl GlacierApp {
                     .focus_trap("diagnostics-modal", &self.diagnostics_focus)
                     .role(Role::Dialog)
                     .aria_label(title.clone())
-                    .w(px(800.))
+                    .w_full()
                     .h(relative(0.85))
                     .max_w(px(800.))
                     .max_h(px(600.))

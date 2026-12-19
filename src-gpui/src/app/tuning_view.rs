@@ -257,10 +257,14 @@ fn legend_item(color: Hsla, dashed: bool, label: SharedString) -> Div {
     h_flex()
         .items_center()
         .gap(px(8.))
+        .min_w(px(0.))
         .min_h(px(20.))
         .child(legend_swatch(color, dashed))
         .child(
             div()
+                .min_w(px(0.))
+                .whitespace_nowrap()
+                .text_ellipsis()
                 .text_size(px(TYPE_CAPTION))
                 .line_height(relative(1.3))
                 .text_color(design::text())
@@ -653,6 +657,9 @@ impl GlacierApp {
         let _ = curves_count;
 
         let legend = h_flex()
+            .id("tuning-legend")
+            .test_support()
+            .flex_1()
             .items_center()
             .gap(px(16.))
             .min_w(px(0.))

@@ -88,11 +88,25 @@ fn label_visible(vcx: &mut VisualTestContext, label: &str) -> bool {
     })
 }
 
+fn label_bounds(vcx: &mut VisualTestContext, label: &str) -> Bounds<Pixels> {
+    vcx.update(|window, app| {
+        window.render_frame(app);
+        window.find_by_label(label).bounds()
+    })
+}
+
 fn id_bounds(vcx: &mut VisualTestContext, id: impl Into<ElementId>) -> Bounds<Pixels> {
     vcx.update(|window, app| {
         window.render_frame(app);
         window.find(id).bounds()
     })
+}
+
+fn scroll_at_id(vcx: &mut VisualTestContext, id: impl Into<ElementId>, delta: Point<Pixels>) {
+    vcx.update(|window, app| {
+        window.render_frame(app);
+        window.scroll(id.into(), ScrollDelta::Pixels(delta), app);
+    });
 }
 
 fn scroll_at_label(vcx: &mut VisualTestContext, label: &str, delta: Point<Pixels>) {
@@ -102,6 +116,31 @@ fn scroll_at_label(vcx: &mut VisualTestContext, label: &str, delta: Point<Pixels
         let id = snapshot.path().last().expect("element path").clone();
         window.scroll(id, ScrollDelta::Pixels(delta), app);
     });
+}
+
+fn overflow_violations(vcx: &mut VisualTestContext, width: f32) -> Vec<String> {
+    vcx.update(|window, app| {
+        window.render_frame(app);
+        let snaps = gpui_kit::base::test_support::snapshots(window);
+        // Band-picker scroll content legitimately extends past the
+        // scrollport: skip the chips and their scroll ancestors.
+        let chip_path: Vec<_> = snaps
+            .iter()
+            .find(|e| format!("{:?}", e.path()).contains("band-chip"))
+            .map(|e| e.path().to_vec())
+            .unwrap_or_default();
+        snaps
+            .into_iter()
+            .filter(|e| {
+                let b = e.bounds();
+                b.size.width > px(0.)
+                    && (b.right() > px(width) + px(2.) || b.origin.x < px(-2.))
+                    && !format!("{:?}", e.path()).contains("band-chip")
+                    && !chip_path.starts_with(e.path())
+            })
+            .map(|e| format!("{:?} label={:?}", e.bounds(), e.label()))
+            .collect::<Vec<_>>()
+    })
 }
 
 fn legend_above_plot(vcx: &mut VisualTestContext) {
@@ -150,6 +189,18 @@ fn headless_inner(cx: &mut TestAppContext) {
     unsafe { std::env::set_var("GLACIER_EQ_HOME", &home) };
     cx.update(gpui_kit::init);
     cx.update(theme::load_theme_registry);
+    {
+        // Seed a profile with all bands enabled for the band-picker phase.
+        let store = glacier_core::profiles::ProfileStore::new(
+            crate::settings::data_dir().expect("data dir"),
+        )
+        .expect("profile store");
+        let mut peq = crate::eq::default_peq();
+        for filter in &mut peq.filters {
+            filter.enabled = true;
+        }
+        store.save("Scroll Test", &peq).expect("seed profile");
+    }
 
     // Wide layout: Tuning panel must scroll internally at short heights.
     let (mut vcx, entity) = open_app(cx, size(px(1200.), px(560.)));
@@ -208,7 +259,31 @@ fn headless_inner(cx: &mut TestAppContext) {
     click_label(&mut vcx, "Profiles");
     draw(&mut vcx);
     assert_plot_painted(&mut vcx, &entity, "profile preview graph");
+    // Load the seeded all-enabled profile so band chips exist.
+    vcx.update(|window, app| {
+        window.render_frame(app);
+        window.click(("profile-load", 1usize), app);
+    });
+    draw(&mut vcx);
     click_label(&mut vcx, "EQ");
+    draw(&mut vcx);
+
+    // Band picker scrolls horizontally when chips overflow the card.
+    vcx.simulate_resize(size(px(720.), px(800.)));
+    draw(&mut vcx);
+    let chip9_before = id_bounds(&mut vcx, ("band-chip", 9usize));
+    scroll_at_id(&mut vcx, ("band-chip", 0usize), point(px(-300.), px(0.)));
+    draw(&mut vcx);
+    let chip9_after = id_bounds(&mut vcx, ("band-chip", 9usize));
+    assert!(
+        chip9_after.origin.x < chip9_before.origin.x - px(100.),
+        "band chips should scroll left: before {chip9_before:?} after {chip9_after:?}"
+    );
+    assert!(
+        chip9_after.right() <= px(720.),
+        "last band chip should scroll into the window: chip {chip9_after:?}"
+    );
+    vcx.simulate_resize(size(px(1400.), px(800.)));
     draw(&mut vcx);
 
     // Compact layout: whole Tuning page scrolls instead.
@@ -216,6 +291,13 @@ fn headless_inner(cx: &mut TestAppContext) {
     draw(&mut vcx);
     click_label(&mut vcx, "Tuning");
     draw(&mut vcx);
+    // Tuning legend must not overlap the Curves toolbar button.
+    let legend_right = id_bounds(&mut vcx, "tuning-legend").right();
+    let curves_left = label_bounds(&mut vcx, "Curves").origin.x;
+    assert!(
+        legend_right <= curves_left + px(2.),
+        "tuning legend (right {legend_right:?}) should not overlap Curves button (left {curves_left:?})"
+    );
     // Tuning graph toolbar Curves button opens the shared curves popover.
     click_label(&mut vcx, "Curves");
     draw(&mut vcx);
@@ -327,6 +409,80 @@ fn headless_inner(cx: &mut TestAppContext) {
         assert!(
             height >= px(36.),
             "chooser intro should wrap to at least two lines, height {height:?}"
+        );
+    }
+
+    // Whole-app horizontal overflow sweep: no observed element may extend
+    // past the window's left/right edges at any supported width.
+    // (Band-picker chips intentionally overflow their scrollport.)
+    for step in 0..=12 {
+        let width = 720. + step as f32 * 60.;
+        vcx.simulate_resize(size(px(width), px(800.)));
+        for tab in ["EQ", "Tuning", "Profiles", "Device", "Settings"] {
+            click_label(&mut vcx, tab);
+            draw(&mut vcx);
+            draw(&mut vcx);
+            let violations = overflow_violations(&mut vcx, width);
+            assert!(
+                violations.is_empty(),
+                "horizontal overflow at {width}px on {tab} tab:\n{}",
+                violations.join("\n")
+            );
+        }
+    }
+
+    // Modal overflow at the narrowest width.
+    vcx.simulate_resize(size(px(720.), px(800.)));
+    draw(&mut vcx);
+    click_label(&mut vcx, "Settings");
+    draw(&mut vcx);
+    click_label(&mut vcx, "Diagnostics");
+    draw(&mut vcx);
+    vcx.update(|window, app| {
+        window.render_frame(app);
+        window.click("view-diagnostics-logs", app);
+    });
+    draw(&mut vcx);
+    draw(&mut vcx);
+    let violations = overflow_violations(&mut vcx, 720.);
+    assert!(
+        violations.is_empty(),
+        "horizontal overflow in diagnostics modal at 720px:\n{}",
+        violations.join("\n")
+    );
+    vcx.update(|window, app| {
+        window.render_frame(app);
+        window.click("diagnostics-close", app);
+    });
+    draw(&mut vcx);
+    click_label(&mut vcx, "EQ");
+    draw(&mut vcx);
+    click_label(&mut vcx, "Add measurement or target");
+    draw(&mut vcx);
+    draw(&mut vcx);
+    let violations = overflow_violations(&mut vcx, 720.);
+    assert!(
+        violations.is_empty(),
+        "horizontal overflow in trace modal at 720px:\n{}",
+        violations.join("\n")
+    );
+    click_label(&mut vcx, "Close Add a curve");
+    draw(&mut vcx);
+    click_label(&mut vcx, "Device");
+    draw(&mut vcx);
+    click_label(&mut vcx, "Connect DAC");
+    draw(&mut vcx);
+    draw(&mut vcx);
+    let chooser_open = vcx.update(|window, app| {
+        window.render_frame(app);
+        window.try_find("device-chooser-intro").is_some()
+    });
+    if chooser_open {
+        let violations = overflow_violations(&mut vcx, 720.);
+        assert!(
+            violations.is_empty(),
+            "horizontal overflow in device chooser at 720px:\n{}",
+            violations.join("\n")
         );
     }
 }

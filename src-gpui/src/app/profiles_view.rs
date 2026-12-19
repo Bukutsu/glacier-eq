@@ -1431,6 +1431,7 @@ impl GlacierApp {
                 .gap(px(2.))
                 .child(
                     h_flex()
+                        .min_w(px(0.))
                         .items_center()
                         .gap(px(6.))
                         .child(if is_default {
@@ -1443,6 +1444,10 @@ impl GlacierApp {
                         })
                         .child(
                             div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .whitespace_nowrap()
+                                .text_ellipsis()
                                 .text_size(px(TYPE_LABEL))
                                 .font_medium()
                                 .line_height(relative(1.35))
@@ -1456,6 +1461,9 @@ impl GlacierApp {
                 )
                 .child(
                     div()
+                        .min_w(px(0.))
+                        .whitespace_nowrap()
+                        .text_ellipsis()
                         .text_size(px(TYPE_SMALL))
                         .line_height(relative(1.4))
                         .text_color(design::muted())
@@ -1890,6 +1898,8 @@ impl GlacierApp {
                     .border_color(design::border())
                     .child(
                         div()
+                            .flex_1()
+                            .min_w(px(0.))
                             .text_size(px(TYPE_SMALL))
                             .line_height(relative(1.5))
                             .text_color(design::muted())
@@ -1897,6 +1907,7 @@ impl GlacierApp {
                     )
                     .child(
                         h_flex()
+                            .flex_none()
                             .items_center()
                             .gap(px(8.))
                             .child(

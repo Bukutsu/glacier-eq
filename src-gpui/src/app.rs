@@ -4630,6 +4630,9 @@ impl GlacierApp {
                                     .child(div().size(px(5.)).rounded_full().bg(status_color))
                                     .child(
                                         div()
+                                            .min_w(px(0.))
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
                                             .text_size(px(TYPE_SMALL))
                                             .line_height(relative(1.4))
                                             .text_color(status_color)
@@ -4649,6 +4652,9 @@ impl GlacierApp {
                                     )
                                     .child(
                                         div()
+                                            .min_w(px(0.))
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
                                             .text_size(px(TYPE_SMALL))
                                             .line_height(relative(1.4))
                                             .text_color(muted)
@@ -4907,12 +4913,7 @@ impl GlacierApp {
         let bands_full = visible_count >= total;
         let full_width_header = self.collapsed_bands || empty;
 
-        let mut chip_row = h_flex()
-            .flex_1()
-            .min_w(px(0.))
-            .h_full()
-            .items_center()
-            .gap(px(4.));
+        let mut chip_row = h_flex().min_w(px(0.)).h_full().items_center().gap(px(4.));
         if !self.collapsed_bands && !empty {
             for index in visible {
                 let filter = &self.peq.filters[index];
@@ -5084,7 +5085,16 @@ impl GlacierApp {
                         .h(px(60.))
                         .items_center()
                         .child(header_button)
-                        .child(chip_row.pr(px(16.))),
+                        .child(
+                            div()
+                                .id("band-picker-scroll")
+                                .test_support()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .h_full()
+                                .overflow_x_scrollbar()
+                                .child(chip_row.pr(px(16.))),
+                        ),
                 )
                 .child(div().w_full().h(px(1.)).bg(design::border()));
             if let Some(active) = self.peq.filters.get(self.active_band).filter(|f| f.enabled) {

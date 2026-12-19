@@ -104,10 +104,14 @@ impl GlacierApp {
             h_flex()
                 .items_center()
                 .gap(px(8.))
+                .min_w(px(0.))
                 .min_h(px(20.))
                 .child(tuning_view::legend_swatch(color, dashed))
                 .child(
                     div()
+                        .min_w(px(0.))
+                        .whitespace_nowrap()
+                        .text_ellipsis()
                         .text_size(px(11.))
                         .line_height(relative(1.3))
                         .text_color(if muted_text {
