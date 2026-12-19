@@ -401,6 +401,42 @@ fn headless_inner(cx: &mut TestAppContext) {
     });
     assert!(owner_listed, "owner dropdown should list cached owners");
 
+    // Clear-cache flow: confirm dialog removes the cache file and hides
+    // the database-backed UI (owner select gone afterwards). Close the
+    // owner dropdown first: its outside-click backdrop would swallow
+    // the next click.
+    click_label(&mut vcx2, "Measurement owner");
+    draw(&mut vcx2);
+    scroll_at_label(&mut vcx2, "Measurement owner", point(px(0.), px(-900.)));
+    draw(&mut vcx2);
+    vcx2.update(|window, app| {
+        window.render_frame(app);
+        window.click("trace-cache-toggle", app);
+    });
+    draw(&mut vcx2);
+    scroll_at_label(&mut vcx2, "Measurement owner", point(px(0.), px(-900.)));
+    draw(&mut vcx2);
+    click_label(&mut vcx2, "Clear cache");
+    draw(&mut vcx2);
+    vcx2.update(|window, app| {
+        window.render_frame(app);
+        window.click("confirm-action", app);
+    });
+    draw(&mut vcx2);
+    draw(&mut vcx2);
+    assert!(
+        !home.join("online-curves.json").exists(),
+        "clear cache should remove the cache file"
+    );
+    let owner_gone = vcx2.update(|window, app| {
+        window.render_frame(app);
+        window.try_find_by_label("Measurement owner").is_none()
+    });
+    assert!(
+        owner_gone,
+        "owner select should disappear after clearing the cache"
+    );
+
     // Device chooser intro wraps inside the modal (needs 2+ devices to
     // open the chooser; skipped silently when it auto-connects instead).
     click_label(&mut vcx2, "Close Add a curve");

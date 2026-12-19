@@ -343,6 +343,7 @@ pub(super) struct OnlineUiState {
     pub result_owners: Vec<String>,
     pub cache_open: bool,
     pub focus_search: bool,
+    pub download_epoch: u64,
 }
 
 impl OnlineUiState {
@@ -362,6 +363,7 @@ impl OnlineUiState {
             result_owners: Vec::new(),
             cache_open: false,
             focus_search: false,
+            download_epoch: 0,
         }
     }
 }
@@ -431,7 +433,7 @@ pub struct GlacierApp {
     trace_search_input: Entity<InputState>,
     trace_owner_select: Entity<SelectState<Vec<SharedString>>>,
     trace_search_seq: u64,
-    online: OnlineUiState,
+    pub(super) online: OnlineUiState,
     trace_error: Option<SharedString>,
     tuning_measurement_id: Option<String>,
     tuning_warnings: Vec<String>,

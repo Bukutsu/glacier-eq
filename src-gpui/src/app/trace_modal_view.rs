@@ -126,11 +126,16 @@ impl GlacierApp {
         self.online.loading_index = true;
         self.trace_error = None;
         cx.notify();
+        let epoch = self.online.download_epoch;
         self.spawn_background_task(
             cx,
             online_db::OnlineDatabase::load_cached,
-            |this, result, window, cx| {
+            move |this, result, window, cx| {
                 this.online.loading_index = false;
+                if epoch != this.online.download_epoch {
+                    cx.notify();
+                    return;
+                }
                 match result {
                     Ok(Some(database)) => {
                         this.online.downloaded = true;
@@ -146,6 +151,14 @@ impl GlacierApp {
                         this.online.database = None;
                     }
                     Err(error) => {
+                        // Unreadable cache: discard it so the next open
+                        // starts clean (TS openDb recovery deletes too).
+                        let _ = online_db::OnlineDatabase::clear_cache();
+                        crate::diagnostics::record(
+                            crate::diagnostics::Level::Warn,
+                            "storage",
+                            format!("Discarded unreadable online database cache: {error}"),
+                        );
                         this.online.downloaded = false;
                         this.online.database = None;
                         let message = this.tr_args(
@@ -185,6 +198,7 @@ impl GlacierApp {
         }
         self.trace_error = None;
         self.online.downloading = true;
+        let epoch = self.online.download_epoch;
         let progress = online_db::DownloadProgress::new();
         self.online.progress = Some(progress.clone());
         cx.notify();
@@ -192,9 +206,13 @@ impl GlacierApp {
         self.spawn_background_task(
             cx,
             move || online_db::download_database(&progress),
-            |this, result, window, cx| {
+            move |this, result, window, cx| {
                 this.online.downloading = false;
                 this.online.progress = None;
+                if epoch != this.online.download_epoch {
+                    cx.notify();
+                    return;
+                }
                 match result {
                     Ok(database) => {
                         let count = database.curve_count();
@@ -234,6 +252,7 @@ impl GlacierApp {
     }
 
     pub(super) fn clear_online_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.online.download_epoch = self.online.download_epoch.wrapping_add(1);
         match online_db::OnlineDatabase::clear_cache() {
             Ok(()) => {
                 self.online.downloaded = false;
