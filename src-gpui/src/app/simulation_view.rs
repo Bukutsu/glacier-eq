@@ -535,6 +535,7 @@ impl GlacierApp {
     pub(super) fn start_device_poll(&mut self, cx: &mut Context<Self>) {
         let handle = self.window_handle;
         cx.spawn(async move |this, cx| {
+            let mut last_scan_mtime: Option<std::time::SystemTime> = None;
             loop {
                 // Adaptive cadence: fast only while a restart reconnect is
                 // pending; while connected elsewhere a cheap path-existence
@@ -558,6 +559,23 @@ impl GlacierApp {
                         .timer(Duration::from_millis(3000))
                         .await;
                     continue;
+                }
+                if !reconnecting && identity.is_none() {
+                    // Disconnected idle: skip the full HID enumeration
+                    // unless the hidraw device directory changed (device
+                    // plugged/unplugged). One stat per wakeup instead of
+                    // dozens of syscalls. Platforms without hidraw always
+                    // fall through to scanning.
+                    let mtime = std::fs::metadata("/sys/class/hidraw")
+                        .and_then(|meta| meta.modified())
+                        .ok();
+                    if mtime.is_some() && mtime == last_scan_mtime {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(4000))
+                            .await;
+                        continue;
+                    }
+                    last_scan_mtime = mtime;
                 }
                 let interval_ms = if reconnecting {
                     750
