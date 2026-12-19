@@ -125,7 +125,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     }
 
     LaunchedEffect(editor.message, tab) {
-        if (editor.message.isNotEmpty() && tab != "tuning") {
+        if (editor.message.isNotEmpty() && (tab == "eq" || tab == "library" || tab == "device")) {
             snackbar.showSnackbar(editor.message)
             editor.updateMessage("")
         }
@@ -174,7 +174,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                     maxLines = 1,
                 )
                 Text(
-                    statusLine,
+                    if (tab == "device" && session == null) "Scan for a DAC" else statusLine,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -187,6 +187,10 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                     TextButton(onClick = { saveConfirm = true }) { Text("Write to DAC") }
                 } else if (!wideWindow && session.writing) {
                     TextButton(onClick = {}, enabled = false) { Text("Saving…") }
+                }
+                IconButton(onClick = { editor.undo() }, enabled = editor.canUndo,
+                    modifier = Modifier.semantics { contentDescription = "Undo" }) {
+                    Icon(Icons.Filled.Undo, contentDescription = null)
                 }
                 Box {
                     IconButton(onClick = { eqMenu = true },

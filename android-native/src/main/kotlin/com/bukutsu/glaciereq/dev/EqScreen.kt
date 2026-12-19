@@ -60,6 +60,13 @@ internal fun EqScreen(
     LaunchedEffect(resetCounter) { if (resetCounter > 0) inspectorScroll.animateScrollTo(0) }
     val session = usb.current
     val dac = session?.dac
+    val typeCodes = remember(dac) {
+        if (dac == null) filterTypeLabels.map { it.first }
+        else dac.filterTypes.map { filterTypeCode(it) }
+            .filter { code -> filterTypeLabels.any { it.first == code } }
+            .ifEmpty { filterTypeLabels.map { it.first } }
+    }
+    var dockTypeMenu by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var resetConfirm by remember { mutableStateOf(false) }
@@ -301,18 +308,12 @@ internal fun EqScreen(
 
     @Composable
     fun Inspector(modifier: Modifier = Modifier, scrollable: Boolean = true, scrollState: ScrollState = rememberScrollState(), expanded: Boolean = true, onToggleSheet: (() -> Unit)? = null) {
-        val typeCodes = remember(dac) {
-            if (dac == null) filterTypeLabels.map { it.first }
-            else dac.filterTypes.map { filterTypeCode(it) }
-                .filter { code -> filterTypeLabels.any { it.first == code } }
-                .ifEmpty { filterTypeLabels.map { it.first } }
-        }
         Column(
             modifier.then(if (scrollable) Modifier.verticalScroll(scrollState) else Modifier)
                 .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Band ${selected + 1} · ${band.hz} Hz", style = MaterialTheme.typography.titleSmall,
+            Text("Band ${selected + 1}", style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Type", style = MaterialTheme.typography.labelLarge,
@@ -416,6 +417,24 @@ internal fun EqScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f),
                             )
+                            Box {
+                                OutlinedButton(onClick = { dockTypeMenu = true },
+                                    modifier = Modifier.semantics { contentDescription = "Filter type" }) {
+                                    Text(filterTypeLabel(band.type))
+                                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                                }
+                                DropdownMenu(expanded = dockTypeMenu, onDismissRequest = { dockTypeMenu = false }) {
+                                    typeCodes.forEach { code ->
+                                        DropdownMenuItem(
+                                            text = { Text(filterTypeLabel(code)) },
+                                            onClick = {
+                                                dockTypeMenu = false
+                                                editor.editBand(selected, band.copy(type = code))
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                             Switch(
                                 checked = band.enabled,
                                 onCheckedChange = { editor.editBand(selected, band.copy(enabled = it)) },

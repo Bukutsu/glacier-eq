@@ -192,7 +192,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
         if (selectedOwner.isNotEmpty() && selectedOwner !in owners) selectedOwner = ""
     }
 
-    fun addOnline(device: OnlineDevice) {
+    fun addOnline(device: OnlineDevice, onLoaded: () -> Unit = {}) {
         if (addingId != null || device.id in editor.onlineAddedIds) return
         addingId = device.id
         scope.launch(Dispatchers.IO) {
@@ -215,8 +215,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                     editor.addCurve(curve)
                     measurementName = curve.name
                     editor.onlineAddedIds = editor.onlineAddedIds + device.id
-                    measurementName = curve.name
-                    editor.updateMessage("Added measurement ${device.displayName}.")
+                    onLoaded()
                 }.onFailure { onlineMessage = "Could not load curve: ${it.message}" }
             }
         }
@@ -240,7 +239,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
     val maxBands = dac?.numBands ?: 10
     val chosenRate = listOf(44100.0, 48000.0, 96000.0)[rateIndex]
     val effectiveRate = dac?.sampleRate ?: chosenRate
-    val measurement = measurements.firstOrNull { it.name == measurementName } ?: measurements.firstOrNull()
+    val measurement = measurements.firstOrNull { it.name == measurementName }
     val target = targets.firstOrNull { it.name == targetName } ?: targets.firstOrNull()
     val stepsOptions = listOf(500, 1000, 2000, 3000, 5000)
     val stepsLabels = listOf("Fast (500 steps)", "1000 steps", "Standard (2000 steps)", "3000 steps", "Extended (5000 steps)")
@@ -267,9 +266,15 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
         }
     }
     var showTargetSheet by remember { mutableStateOf(false) }
-    LaunchedEffect(measurementName, targetName, bands, stepsIndex, smoothIndex, rateIndex) {
-        editor.tuningGenerated = null
-        editor.tuningToken++
+    var prevTuningInputs by remember { mutableStateOf<List<Any?>?>(null) }
+    LaunchedEffect(measurementName, targetName, bands, stepsIndex, smoothIndex, rateIndex, maxBands, effectiveRate) {
+        val inputs = listOf(measurementName, targetName, bands, stepsIndex, smoothIndex, rateIndex, maxBands, effectiveRate)
+        val previous = prevTuningInputs
+        prevTuningInputs = inputs
+        if (previous != null && previous != inputs) {
+            editor.tuningGenerated = null
+            editor.tuningToken++
+        }
     }
 
     BackHandler(enabled = showSearch) { showSearch = false }
@@ -487,7 +492,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                                     }
                                 }
                                 Button(
-                                    onClick = { addOnline(device); measurementName = device.displayName; showSearch = false },
+                                    onClick = { addOnline(device) { showSearch = false } },
                                     enabled = !added && addingId == null,
                                     modifier = Modifier.heightIn(min = 48.dp).semantics {
                                         contentDescription = if (added) "Added ${device.displayName}"

@@ -83,6 +83,14 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
                 val parsed = bandsFromJson(JSONObject(draft))
                 pendingDraft = EditorSnapshot(parsed.first, parsed.second)
                 pendingDraftName = prefs.getString("draft_name", null) ?: prefs.getString("working_draft_name", null)
+                if (prefs.getString("draft_json", null) == null) {
+                    prefs.edit()
+                        .putString("draft_json", draft)
+                        .putString("draft_name", pendingDraftName)
+                        .remove("working_draft_json")
+                        .remove("working_draft_name")
+                        .apply()
+                }
             } catch (_: Exception) {
                 prefs.edit().remove("draft_json").remove("working_draft_json").apply()
             }

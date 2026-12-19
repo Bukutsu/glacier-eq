@@ -413,7 +413,7 @@ internal fun ResponseGraph(
                 if (index == selected && dragIndex == null) {
                     val num = (index + 1).toString()
                     drawContext.canvas.nativeCanvas.drawText(
-                        num, tip.x, (tip.y - 10.dp.toPx()).coerceAtLeast(top + 10.sp.toPx()), labelPaint,
+                        num, tip.x, (tip.y - 16.dp.toPx()).coerceAtLeast(top + 10.sp.toPx()), labelPaint,
                     )
                 }
                 if (index == dragIndex) {
