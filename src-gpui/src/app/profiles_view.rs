@@ -1604,7 +1604,7 @@ impl GlacierApp {
                     .flex_col()
                     .overflow_y_scroll()
                     .track_scroll(&self.profiles_scroll)
-                    .child(if self.compact {
+                    .child(if self.compact || self.window_width < px(880.) {
                         v_flex()
                             .w_full()
                             .gap(px(16.))
@@ -1898,6 +1898,8 @@ impl GlacierApp {
                     .border_color(design::border())
                     .child(
                         div()
+                            .id("profiles-footer-hint")
+                            .test_support()
                             .flex_1()
                             .min_w(px(0.))
                             .text_size(px(TYPE_SMALL))
@@ -2144,6 +2146,7 @@ impl GlacierApp {
             save_button = save_button.primary();
             let mut actions = h_flex()
                 .w_full()
+                .flex_wrap()
                 .items_center()
                 .gap(px(8.))
                 .mt(px(16.))
@@ -2180,7 +2183,12 @@ impl GlacierApp {
             form = form.child(actions);
             card = card.child(form);
         } else {
-            let mut actions = h_flex().w_full().items_center().gap(px(8.)).mt(px(16.));
+            let mut actions = h_flex()
+                .w_full()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.))
+                .mt(px(16.));
             if selected_saved {
                 let label = if dirty {
                     self.t("library:profilesView.saveChanges")

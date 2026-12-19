@@ -512,6 +512,7 @@ pub struct GlacierApp {
     live_apply_diverged: bool,
     window_handle: AnyWindowHandle,
     compact: bool,
+    window_width: Pixels,
     floating_preview_shown: bool,
     floating_preview_seq: u64,
     confirm_focus: FocusHandle,
@@ -1085,6 +1086,7 @@ impl GlacierApp {
             live_apply_diverged: false,
             window_handle: window.window_handle(),
             compact: false,
+            window_width: px(1280.),
             floating_preview_shown: false,
             floating_preview_seq: 0,
             confirm_focus: cx.focus_handle(),
@@ -4625,6 +4627,7 @@ impl GlacierApp {
                             .gap(px(8.))
                             .child(
                                 h_flex()
+                                    .min_w(px(0.))
                                     .items_center()
                                     .gap(px(8.))
                                     .child(div().size(px(5.)).rounded_full().bg(status_color))
@@ -4641,6 +4644,7 @@ impl GlacierApp {
                             )
                             .child(
                                 h_flex()
+                                    .min_w(px(0.))
                                     .items_center()
                                     .gap(px(8.))
                                     .child(
@@ -5719,6 +5723,7 @@ impl Render for GlacierApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let compact = window.viewport_size().width < px(850.0);
         self.compact = compact;
+        self.window_width = window.viewport_size().width;
         self.sync_modal_focus(window, cx);
         let main = match self.active_tab {
             ActiveTab::Settings => self.render_settings_main(cx),

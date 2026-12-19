@@ -523,6 +523,37 @@ impl GlacierApp {
         );
     }
 
+    fn render_tuning_stacked(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut content = design::v_scroll("tuning-compact-scroll")
+            .flex_1()
+            .min_h(px(0.))
+            .w_full()
+            .gap(px(16.));
+        if self.show_graph {
+            content = content.child(
+                div()
+                    .w_full()
+                    .h(px(220.))
+                    .flex_none()
+                    .child(self.render_tuning_graph_card(cx)),
+            );
+        }
+        content.child(self.render_tuning_panel(cx, true))
+    }
+
+    fn render_tuning_side_by_side(&self, cx: &mut Context<Self>) -> Div {
+        let mut content = h_flex()
+            .flex_1()
+            .min_h(px(0.))
+            .w_full()
+            .items_start()
+            .gap(px(16.));
+        if self.show_graph {
+            content = content.child(self.render_tuning_graph_card(cx));
+        }
+        content.child(self.render_tuning_panel(cx, false))
+    }
+
     pub(super) fn render_tuning_main(&self, cx: &mut Context<Self>) -> Div {
         v_flex()
             .flex_1()
@@ -534,39 +565,10 @@ impl GlacierApp {
             .pb(px(24.))
             .gap(px(24.))
             .child(self.render_header(cx))
-            .child({
-                if self.compact {
-                    let mut content = design::v_scroll("tuning-compact-scroll")
-                        .flex_1()
-                        .min_h(px(0.))
-                        .w_full()
-                        .gap(px(16.));
-                    if self.show_graph {
-                        content = content.child(
-                            div()
-                                .w_full()
-                                .h(px(220.))
-                                .flex_none()
-                                .child(self.render_tuning_graph_card(cx)),
-                        );
-                    }
-                    content
-                        .child(self.render_tuning_panel(cx))
-                        .into_any_element()
-                } else {
-                    let mut content = h_flex()
-                        .flex_1()
-                        .min_h(px(0.))
-                        .w_full()
-                        .items_start()
-                        .gap(px(16.));
-                    if self.show_graph {
-                        content = content.child(self.render_tuning_graph_card(cx));
-                    }
-                    content
-                        .child(self.render_tuning_panel(cx))
-                        .into_any_element()
-                }
+            .child(if self.compact || self.window_width < px(880.) {
+                self.render_tuning_stacked(cx).into_any_element()
+            } else {
+                self.render_tuning_side_by_side(cx).into_any_element()
             })
     }
 
@@ -726,7 +728,7 @@ impl GlacierApp {
         card
     }
 
-    fn render_tuning_panel(&self, cx: &mut Context<Self>) -> Div {
+    fn render_tuning_panel(&self, cx: &mut Context<Self>, stacked: bool) -> Div {
         let muted = design::muted();
         let foreground = design::text();
         let heading = v_flex()
@@ -1185,8 +1187,8 @@ impl GlacierApp {
             }
             content = content.child(warnings_box);
         }
-        if self.compact {
-            // The compact page scroller owns scrolling; the card just clips
+        if stacked {
+            // The stacked page scroller owns scrolling; the card just clips
             // its rounded corners to the content.
             v_flex()
                 .w_full()
