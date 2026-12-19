@@ -274,10 +274,6 @@ fn headless_inner(cx: &mut TestAppContext) {
         seeded_present,
         "seeded measurement/target should load from traces.json"
     );
-    // Toggle twice: end state is unambiguous regardless of the
-    // Tuning-tab selection reset that ran earlier in the scenario.
-    click_label(&mut vcx, "Measurement: Seed Mic");
-    draw(&mut vcx);
     click_label(&mut vcx, "Measurement: Seed Mic");
     draw(&mut vcx);
     let raw = std::fs::read_to_string(home.join("traces.json")).expect("read traces");
@@ -420,6 +416,7 @@ fn headless_inner(cx: &mut TestAppContext) {
     // Owner dropdown in the trace modal: enabled once a database is cached,
     // and clicking it lists owners (regression: it was disabled until a
     // search had produced result owners).
+    let opener_focus = vcx2.update(|window, app| window.focused(app));
     click_label(&mut vcx2, "Add measurement or target");
     for _ in 0..6 {
         draw(&mut vcx2);
@@ -474,6 +471,24 @@ fn headless_inner(cx: &mut TestAppContext) {
     // open the chooser; skipped silently when it auto-connects instead).
     click_label(&mut vcx2, "Close Add a curve");
     draw(&mut vcx2);
+    // Focus must return outside the closed modal after close: the
+    // opener when it had focus (keyboard path), else the root fallback.
+    // (Test clicks do not focus buttons, so the root fallback applies
+    // here; opener capture itself is covered by code inspection.)
+    let restored = vcx2.update(|window, app| {
+        window.render_frame(app);
+        let focused = window.focused(app);
+        match &opener_focus {
+            Some(opener) => focused.as_ref() == Some(opener),
+            None => app.read_entity(&_entity2, |app, cx| {
+                window.focused(cx).as_ref() == Some(&app.root_focus)
+            }),
+        }
+    });
+    assert!(
+        restored,
+        "closing a modal should restore focus to its opener"
+    );
     click_label(&mut vcx2, "Device");
     draw(&mut vcx2);
     click_label(&mut vcx2, "Connect DAC");

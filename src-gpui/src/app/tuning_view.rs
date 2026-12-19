@@ -81,13 +81,65 @@ pub(super) fn load_builtin_targets() -> Vec<TraceData> {
     targets
 }
 
-pub(super) fn target_select_items(
+pub(super) fn dedup_select_labels(names: Vec<String>) -> Vec<SharedString> {
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    names
+        .into_iter()
+        .map(|name| {
+            let count = seen.entry(name.clone()).or_insert(0);
+            *count += 1;
+            if *count == 1 {
+                SharedString::from(name)
+            } else {
+                SharedString::from(format!("{name} ({count})"))
+            }
+        })
+        .collect()
+}
+
+pub(super) fn measurement_select_items(measurements: &[TraceData]) -> Vec<SharedString> {
+    dedup_select_labels(
+        measurements
+            .iter()
+            .map(|measurement| measurement.name.clone())
+            .collect(),
+    )
+}
+
+pub(super) fn measurement_id_from_label(label: &str, measurements: &[TraceData]) -> Option<String> {
+    let items = measurement_select_items(measurements);
+    let position = items.iter().position(|item| item.as_ref() == label)?;
+    measurements
+        .get(position)
+        .map(|measurement| measurement.id.clone())
+}
+
+/// Reference options for AutoEQ: builtin/user targets first, then other
+/// measurements (the measurement being corrected is excluded).
+pub(super) fn reference_options_for(
     targets: &[TraceData],
-    _translator: &Translator,
-) -> Vec<SharedString> {
-    targets
-        .iter()
-        .map(|target| SharedString::from(target.name.clone()))
+    measurements: &[TraceData],
+    current_measurement_id: Option<&str>,
+    translator: &Translator,
+) -> Vec<(bool, String, SharedString)> {
+    let mut raw: Vec<(bool, String, String)> = Vec::new();
+    for target in targets {
+        raw.push((false, target.id.clone(), target.name.clone()));
+    }
+    for measurement in measurements {
+        if Some(measurement.id.as_str()) == current_measurement_id {
+            continue;
+        }
+        let label = translator.text(
+            "library:tuningPanel.measurementReference",
+            &[("name", &measurement.name)],
+        );
+        raw.push((true, measurement.id.clone(), label));
+    }
+    let labels = dedup_select_labels(raw.iter().map(|(_, _, label)| label.clone()).collect());
+    raw.into_iter()
+        .zip(labels)
+        .map(|((is_measurement, id, _), label)| (is_measurement, id, label))
         .collect()
 }
 
@@ -144,17 +196,6 @@ pub(super) fn fs_label(value: usize, translator: &Translator) -> SharedString {
         _ => "library:tuningPanel.sampleRate96000",
     };
     translator.t(key)
-}
-
-pub(super) fn target_id_from_label(
-    label: &str,
-    targets: &[TraceData],
-    _translator: &Translator,
-) -> Option<String> {
-    targets
-        .iter()
-        .find(|target| target.name == label)
-        .map(|target| target.id.clone())
 }
 
 pub(super) fn smooth_from_label(label: &str, translator: &Translator) -> Option<&'static str> {
@@ -288,6 +329,55 @@ impl GlacierApp {
             .or_else(|| self.tuning_measurements.first())
     }
 
+    pub(super) fn tuning_reference_measurement(&self) -> Option<&TraceData> {
+        let id = self.tuning_reference_measurement_id.as_ref()?;
+        if Some(id.as_str()) == self.tuning_measurement_id.as_deref() {
+            return None;
+        }
+        self.tuning_measurements
+            .iter()
+            .find(|measurement| &measurement.id == id)
+    }
+
+    pub(super) fn tuning_reference_options(&self) -> Vec<(bool, String, SharedString)> {
+        reference_options_for(
+            &self.builtin_targets,
+            &self.tuning_measurements,
+            self.tuning_measurement_id.as_deref(),
+            &self.translator,
+        )
+    }
+
+    pub(super) fn tuning_reference_label(
+        &self,
+        options: &[(bool, String, SharedString)],
+    ) -> SharedString {
+        if let Some(reference) = self.tuning_reference_measurement()
+            && let Some((_, _, label)) = options
+                .iter()
+                .find(|(is_measurement, id, _)| *is_measurement && id == &reference.id)
+        {
+            return label.clone();
+        }
+        options
+            .iter()
+            .find(|(is_measurement, id, _)| !*is_measurement && id == &self.tuning_target_id)
+            .map(|(_, _, label)| label.clone())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn sync_tuning_target_select(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let options = self.tuning_reference_options();
+        let items: Vec<SharedString> = options.iter().map(|(_, _, label)| label.clone()).collect();
+        let selected = self.tuning_reference_label(&options);
+        self.tuning_target_select.update(cx, |select, cx| {
+            select.set_items(items, window, cx);
+            if !selected.is_empty() {
+                select.set_selected_value(&selected, window, cx);
+            }
+        });
+    }
+
     fn step_tuning_bands(&mut self, direction: i8, window: &mut Window, cx: &mut Context<Self>) {
         let next = (self.tuning_bands as i32 + i32::from(direction)).clamp(1, 10) as usize;
         if next == self.tuning_bands {
@@ -378,11 +468,7 @@ impl GlacierApp {
                 });
                 this.tuning_target_id = id.clone();
                 this.active_target_ids = vec![id];
-                let items = target_select_items(&this.builtin_targets, &this.translator);
-                this.tuning_target_select.update(cx, |select, cx| {
-                    select.set_items(items, window, cx);
-                    select.set_selected_value(&SharedString::from(name), window, cx);
-                });
+                this.sync_tuning_target_select(window, cx);
                 this.persist_traces(cx);
                 cx.notify();
             });
@@ -418,15 +504,30 @@ impl GlacierApp {
         let Some(measurement) = self.tuning_measurement().cloned() else {
             return;
         };
-        let Some(target) = self.tuning_target().cloned() else {
-            return;
-        };
+        let (target_name, target_points): (String, Vec<(f64, f64)>) =
+            if let Some(reference) = self.tuning_reference_measurement() {
+                (
+                    reference.name.clone(),
+                    reference
+                        .points
+                        .iter()
+                        .map(|&(freq, db)| (freq as f64, db as f64))
+                        .collect(),
+                )
+            } else {
+                let Some(target) = self.tuning_target().cloned() else {
+                    return;
+                };
+                (
+                    target.name.clone(),
+                    target
+                        .points
+                        .iter()
+                        .map(|&(freq, db)| (freq as f64, db as f64))
+                        .collect(),
+                )
+            };
         let measurement_points: Vec<(f64, f64)> = measurement
-            .points
-            .iter()
-            .map(|&(freq, db)| (freq as f64, db as f64))
-            .collect();
-        let target_points: Vec<(f64, f64)> = target
             .points
             .iter()
             .map(|&(freq, db)| (freq as f64, db as f64))
@@ -443,7 +544,7 @@ impl GlacierApp {
         let measurement_id = self.tuning_measurement_id.clone();
         let target_id = self.tuning_target_id.clone();
         let measurement_name = measurement.name.clone();
-        let target_name = target.name.clone();
+        let reference_measurement_id = self.tuning_reference_measurement_id.clone();
         self.tuning_error = None;
         self.tuning_warnings.clear();
         self.tuning_optimizing = true;
@@ -469,6 +570,7 @@ impl GlacierApp {
             move |this, result, window, cx| {
                 this.tuning_optimizing = false;
                 if this.tuning_measurement_id != measurement_id
+                    || this.tuning_reference_measurement_id != reference_measurement_id
                     || this.tuning_target_id != target_id
                     || this.tuning_bands != bands
                     || this.tuning_steps != steps

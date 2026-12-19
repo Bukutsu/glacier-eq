@@ -41,9 +41,9 @@ impl GlacierApp {
             .filter(|event| self.diag_filter.matches(event.level))
             .filter(|event| {
                 query.is_empty()
-                    || event.message.to_lowercase().contains(&query)
-                    || event.source.to_lowercase().contains(&query)
-                    || event.timestamp.contains(&query)
+                    || crate::online_db::fuzzy_match(&query, &event.message)
+                    || crate::online_db::fuzzy_match(&query, &event.source)
+                    || crate::online_db::fuzzy_match(&query, &event.timestamp)
             })
             .collect();
         let report = diagnostics::format_report(

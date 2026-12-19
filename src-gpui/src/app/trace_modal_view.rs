@@ -309,12 +309,12 @@ impl GlacierApp {
         points: Vec<(f32, f32)>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         if self.tuning_measurements.len() >= crate::traces_persist::TRACE_LIBRARY_LIMIT {
             let limit = crate::traces_persist::TRACE_LIBRARY_LIMIT.to_string();
             let message = self.tr_args("library:traces.collectionLimit", &[("limit", &limit)]);
             self.show_toast(message, ToastKind::Error, cx);
-            return;
+            return false;
         }
         let id = self.fresh_measurement_id();
         self.tuning_measurements.push(TraceData {
@@ -322,23 +322,17 @@ impl GlacierApp {
             name: name.clone(),
             points,
         });
-        self.visible_measurement_ids.push(id);
-        let items = self
-            .tuning_measurements
-            .iter()
-            .map(|measurement| SharedString::from(measurement.name.clone()))
-            .collect::<Vec<_>>();
+        self.visible_measurement_ids.push(id.clone());
+        let items = tuning_view::measurement_select_items(&self.tuning_measurements);
+        let selected = items.last().cloned().unwrap_or_default();
         self.tuning_measurement_select.update(cx, |select, cx| {
             select.set_items(items, window, cx);
-            select.set_selected_value(&SharedString::from(name), window, cx);
+            select.set_selected_value(&selected, window, cx);
         });
-        self.tuning_measurement_id = Some(
-            self.tuning_measurements
-                .last()
-                .map(|measurement| measurement.id.clone())
-                .unwrap_or_default(),
-        );
+        self.tuning_measurement_id = Some(id);
         self.persist_traces(cx);
+        self.sync_tuning_target_select(window, cx);
+        true
     }
 
     pub(super) fn load_online_device(
@@ -361,7 +355,11 @@ impl GlacierApp {
         match points {
             Ok(points) => {
                 let name = format!("{} {} ({})", device.brand, device.name, device.source);
-                self.add_measurement_trace(name, points, window, cx);
+                if !self.add_measurement_trace(name, points, window, cx) {
+                    self.online.loading_device = None;
+                    cx.notify();
+                    return;
+                }
                 self.online.loaded_ids.insert(device.id.clone());
                 self.online.loading_device = None;
                 self.trace_modal_kind = None;
@@ -464,25 +462,34 @@ impl GlacierApp {
                 this.trace_modal_kind = None;
                 this.trace_error = None;
                 if is_target {
-                    let id = this.fresh_target_id();
-                    this.builtin_targets.push(TraceData {
-                        id: id.clone(),
-                        name: name.clone(),
-                        points,
-                    });
-                    this.active_target_ids.push(id);
-                    let items =
-                        tuning_view::target_select_items(&this.builtin_targets, &this.translator);
-                    this.tuning_target_select.update(cx, |select, cx| {
-                        select.set_items(items, window, cx);
-                    });
-                    let message = this.tr_args(
-                        "library:addTraceModal.loadedTarget",
-                        &[("name", &name), ("count", &point_count)],
-                    );
-                    this.show_toast(message, ToastKind::Success, cx);
-                } else {
-                    this.add_measurement_trace(name.clone(), points, window, cx);
+                    let custom_count = this
+                        .builtin_targets
+                        .iter()
+                        .filter(|target| target.id.starts_with("custom-target:"))
+                        .count();
+                    if custom_count >= crate::traces_persist::TRACE_LIBRARY_LIMIT {
+                        let limit = crate::traces_persist::TRACE_LIBRARY_LIMIT.to_string();
+                        let message =
+                            this.tr_args("library:traces.collectionLimit", &[("limit", &limit)]);
+                        this.trace_error = Some(message.clone());
+                        this.show_toast(message, ToastKind::Error, cx);
+                    } else {
+                        let id = this.fresh_target_id();
+                        this.builtin_targets.push(TraceData {
+                            id: id.clone(),
+                            name: name.clone(),
+                            points,
+                        });
+                        this.active_target_ids.push(id);
+                        this.persist_traces(cx);
+                        this.sync_tuning_target_select(window, cx);
+                        let message = this.tr_args(
+                            "library:addTraceModal.loadedTarget",
+                            &[("name", &name), ("count", &point_count)],
+                        );
+                        this.show_toast(message, ToastKind::Success, cx);
+                    }
+                } else if this.add_measurement_trace(name.clone(), points, window, cx) {
                     let message = this.tr_args(
                         "library:addTraceModal.loadedMeasurement",
                         &[("name", &name), ("count", &point_count)],

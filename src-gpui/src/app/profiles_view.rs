@@ -54,11 +54,7 @@ pub(super) fn is_reserved_profile_name(name: &str) -> bool {
 }
 
 fn fuzzy_match(query: &str, text: &str) -> bool {
-    let mut haystack = text.chars().flat_map(char::to_lowercase);
-    query
-        .chars()
-        .flat_map(char::to_lowercase)
-        .all(|needle| haystack.any(|candidate| candidate == needle))
+    crate::online_db::fuzzy_match(query, text)
 }
 
 fn paste_profile_name(headphone_name: Option<String>, translator: &Translator) -> String {

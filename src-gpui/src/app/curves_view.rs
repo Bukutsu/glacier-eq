@@ -232,19 +232,38 @@ impl GlacierApp {
     }
 
     fn remove_measurement_trace(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let was_selected = self.tuning_measurement_id.as_deref() == Some(id);
         self.tuning_measurements.retain(|trace| trace.id != id);
         self.visible_measurement_ids.retain(|item| item != id);
-        if self.tuning_measurement_id.as_deref() == Some(id) {
-            self.tuning_measurement_id = None;
+        if self.tuning_reference_measurement_id.as_deref() == Some(id) {
+            self.tuning_reference_measurement_id = None;
         }
-        let items = self
-            .tuning_measurements
-            .iter()
-            .map(|measurement| SharedString::from(measurement.name.clone()))
-            .collect::<Vec<_>>();
+        if was_selected {
+            self.tuning_measurement_id = self
+                .tuning_measurements
+                .iter()
+                .find(|measurement| self.visible_measurement_ids.contains(&measurement.id))
+                .or_else(|| self.tuning_measurements.first())
+                .map(|measurement| measurement.id.clone());
+        }
+        let items = tuning_view::measurement_select_items(&self.tuning_measurements);
+        let selected = self
+            .tuning_measurement_id
+            .as_ref()
+            .and_then(|selected_id| {
+                self.tuning_measurements
+                    .iter()
+                    .position(|measurement| &measurement.id == selected_id)
+            })
+            .map(|position| items[position].clone())
+            .unwrap_or_default();
         self.tuning_measurement_select.update(cx, |select, cx| {
             select.set_items(items, window, cx);
+            if !selected.is_empty() {
+                select.set_selected_value(&selected, window, cx);
+            }
         });
+        self.sync_tuning_target_select(window, cx);
         self.persist_traces(cx);
         cx.notify();
     }
@@ -259,17 +278,7 @@ impl GlacierApp {
                 .map(|target| target.id.clone())
                 .unwrap_or_default();
         }
-        let items = tuning_view::target_select_items(&self.builtin_targets, &self.translator);
-        let selected = self
-            .builtin_targets
-            .iter()
-            .find(|target| target.id == self.tuning_target_id)
-            .map(|target| SharedString::from(target.name.clone()))
-            .unwrap_or_default();
-        self.tuning_target_select.update(cx, |select, cx| {
-            select.set_items(items, window, cx);
-            select.set_selected_value(&selected, window, cx);
-        });
+        self.sync_tuning_target_select(window, cx);
         self.persist_traces(cx);
         cx.notify();
     }

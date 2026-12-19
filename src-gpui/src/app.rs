@@ -253,6 +253,18 @@ pub(super) struct TraceData {
     pub points: Vec<(f32, f32)>,
 }
 
+/// Undo/redo snapshot: PEQ plus the profile metadata it belongs to, so
+/// restoring a load also restores the preset name and clean baseline
+/// (mirrors TS HistoryMetadata; without it Save after undo writes the
+/// restored EQ into whichever profile is currently selected).
+#[derive(Clone, PartialEq)]
+pub(super) struct HistoryEntry {
+    pub peq: PEQData,
+    pub preset: String,
+    pub clean: PEQData,
+    pub is_saved_preset: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct ControlField {
     pub value: Option<i32>,
@@ -437,6 +449,7 @@ pub struct GlacierApp {
     pub(super) online: OnlineUiState,
     trace_error: Option<SharedString>,
     tuning_measurement_id: Option<String>,
+    tuning_reference_measurement_id: Option<String>,
     tuning_warnings: Vec<String>,
     tuning_error: Option<String>,
     tuning_target_id: String,
@@ -480,8 +493,9 @@ pub struct GlacierApp {
     active_band: usize,
     collapsed_bands: bool,
     drag: Option<DragGesture>,
-    past: Vec<PEQData>,
-    future: Vec<PEQData>,
+    past: Vec<HistoryEntry>,
+    future: Vec<HistoryEntry>,
+    redo_base: Option<HistoryEntry>,
     input_edit: Option<NumField>,
     slider_gesture: Option<NumField>,
     last_wheel: Option<(usize, Instant)>,
@@ -490,7 +504,7 @@ pub struct GlacierApp {
     pub(super) graph_bounds: Rc<Cell<Bounds<Pixels>>>,
     left_pane_scroll: ScrollHandle,
     profiles_scroll: ScrollHandle,
-    root_focus: FocusHandle,
+    pub(super) root_focus: FocusHandle,
     graph_focus: FocusHandle,
     freq_input: Entity<InputState>,
     gain_input: Entity<InputState>,
@@ -528,6 +542,7 @@ pub struct GlacierApp {
     melody_rename_focus: FocusHandle,
     draft_popover_focus: FocusHandle,
     last_modal_focus: Option<&'static str>,
+    modal_opener_focus: Option<FocusHandle>,
     update_support: updater::UpdateSupport,
     update_state: updater::UpdateState,
     update_available: Option<updater::AvailableUpdate>,
@@ -831,10 +846,41 @@ impl GlacierApp {
         let (mut persisted_traces, traces_load_report) =
             crate::traces_persist::load(&builtin_id_set);
         builtin_targets.append(&mut persisted_traces.user_targets);
-        let tuning_target_id = builtin_targets
+        let next_measurement_id = persisted_traces
+            .measurements
+            .iter()
+            .filter_map(|trace| trace.id.strip_prefix("measurement:"))
+            .filter_map(|suffix| suffix.parse::<u64>().ok())
+            .max()
+            .map(|max| max + 1)
+            .unwrap_or(1);
+        let next_target_id = builtin_targets
+            .iter()
+            .filter_map(|trace| trace.id.strip_prefix("custom-target:"))
+            .filter_map(|suffix| suffix.parse::<u64>().ok())
+            .max()
+            .map(|max| max + 1)
+            .unwrap_or(1);
+        let tuning_measurement_id = persisted_traces
+            .measurements
+            .iter()
+            .find(|measurement| {
+                persisted_traces
+                    .visible_measurement_ids
+                    .contains(&measurement.id)
+            })
+            .or_else(|| persisted_traces.measurements.first())
+            .map(|measurement| measurement.id.clone());
+        let tuning_target_id = persisted_traces
+            .active_target_ids
             .first()
-            .map(|target| target.id.clone())
-            .unwrap_or_default();
+            .cloned()
+            .unwrap_or_else(|| {
+                builtin_targets
+                    .first()
+                    .map(|target| target.id.clone())
+                    .unwrap_or_default()
+            });
         let trace_search_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(translator.t("library:addTraceModal.searchPlaceholder"))
@@ -849,12 +895,40 @@ impl GlacierApp {
         let curves_search_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(translator.t("editor:curves.searchPlaceholder"))
         });
-        let tuning_measurement_select = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
-        let tuning_target_items = tuning_view::target_select_items(&builtin_targets, &translator);
+        let tuning_measurement_items =
+            tuning_view::measurement_select_items(&persisted_traces.measurements);
+        let tuning_measurement_selected = tuning_measurement_id.as_ref().and_then(|id| {
+            persisted_traces
+                .measurements
+                .iter()
+                .position(|measurement| &measurement.id == id)
+        });
+        let tuning_measurement_select = cx.new(|cx| {
+            SelectState::new(
+                tuning_measurement_items,
+                tuning_measurement_selected.map(|index| IndexPath::default().row(index)),
+                window,
+                cx,
+            )
+        });
+        let tuning_reference_options = tuning_view::reference_options_for(
+            &builtin_targets,
+            &persisted_traces.measurements,
+            tuning_measurement_id.as_deref(),
+            &translator,
+        );
+        let tuning_target_items: Vec<SharedString> = tuning_reference_options
+            .iter()
+            .map(|(_, _, label)| label.clone())
+            .collect();
+        let tuning_target_selected = tuning_reference_options
+            .iter()
+            .position(|(is_measurement, id, _)| !is_measurement && id == &tuning_target_id)
+            .unwrap_or(0);
         let tuning_target_select = cx.new(|cx| {
             SelectState::new(
                 tuning_target_items,
-                Some(IndexPath::default().row(0)),
+                Some(IndexPath::default().row(tuning_target_selected)),
                 window,
                 cx,
             )
@@ -1015,14 +1089,15 @@ impl GlacierApp {
             trace_search_seq: 0,
             online: OnlineUiState::new(),
             trace_error: None,
-            tuning_measurement_id: None,
+            tuning_measurement_id: tuning_measurement_id.clone(),
+            tuning_reference_measurement_id: None,
             tuning_warnings: Vec::new(),
             tuning_error: None,
             tuning_target_id,
             tuning_bands: 10,
             tuning_optimizing: false,
-            next_measurement_id: 1,
-            next_target_id: 1,
+            next_measurement_id,
+            next_target_id,
             tuning_steps: 2000,
             tuning_smooth: "IE".to_string(),
             tuning_fs: 96_000,
@@ -1064,6 +1139,7 @@ impl GlacierApp {
             drag: None,
             past: Vec::new(),
             future: Vec::new(),
+            redo_base: None,
             input_edit: None,
             slider_gesture: None,
             last_wheel: None,
@@ -1110,6 +1186,7 @@ impl GlacierApp {
             melody_rename_focus: cx.focus_handle(),
             draft_popover_focus: cx.focus_handle(),
             last_modal_focus: None,
+            modal_opener_focus: None,
             update_support: updater::detect_support(),
             update_state: match updater::detect_support() {
                 updater::UpdateSupport {
@@ -1557,12 +1634,21 @@ impl GlacierApp {
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
-                    && let Some(measurement) = this
-                        .tuning_measurements
-                        .iter()
-                        .find(|measurement| measurement.name == label.as_ref())
+                    && let Some(id) = tuning_view::measurement_id_from_label(
+                        label.as_ref(),
+                        &this.tuning_measurements,
+                    )
                 {
-                    this.tuning_measurement_id = Some(measurement.id.clone());
+                    this.tuning_measurement_id = Some(id.clone());
+                    if this.tuning_reference_measurement_id.as_deref() == Some(id.as_str()) {
+                        this.tuning_reference_measurement_id = None;
+                    }
+                    let mut visible = vec![id];
+                    if let Some(reference) = this.tuning_reference_measurement() {
+                        visible.push(reference.id.clone());
+                    }
+                    this.visible_measurement_ids = visible;
+                    this.persist_traces(cx);
                     cx.notify();
                 }
             },
@@ -1571,17 +1657,37 @@ impl GlacierApp {
             &this.tuning_target_select,
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
-                if let SelectEvent::Confirm(Some(label)) = event
-                    && let Some(id) = tuning_view::target_id_from_label(
-                        label.as_ref(),
-                        &this.builtin_targets,
-                        &this.translator,
-                    )
-                {
-                    this.active_target_ids = vec![id.clone()];
-                    this.tuning_target_id = id;
-                    this.persist_traces(cx);
-                    cx.notify();
+                if let SelectEvent::Confirm(Some(label)) = event {
+                    let options = this.tuning_reference_options();
+                    if let Some((is_measurement, id, _)) = options
+                        .iter()
+                        .find(|(_, _, option_label)| option_label.as_ref() == label.as_ref())
+                        .cloned()
+                    {
+                        if is_measurement {
+                            this.tuning_reference_measurement_id = Some(id);
+                            this.active_target_ids.clear();
+                            let mut visible = Vec::new();
+                            if let Some(measurement_id) = &this.tuning_measurement_id {
+                                visible.push(measurement_id.clone());
+                            }
+                            if let Some(reference) = this.tuning_reference_measurement()
+                                && !visible.contains(&reference.id)
+                            {
+                                visible.push(reference.id.clone());
+                            }
+                            this.visible_measurement_ids = visible;
+                        } else {
+                            this.tuning_reference_measurement_id = None;
+                            this.tuning_target_id = id.clone();
+                            this.active_target_ids = vec![id];
+                            if let Some(measurement_id) = &this.tuning_measurement_id {
+                                this.visible_measurement_ids = vec![measurement_id.clone()];
+                            }
+                        }
+                        this.persist_traces(cx);
+                        cx.notify();
+                    }
                 }
             },
         ));
@@ -1662,8 +1768,10 @@ impl GlacierApp {
             let message = this.t("editor:draft.recoverFailed");
             this.show_toast(message, ToastKind::Error, cx);
         }
-        this.start_initial_device_scan(window, cx);
-        this.start_device_poll(cx);
+        if !cx.is_test() {
+            this.start_initial_device_scan(window, cx);
+            this.start_device_poll(cx);
+        }
         this.check_update_on_launch(cx);
         this
     }
@@ -1948,30 +2056,7 @@ impl GlacierApp {
                 input.set_placeholder(placeholder, window, cx);
             });
         }
-        let target_items =
-            tuning_view::target_select_items(&self.builtin_targets, &self.translator);
-        let target_label =
-            tuning_view::target_select_items(&self.builtin_targets, &self.translator)
-                .into_iter()
-                .find(|label| {
-                    tuning_view::target_id_from_label(
-                        label.as_ref(),
-                        &self.builtin_targets,
-                        &self.translator,
-                    )
-                    .as_deref()
-                        == Some(self.tuning_target_id.as_str())
-                })
-                .unwrap_or_else(|| {
-                    self.builtin_targets
-                        .first()
-                        .map(|target| SharedString::from(target.name.clone()))
-                        .unwrap_or_default()
-                });
-        self.tuning_target_select.update(cx, |select, cx| {
-            select.set_items(target_items, window, cx);
-            select.set_selected_value(&target_label, window, cx);
-        });
+        self.sync_tuning_target_select(window, cx);
         let smooth_items = tuning_view::smooth_select_items(&self.translator);
         let smooth_label = tuning_view::smooth_label(&self.tuning_smooth, &self.translator);
         self.tuning_smooth_select.update(cx, |select, cx| {
@@ -2033,13 +2118,21 @@ impl GlacierApp {
             }
             ActiveTab::Tuning => {
                 self.active_tab = ActiveTab::Tuning;
-                if !self.tuning_target_id.is_empty() {
+                if self.tuning_reference_measurement().is_some() {
+                    self.active_target_ids.clear();
+                } else if !self.tuning_target_id.is_empty() {
                     self.active_target_ids = vec![self.tuning_target_id.clone()];
                 }
-                match self.tuning_measurement_id.clone() {
-                    Some(id) => self.visible_measurement_ids = vec![id],
-                    None => self.visible_measurement_ids.clear(),
+                let mut visible = Vec::new();
+                if let Some(id) = &self.tuning_measurement_id {
+                    visible.push(id.clone());
                 }
+                if let Some(reference) = self.tuning_reference_measurement()
+                    && !visible.contains(&reference.id)
+                {
+                    visible.push(reference.id.clone());
+                }
+                self.visible_measurement_ids = visible;
             }
             ActiveTab::Device => {
                 self.active_tab = ActiveTab::Device;
@@ -2555,25 +2648,45 @@ impl GlacierApp {
         );
     }
 
+    fn current_history_entry(&self) -> HistoryEntry {
+        let is_saved_preset = self.profiles.iter().any(|profile| {
+            profiles_view::profile_identity_key(&profile.name)
+                == profiles_view::profile_identity_key(&self.selected_preset)
+        });
+        HistoryEntry {
+            peq: self.peq.clone(),
+            preset: self.selected_preset.clone(),
+            clean: self.editor_clean_peq.clone(),
+            is_saved_preset,
+        }
+    }
+
     fn push_undo_snapshot(&mut self) {
-        if self.past.last() == Some(&self.peq) {
+        let entry = self.current_history_entry();
+        if self.past.last() == Some(&entry) {
             return;
         }
-        self.past.push(self.peq.clone());
+        let sitting_at_redo_base =
+            !self.future.is_empty() && self.redo_base.as_ref() == Some(&entry);
+        self.past.push(entry);
         if self.past.len() > MAX_HISTORY {
             self.past.remove(0);
         }
-        self.future.clear();
+        if !sitting_at_redo_base {
+            self.future.clear();
+            self.redo_base = None;
+        }
     }
 
     fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.draft_pending() {
             return;
         }
+        let current = self.current_history_entry();
         let Some(previous) = self
             .past
             .iter()
-            .rposition(|snapshot| snapshot != &self.peq)
+            .rposition(|snapshot| snapshot != &current)
             .map(|index| {
                 let snapshot = self.past.remove(index);
                 self.past.truncate(index);
@@ -2582,10 +2695,11 @@ impl GlacierApp {
         else {
             return;
         };
-        self.future.push(self.peq.clone());
+        self.future.push(current);
         if self.future.len() > MAX_HISTORY {
             self.future.remove(0);
         }
+        self.redo_base = Some(previous.clone());
         self.apply_history_state(previous, window, cx);
     }
 
@@ -2593,10 +2707,19 @@ impl GlacierApp {
         if self.draft_pending() {
             return;
         }
+        if self.future.is_empty() {
+            return;
+        }
+        let current = self.current_history_entry();
+        if self.redo_base.as_ref() != Some(&current) {
+            self.future.clear();
+            self.redo_base = None;
+            return;
+        }
         let Some(next) = self
             .future
             .iter()
-            .rposition(|snapshot| snapshot != &self.peq)
+            .rposition(|snapshot| snapshot != &current)
             .map(|index| {
                 let snapshot = self.future.remove(index);
                 self.future.truncate(index);
@@ -2605,15 +2728,45 @@ impl GlacierApp {
         else {
             return;
         };
-        self.past.push(self.peq.clone());
+        self.past.push(current);
         if self.past.len() > MAX_HISTORY {
             self.past.remove(0);
         }
+        self.redo_base = Some(next.clone());
         self.apply_history_state(next, window, cx);
     }
 
-    fn apply_history_state(&mut self, peq: PEQData, window: &mut Window, cx: &mut Context<Self>) {
-        self.peq = peq;
+    fn apply_history_state(
+        &mut self,
+        entry: HistoryEntry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.peq = entry.peq.clone();
+        let preset_exists = !entry.is_saved_preset
+            || self.profiles.iter().any(|profile| {
+                profiles_view::profile_identity_key(&profile.name)
+                    == profiles_view::profile_identity_key(&entry.preset)
+            });
+        if preset_exists {
+            self.selected_preset = entry.preset.clone();
+            self.editor_clean_peq = self.normalize_active_peq(&entry.clean);
+        } else {
+            self.selected_preset = DEFAULT_PROFILE_NAME.to_string();
+            if let Some(default_profile) = self.profiles.iter().find(|profile| {
+                profiles_view::profile_identity_key(&profile.name)
+                    == profiles_view::profile_identity_key(DEFAULT_PROFILE_NAME)
+            }) {
+                self.editor_clean_peq = self.normalize_active_peq(&default_profile.data);
+            }
+        }
+        let name_value = if entry.is_saved_preset {
+            String::new()
+        } else {
+            entry.preset.clone()
+        };
+        self.profile_name_input
+            .update(cx, |input, cx| input.set_value(name_value, window, cx));
         self.drag = None;
         self.input_edit = None;
         self.slider_gesture = None;
@@ -5719,16 +5872,6 @@ impl GlacierApp {
 
 impl GlacierApp {
     fn sync_modal_focus(&mut self, window: &mut Window, cx: &mut App) {
-        if self.trace_modal_kind.is_some()
-            && self.online.focus_search
-            && self.confirm_dialog.is_none()
-        {
-            self.online.focus_search = false;
-            if self.online.database.is_some() {
-                let handle = self.trace_search_input.read(cx).focus_handle(cx);
-                window.focus(&handle, cx);
-            }
-        }
         let active: Option<(&'static str, &FocusHandle)> = if self.confirm_dialog.is_some() {
             Some(("confirm", &self.confirm_focus))
         } else if self.melody_ui.rename_slot.is_some() {
@@ -5750,6 +5893,19 @@ impl GlacierApp {
         } else {
             None
         };
+        if active.is_some() && self.last_modal_focus.is_none() {
+            self.modal_opener_focus = window.focused(cx);
+        }
+        if self.trace_modal_kind.is_some()
+            && self.online.focus_search
+            && self.confirm_dialog.is_none()
+        {
+            self.online.focus_search = false;
+            if self.online.database.is_some() {
+                let handle = self.trace_search_input.read(cx).focus_handle(cx);
+                window.focus(&handle, cx);
+            }
+        }
         match active {
             Some((key, handle)) => {
                 if !handle.contains_focused(window, cx) {
@@ -5774,7 +5930,14 @@ impl GlacierApp {
             }
             None => {
                 if self.last_modal_focus.take().is_some() {
-                    window.focus(&self.root_focus, cx);
+                    let target = self
+                        .modal_opener_focus
+                        .take()
+                        .unwrap_or_else(|| self.root_focus.clone());
+                    window.focus(&target, cx);
+                    if window.focused(cx).as_ref() != Some(&target) {
+                        window.focus(&self.root_focus, cx);
+                    }
                 }
             }
         }
