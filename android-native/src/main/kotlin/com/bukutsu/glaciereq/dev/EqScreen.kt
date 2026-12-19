@@ -272,19 +272,7 @@ internal fun EqScreen(
             session?.reading?.warnings?.forEach { warning ->
                 Text(warning, color = MaterialTheme.colorScheme.error)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PreampSection(Modifier.weight(1f))
-                Spacer(Modifier.width(12.dp))
-                Text("Flat ref", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(4.dp))
-                Switch(
-                    checked = editor.bypassed,
-                    onCheckedChange = { editor.updateBypassed(it) },
-                    modifier = Modifier.semantics { contentDescription = "Show flat response" },
-                )
-            }
-                    }
+        }
     }
 
     @Composable
@@ -312,71 +300,101 @@ internal fun EqScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Band ${selected + 1}", style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Type", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(12.dp))
-                var typeMenu by remember { mutableStateOf(false) }
-                Box {
-                    OutlinedButton(
-                        onClick = { typeMenu = true },
-                        modifier = Modifier.semantics { contentDescription = "Filter type" },
-                    ) {
-                        Text(filterTypeLabel(band.type))
-                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+            if (expanded) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PreampSection(Modifier.weight(1f))
+                    Spacer(Modifier.width(12.dp))
+                    Text("Flat ref", style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(4.dp))
+                    Switch(
+                        checked = editor.bypassed,
+                        onCheckedChange = { editor.updateBypassed(it) },
+                        modifier = Modifier.semantics { contentDescription = "Show flat response" },
+                    )
+                }
+                Text("Band ${selected + 1}", style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Type", style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(12.dp))
+                    var typeMenu by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(
+                            onClick = { typeMenu = true },
+                            modifier = Modifier.semantics { contentDescription = "Filter type" },
+                        ) {
+                            Text(filterTypeLabel(band.type))
+                            Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                        }
+                        DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
+                            typeCodes.forEach { code ->
+                                DropdownMenuItem(
+                                    text = { Text(filterTypeLabel(code)) },
+                                    onClick = {
+                                        typeMenu = false
+                                        editor.editBand(selected, band.copy(type = code))
+                                    },
+                                )
+                            }
+                        }
                     }
-                    DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
-                        typeCodes.forEach { code ->
+                    Spacer(Modifier.weight(1f))
+                    Switch(
+                        checked = band.enabled,
+                        onCheckedChange = { editor.editBand(selected, band.copy(enabled = it)) },
+                        enabled = dac == null || dac.perBand,
+                        modifier = Modifier.semantics { contentDescription = "Enable band ${selected + 1}" },
+                    )
+                    if (onToggleSheet != null) {
+                        IconButton(
+                            onClick = onToggleSheet,
+                            modifier = Modifier.semantics {
+                                contentDescription = if (expanded) "Collapse band controls" else "Expand band controls"
+                            },
+                        ) {
+                            Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null)
+                        }
+                    }
+                    Box {
+                        IconButton(onClick = { bandMenu = true },
+                            modifier = Modifier.semantics { contentDescription = "Band actions" }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = null)
+                        }
+                        DropdownMenu(expanded = bandMenu, onDismissRequest = { bandMenu = false }) {
                             DropdownMenuItem(
-                                text = { Text(filterTypeLabel(code)) },
-                                onClick = {
-                                    typeMenu = false
-                                    editor.editBand(selected, band.copy(type = code))
-                                },
+                                text = { Text("Reset band") },
+                                onClick = { bandMenu = false; editor.resetBand(selected) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Remove band") },
+                                enabled = editor.bands.size > 1,
+                                onClick = { bandMenu = false; editor.removeBand(selected) },
                             )
                         }
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                Switch(
-                    checked = band.enabled,
-                    onCheckedChange = { editor.editBand(selected, band.copy(enabled = it)) },
-                    enabled = dac == null || dac.perBand,
-                    modifier = Modifier.semantics { contentDescription = "Enable band ${selected + 1}" },
-                )
-                if (onToggleSheet != null) {
-                    IconButton(
-                        onClick = onToggleSheet,
-                        modifier = Modifier.semantics {
-                            contentDescription = if (expanded) "Collapse band controls" else "Expand band controls"
-                        },
-                    ) {
-                        Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null)
-                    }
-                }
-                Box {
-                    IconButton(onClick = { bandMenu = true },
-                        modifier = Modifier.semantics { contentDescription = "Band actions" }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = null)
-                    }
-                    DropdownMenu(expanded = bandMenu, onDismissRequest = { bandMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Reset band") },
-                            onClick = { bandMenu = false; editor.resetBand(selected) },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Remove band") },
-                            enabled = editor.bands.size > 1,
-                            onClick = { bandMenu = false; editor.removeBand(selected) },
-                        )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Band " + (selected + 1) + " · " + band.hz + " Hz · " + filterTypeLabel(band.type) + " · Q " + Parameter.Quality.format(band.hundredthsQ),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (onToggleSheet != null) {
+                        IconButton(
+                            onClick = onToggleSheet,
+                            modifier = Modifier.semantics { contentDescription = "Expand band controls" },
+                        ) {
+                            Icon(Icons.Filled.ExpandMore, contentDescription = null)
+                        }
                     }
                 }
             }
-
             BandControls(
-                band, dac, snapFrequency = settings?.snapIso != false,
+                band, dac, snapFrequency = settings?.snapIso != false, gainOnly = !expanded,
                 onChange = { editor.editBand(selected, it) },
                 onBeginEdit = { editor.beginTransientEdit() },
                 onLiveEdit = { editor.editBandLive(selected, it) },
@@ -411,7 +429,7 @@ internal fun EqScreen(
             }
             BottomSheetScaffold(
                 scaffoldState = sheetState,
-                sheetPeekHeight = 292.dp,
+                sheetPeekHeight = 248.dp,
                 sheetContent = {
                     Column(Modifier.padding(bottom = 8.dp)) {
                         BandStrip()

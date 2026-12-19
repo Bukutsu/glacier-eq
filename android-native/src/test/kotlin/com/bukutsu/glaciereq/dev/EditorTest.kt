@@ -16,6 +16,7 @@ class EditorTest {
     // Exact-value dialog validation is covered by DemoTest (Parameter.parse);
     // opening the dialog loops Robolectric's idle watcher at tall windows.
     @Test fun editOnlySelectedBandAndSwitchTabs() = with(ui) {
+        if (onAllNodesWithContentDescription("Expand band controls").fetchSemanticsNodes().isNotEmpty()) onNodeWithContentDescription("Expand band controls").performClick()
         onNodeWithText("Preamp").assertExists()
         onNodeWithContentDescription("Band 2,", substring = true).performClick().assertIsSelected()
         onAllNodesWithText("Gain")[0].assertExists()
@@ -41,6 +42,7 @@ class EditorTest {
         runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
         onNodeWithText("Saved profiles").assertExists()
         onNodeWithText("Equalizer").performClick()
+        if (onAllNodesWithContentDescription("Expand band controls").fetchSemanticsNodes().isNotEmpty()) onNodeWithContentDescription("Expand band controls").performClick()
         onNodeWithText("Preamp").assertExists()
         Unit
     }

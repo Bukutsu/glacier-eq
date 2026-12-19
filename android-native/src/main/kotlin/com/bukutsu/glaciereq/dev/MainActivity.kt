@@ -189,7 +189,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                 } else if (!wideWindow && session.writing) {
                     TextButton(onClick = {}, enabled = false) { Text("Saving…") }
                 }
-                IconButton(onClick = { editor.undo() }, enabled = editor.canUndo,
+                if (editor.canUndo) IconButton(onClick = { editor.undo() },
                     modifier = Modifier.semantics { contentDescription = "Undo" }) {
                     Icon(Icons.Filled.Undo, contentDescription = null)
                 }

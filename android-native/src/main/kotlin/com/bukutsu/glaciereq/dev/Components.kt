@@ -362,7 +362,7 @@ internal fun ResponseGraph(
                 textSize = 11.sp.toPx()
                 typeface = android.graphics.Typeface.DEFAULT
             }
-            for ((db, text) in listOf(extent.toFloat() to "+$extent", 0f to "0", -extent.toFloat() to "−$extent")) {
+            for ((db, text) in listOf(extent.toFloat() to "+" + extent + " dB", 0f to "0", -extent.toFloat() to "−$extent")) {
                 labelPaint.textAlign = android.graphics.Paint.Align.RIGHT
                 drawContext.canvas.nativeCanvas.drawText(
                     text, left - 6.dp.toPx(), yFor(db) + labelPaint.textSize * 0.35f, labelPaint,
