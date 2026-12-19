@@ -536,8 +536,38 @@ impl GlacierApp {
         let handle = self.window_handle;
         cx.spawn(async move |this, cx| {
             loop {
+                // Adaptive cadence: fast only while a restart reconnect is
+                // pending; while connected elsewhere a cheap path-existence
+                // check replaces the full HID enumeration; disconnected
+                // idle scans back off to 4s (explicit Connect scans anyway).
+                let Ok((reconnecting, identity, tab)) = this.read_with(cx, |this, _| {
+                    (
+                        this.reconnecting.is_some(),
+                        this.selected_real_identity(),
+                        this.active_tab,
+                    )
+                }) else {
+                    break;
+                };
+                if !reconnecting
+                    && tab != ActiveTab::Device
+                    && let Some(identity) = &identity
+                    && std::path::Path::new(&identity.path).exists()
+                {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(3000))
+                        .await;
+                    continue;
+                }
+                let interval_ms = if reconnecting {
+                    750
+                } else if identity.is_some() {
+                    3000
+                } else {
+                    4000
+                };
                 cx.background_executor()
-                    .timer(Duration::from_millis(1500))
+                    .timer(Duration::from_millis(interval_ms))
                     .await;
                 let scan = cx
                     .background_executor()

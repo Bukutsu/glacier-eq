@@ -30,6 +30,11 @@ libc = "0.2"
 [workspace]
 resolver = "3"
 
+[profile.release]
+strip = true
+lto = "fat"
+codegen-units = 1
+
 [features]
 # In-process UI driver for manual/scripted verification; never enabled in releases.
 driver = ["gpui-kit/driver"]
