@@ -3449,7 +3449,9 @@ impl GlacierApp {
 
     fn render_setting_info(&self, title: SharedString, desc: SharedString) -> Div {
         v_flex()
-            .flex_1()
+            .flex_grow(1.)
+            .flex_shrink(1.)
+            .flex_basis(px(240.))
             .min_w(px(0.))
             .gap(px(4.))
             .child(
@@ -3478,6 +3480,7 @@ impl GlacierApp {
     ) -> Div {
         let mut row = h_flex()
             .w_full()
+            .flex_wrap()
             .min_h(px(76.))
             .py(px(16.))
             .gap(px(24.))
@@ -3874,6 +3877,7 @@ impl GlacierApp {
         let target_path = status.dest_path.clone();
         let mut row = h_flex()
             .w_full()
+            .flex_wrap()
             .min_h(px(76.))
             .py(px(16.))
             .gap(px(24.))
@@ -3885,7 +3889,9 @@ impl GlacierApp {
         let row = row
             .child(
                 v_flex()
-                    .flex_1()
+                    .flex_grow(1.)
+                    .flex_shrink(1.)
+                    .flex_basis(px(240.))
                     .min_w(px(0.))
                     .gap(px(4.))
                     .child(
@@ -3909,6 +3915,8 @@ impl GlacierApp {
                             )
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w(px(0.))
                                     .font_family(mono)
                                     .text_size(px(TYPE_SMALL))
                                     .line_height(relative(1.5))

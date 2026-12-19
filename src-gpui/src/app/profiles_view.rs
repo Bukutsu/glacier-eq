@@ -1604,7 +1604,7 @@ impl GlacierApp {
                     .flex_col()
                     .overflow_y_scroll()
                     .track_scroll(&self.profiles_scroll)
-                    .child(if self.compact || self.window_width < px(880.) {
+                    .child(if self.compact || self.window_width < px(1000.) {
                         v_flex()
                             .w_full()
                             .gap(px(16.))
@@ -1645,6 +1645,7 @@ impl GlacierApp {
         let search_aria = self.t("library:profilesView.searchProfiles");
         let mut header = h_flex()
             .w_full()
+            .flex_wrap()
             .items_center()
             .justify_between()
             .gap(px(12.))
@@ -1652,6 +1653,8 @@ impl GlacierApp {
         header = header
             .child(
                 h_flex()
+                    .max_w_full()
+                    .flex_wrap()
                     .items_baseline()
                     .gap(px(8.))
                     .child(
@@ -1672,6 +1675,8 @@ impl GlacierApp {
             )
             .child(
                 h_flex()
+                    .max_w_full()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(8.))
                     .child(
@@ -1889,6 +1894,7 @@ impl GlacierApp {
             .child(
                 h_flex()
                     .w_full()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
                     .gap(px(8.))
@@ -1900,7 +1906,6 @@ impl GlacierApp {
                         div()
                             .id("profiles-footer-hint")
                             .test_support()
-                            .flex_1()
                             .min_w(px(0.))
                             .text_size(px(TYPE_SMALL))
                             .line_height(relative(1.5))

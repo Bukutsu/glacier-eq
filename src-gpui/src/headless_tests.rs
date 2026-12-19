@@ -265,6 +265,17 @@ fn headless_inner(cx: &mut TestAppContext) {
         window.click(("profile-load", 1usize), app);
     });
     draw(&mut vcx);
+    // At 860px the profiles columns must stack (TS collapses at 1000px),
+    // giving the library footer full width instead of a squeezed column.
+    vcx.simulate_resize(size(px(860.), px(800.)));
+    draw(&mut vcx);
+    let hint_height = id_bounds(&mut vcx, "profiles-footer-hint").size.height;
+    assert!(
+        hint_height < px(60.),
+        "profiles should stack at 860px (footer hint height {hint_height:?} suggests squeeze)"
+    );
+    vcx.simulate_resize(size(px(1400.), px(800.)));
+    draw(&mut vcx);
     click_label(&mut vcx, "EQ");
     draw(&mut vcx);
 
@@ -438,6 +449,12 @@ fn headless_inner(cx: &mut TestAppContext) {
     draw(&mut vcx);
     click_label(&mut vcx, "Diagnostics");
     draw(&mut vcx);
+    let violations = overflow_violations(&mut vcx, 720.);
+    assert!(
+        violations.is_empty(),
+        "horizontal overflow in settings diagnostics at 720px:\n{}",
+        violations.join("\n")
+    );
     vcx.update(|window, app| {
         window.render_frame(app);
         window.click("view-diagnostics-logs", app);
