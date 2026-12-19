@@ -18,7 +18,7 @@ class EditorTest {
     @Test fun editOnlySelectedBandAndSwitchTabs() = with(ui) {
         onNodeWithText("Preamp").assertExists()
         onNodeWithContentDescription("Band 2,", substring = true).performClick().assertIsSelected()
-        onNodeWithText("Band 2", substring = true).assertExists()
+        onNodeWithText("Gain").assertExists()
         onNodeWithText("-2.5 dB").assertExists()
         onNodeWithContentDescription("Gain slider").assertExists()
         onNodeWithContentDescription("Band 1,", substring = true).performClick().assertIsSelected()
@@ -35,9 +35,11 @@ class EditorTest {
         onNodeWithText("Simulated TRN Black Pearl").assertExists()
         onNodeWithText("Supported devices").assertExists()
         onNodeWithText("Library").performClick()
-        onNodeWithText("Tuning").performClick()
-        onNodeWithText("Headphone tuning").assertExists()
-        onNodeWithText("Online measurement database").assertExists()
+        onNodeWithText("Tune headphones").performClick()
+        onNodeWithText("Tune headphones").assertExists()
+        onNodeWithText("Fit options").assertExists()
+        runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+        onNodeWithText("Saved profiles").assertExists()
         onNodeWithText("Equalizer").performClick()
         onNodeWithText("Preamp").assertExists()
         Unit

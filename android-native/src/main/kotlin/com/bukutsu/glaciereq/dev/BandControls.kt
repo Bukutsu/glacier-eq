@@ -66,17 +66,18 @@ private fun Control(
     val shownTicks = if (dragging) fromFraction(sliderValue) else ticks
     val shownValue = "${parameter.format(shownTicks)} ${parameter.unit}".trimEnd()
     Column(Modifier.padding(vertical = 4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(
-                Modifier.weight(1f).heightIn(min = 48.dp)
-                    .clickable(role = Role.Button, onClickLabel = "Enter exact value") { editing = true },
-            ) {
-                Text(parameter.label, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(shownValue, style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface)
-            }
-            Icon(Icons.Filled.Edit, contentDescription = null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = "Enter exact value") { editing = true },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(parameter.label, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text(shownValue, style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Filled.Edit, contentDescription = null, Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Slider(
             value = sliderValue,

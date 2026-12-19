@@ -10,6 +10,23 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+/** Shifts a curve so its value at 1 kHz is 0 dB, matching measurement normalization. */
+internal fun normalizeCurveAt1k(points: List<Pair<Double, Double>>): List<Pair<Double, Double>> {
+    if (points.isEmpty()) return points
+    val at1k = when {
+        points.first().first >= 1000.0 -> points.first().second
+        points.last().first <= 1000.0 -> points.last().second
+        else -> {
+            val hi = points.indexOfFirst { it.first >= 1000.0 }
+            val lo = points[hi - 1]
+            val up = points[hi]
+            val t = (1000.0 - lo.first) / (up.first - lo.first)
+            lo.second + t * (up.second - lo.second)
+        }
+    }
+    return points.map { it.first to it.second - at1k }
+}
+
 internal enum class CurveKind { MEASUREMENT, TARGET }
 
 internal data class Curve(
@@ -68,6 +85,15 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
                 pendingDraftName = prefs.getString("draft_name", null)
             } catch (_: Exception) {
                 prefs.edit().remove("draft_json").apply()
+            }
+        }
+        runCatching {
+            val names = getApplication<android.app.Application>().assets.list("targets") ?: emptyArray()
+            curves = names.filter { it.endsWith(".txt") }.sorted().mapNotNull { file ->
+                runCatching {
+                    val text = getApplication<android.app.Application>().assets.open("targets/$file").bufferedReader().use { it.readText() }
+                    Curve(file.removeSuffix(".txt"), CurveKind.TARGET, normalizeCurveAt1k(AppStores.core.parseCurvePoints(text)))
+                }.getOrNull()
             }
         }
     }

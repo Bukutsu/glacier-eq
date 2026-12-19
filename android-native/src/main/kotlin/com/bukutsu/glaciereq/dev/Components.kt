@@ -179,7 +179,7 @@ internal fun ResponseGraph(
     curves: List<Curve>,
     dac: Dac?,
     selected: Int,
-    height: Dp = 168.dp,
+    canvasModifier: Modifier = Modifier.fillMaxWidth().height(168.dp),
     onSelectBand: (Int) -> Unit,
     snapFrequency: Boolean = false,
     onBeginBandDrag: () -> Unit = {},
@@ -213,15 +213,15 @@ internal fun ResponseGraph(
     curves.filter { it.visible }.forEach { curve ->
         curve.points.forEach { peak = maxOf(peak, abs(it.second.toFloat())) }
     }
-    val extent = kotlin.math.ceil(peak).toInt().coerceAtLeast(6)
+    val extent = kotlin.math.ceil(peak).toInt().coerceIn(6, 24)
     val extentState by rememberUpdatedState(extent)
     val shapeState by rememberUpdatedState(shape)
     val haptic = LocalHapticFeedback.current
     val palette = listOf(colors.primary, Color(0xFFE8912D), Color(0xFF7BC47F), Color(0xFFB07FE8))
 
-    Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
+    Surface(modifier = canvasModifier, shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
         Canvas(
-            Modifier.fillMaxWidth().height(height).padding(16.dp)
+            Modifier.fillMaxSize().padding(16.dp)
                 .clearAndSetSemantics {
                     contentDescription = "Frequency response graph. ${bands.size} bands, preamp " +
                         "${Parameter.Gain.format(preampTenths)} dB${if (bypassed) ", bypassed" else ""}. " +

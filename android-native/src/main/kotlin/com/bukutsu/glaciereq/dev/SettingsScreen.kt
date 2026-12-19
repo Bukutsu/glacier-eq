@@ -214,12 +214,7 @@ private fun GeneralSection(settings: SettingsStore?, dac: Dac?, onBack: () -> Un
         checked = settings.showGraph,
         onChange = { settings.updateShowGraph(it) },
     )
-    SettingSwitchRow(
-        title = "Floating graph preview",
-        description = "Keep the response graph in view while you scroll through bands on the EQ tab.",
-        checked = settings.floatingPreview,
-        onChange = { settings.updateFloatingPreview(it) },
-    )
+
 }
 
 @Composable

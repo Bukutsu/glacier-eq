@@ -37,7 +37,7 @@ private fun profileSummary(profile: StoredProfile): String {
 }
 
 @Composable
-internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> Unit, bottomInset: androidx.compose.ui.unit.Dp = 0.dp, resetCounter: Int = 0) {
+internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> Unit, bottomInset: androidx.compose.ui.unit.Dp = 0.dp, resetCounter: Int = 0, onOpenTuning: () -> Unit = {}) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -84,6 +84,10 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
             .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        FilledTonalButton(
+            onClick = onOpenTuning,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) { Text("Tune headphones") }
         // Current editor EQ as one quiet row. Primary action is Save;
         // everything else lives in the overflow menu.
         var currentMenu by remember { mutableStateOf(false) }

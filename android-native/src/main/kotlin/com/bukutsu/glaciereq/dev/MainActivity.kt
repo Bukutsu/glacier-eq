@@ -117,10 +117,10 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     }
 
     BackHandler(enabled = tab != "eq") {
-        if (tab == "settings") {
-            tab = lastMainTab
-        } else {
-            selectMain("eq")
+        when (tab) {
+            "settings" -> tab = lastMainTab
+            "tuning" -> tab = "library"
+            else -> selectMain("eq")
         }
     }
 
@@ -205,6 +205,10 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                             onClick = { eqMenu = false; editor.redo() },
                         )
                         HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Tune headphones") },
+                            onClick = { eqMenu = false; tab = "tuning" },
+                        )
                         if (session != null) {
                             DropdownMenuItem(
                                 text = { Text("Read EQ from DAC") },
@@ -261,9 +265,8 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                     "library" -> LibraryScreen(
                         usb = usb,
                         editor = editor,
-                        section = librarySection,
-                        onSectionChange = { librarySection = it },
                         onOpenEq = { selectMain("eq") },
+                        onOpenTuning = { tab = "tuning" },
                         bottomInset = bottomInset,
                         resetCounter = resetCounter,
                     )
@@ -285,6 +288,13 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                 usb = usb,
                 onOpenDeviceTab = { selectMain("device") },
                 onClose = { tab = lastMainTab },
+            )
+        } else if (tab == "tuning") {
+            TuningScreen(
+                usb = usb,
+                editor = editor,
+                onBack = { tab = "library" },
+                onUseInEditor = { selectMain("eq") },
             )
         } else if (wideWindow) {
             Row(Modifier.fillMaxSize()) {

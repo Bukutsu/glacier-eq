@@ -6,6 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -49,6 +52,8 @@ internal fun EqScreen(
 ) {
     val settings = AppStores.settingsOrNull()
     val inspectorScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
+    var inspectorCollapsed by rememberSaveable { mutableStateOf(false) }
+    var draftDialogDismissed by rememberSaveable { mutableStateOf(false) }
     val wideWindow = isWideWindow(LocalConfiguration.current)
     LaunchedEffect(resetCounter) { if (resetCounter > 0) inspectorScroll.animateScrollTo(0) }
     val session = usb.current
@@ -223,8 +228,8 @@ internal fun EqScreen(
     }
 
     @Composable
-    fun GraphOnly() {
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    fun GraphOnly(modifier: Modifier = Modifier) {
+        Column(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (settings?.showGraph != false) {
                 ResponseGraph(
                     bands = editor.bands,
@@ -234,7 +239,7 @@ internal fun EqScreen(
                     curves = editor.curves,
                     dac = dac,
                     selected = selected,
-                    height = if (wideWindow) 168.dp else 132.dp,
+                    canvasModifier = Modifier.fillMaxWidth().weight(1f),
                     onSelectBand = { editor.select(it) },
                     snapFrequency = settings?.snapIso != false,
                     onBeginBandDrag = { editor.beginTransientEdit() },
@@ -246,6 +251,18 @@ internal fun EqScreen(
             }
             session?.reading?.warnings?.forEach { warning ->
                 Text(warning, color = MaterialTheme.colorScheme.error)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PreampSection(Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
+                Text("Bypass", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(4.dp))
+                Switch(
+                    checked = editor.bypassed,
+                    onCheckedChange = { editor.updateBypassed(it) },
+                    modifier = Modifier.semantics { contentDescription = "Bypass EQ" },
+                )
             }
             if (editor.curves.isNotEmpty()) {
                 AssistChip(
@@ -276,20 +293,59 @@ internal fun EqScreen(
     }
 
     @Composable
-    fun BandHeader() {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Band ${selected + 1} of ${editor.bands.size}",
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
+    fun Inspector(modifier: Modifier = Modifier, scrollable: Boolean = true, scrollState: ScrollState = rememberScrollState()) {
+        val typeCodes = remember(dac) {
+            if (dac == null) filterTypeLabels.map { it.first }
+            else dac.filterTypes.map { filterTypeCode(it) }
+                .filter { code -> filterTypeLabels.any { it.first == code } }
+                .ifEmpty { filterTypeLabels.map { it.first } }
+        }
+        Column(
+            modifier.then(if (scrollable) Modifier.verticalScroll(scrollState) else Modifier)
+                .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DraftBanner()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Type", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                var typeMenu by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(
+                        onClick = { typeMenu = true },
+                        modifier = Modifier.semantics { contentDescription = "Filter type" },
+                    ) {
+                        Text(filterTypeLabel(band.type))
+                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                    }
+                    DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
+                        typeCodes.forEach { code ->
+                            DropdownMenuItem(
+                                text = { Text(filterTypeLabel(code)) },
+                                onClick = {
+                                    typeMenu = false
+                                    editor.editBand(selected, band.copy(type = code))
+                                },
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
                 Switch(
                     checked = band.enabled,
                     onCheckedChange = { editor.editBand(selected, band.copy(enabled = it)) },
                     enabled = dac == null || dac.perBand,
                     modifier = Modifier.semantics { contentDescription = "Enable band ${selected + 1}" },
                 )
+                if (!wideWindow) {
+                    IconButton(
+                        onClick = { inspectorCollapsed = true },
+                        modifier = Modifier.semantics { contentDescription = "Collapse band controls" },
+                    ) {
+                        Icon(Icons.Filled.ExpandLess, contentDescription = null)
+                    }
+                }
                 Box {
                     IconButton(onClick = { bandMenu = true },
                         modifier = Modifier.semantics { contentDescription = "Band actions" }) {
@@ -356,60 +412,7 @@ internal fun EqScreen(
                     }
                 }
             }
-    }
 
-    @Composable
-    fun Inspector(modifier: Modifier = Modifier, scrollable: Boolean = true, scrollState: ScrollState = rememberScrollState()) {
-        val typeCodes = remember(dac) {
-            if (dac == null) filterTypeLabels.map { it.first }
-            else dac.filterTypes.map { filterTypeCode(it) }
-                .filter { code -> filterTypeLabels.any { it.first == code } }
-                .ifEmpty { filterTypeLabels.map { it.first } }
-        }
-        Column(
-            modifier.then(if (scrollable) Modifier.verticalScroll(scrollState) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            DraftBanner()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PreampSection(Modifier.weight(1f))
-                Spacer(Modifier.width(12.dp))
-                Text("Bypass", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(4.dp))
-                Switch(
-                    checked = editor.bypassed,
-                    onCheckedChange = { editor.updateBypassed(it) },
-                    modifier = Modifier.semantics { contentDescription = "Bypass EQ" },
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Type", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(12.dp))
-                var typeMenu by remember { mutableStateOf(false) }
-                Box {
-                    OutlinedButton(
-                        onClick = { typeMenu = true },
-                        modifier = Modifier.semantics { contentDescription = "Filter type" },
-                    ) {
-                        Text(filterTypeLabel(band.type))
-                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
-                    }
-                    DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
-                        typeCodes.forEach { code ->
-                            DropdownMenuItem(
-                                text = { Text(filterTypeLabel(code)) },
-                                onClick = {
-                                    typeMenu = false
-                                    editor.editBand(selected, band.copy(type = code))
-                                },
-                            )
-                        }
-                    }
-                }
-            }
             BandControls(band, dac, snapFrequency = settings?.snapIso != false) {
                 editor.editBand(selected, it)
             }
@@ -423,47 +426,67 @@ internal fun EqScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-            if (wideWindow) {
-                Row(Modifier.fillMaxSize()) {
-                    Column(Modifier.weight(1.15f).verticalScroll(rememberScrollState())) {
-                                    GraphOnly()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PreampSection(Modifier.weight(1f))
-                Spacer(Modifier.width(12.dp))
-                Text("Bypass", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(4.dp))
-                Switch(
-                    checked = editor.bypassed,
-                    onCheckedChange = { editor.updateBypassed(it) },
-                    modifier = Modifier.semantics { contentDescription = "Bypass EQ" },
-                )
-            }
-                        BandStrip()
-                    }
-                    VerticalDivider()
-                    Column(Modifier.weight(1f)) {
-                        BandHeader()
-                        Inspector(Modifier.weight(1f), scrollState = inspectorScroll)
-                    }
+        if (wideWindow) {
+            Row(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(1.15f)) {
+                    GraphOnly(Modifier.weight(1f))
+                    BandStrip()
                 }
-            } else {
+                VerticalDivider()
+                Column(Modifier.weight(1f)) {
+                    Inspector(Modifier.weight(1f), scrollState = inspectorScroll)
+                }
+            }
+        } else {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val containerHeight = maxHeight
                 Column(Modifier.fillMaxSize()) {
-                    if (settings?.floatingPreview == false || LocalConfiguration.current.screenHeightDp < 600) {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                            GraphOnly()
-                            BandStrip()
-                            BandHeader()
-                            Inspector(scrollable = false)
+                    GraphOnly(Modifier.weight(1f))
+                    BandStrip()
+                    if (inspectorCollapsed) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "Band ${selected + 1} · ${band.hz} Hz · ${Parameter.Gain.format(band.tenthsDb)} dB",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = { inspectorCollapsed = false },
+                                modifier = Modifier.semantics { contentDescription = "Expand band controls" },
+                            ) {
+                                Icon(Icons.Filled.ExpandMore, contentDescription = null)
+                            }
                         }
                     } else {
-                        GraphOnly()
-                        BandStrip()
-                        BandHeader()
-                        Inspector(Modifier.weight(1f), scrollState = inspectorScroll)
+                        Box(Modifier.heightIn(max = containerHeight * 0.55f)) {
+                            Inspector(Modifier.fillMaxSize(), scrollState = inspectorScroll)
+                        }
                     }
-                }            }
+                }
+            }
+        }
+    }
 
+    if (editor.pendingDraft != null && !editor.dirty && !draftDialogDismissed) {
+        val draft = editor.pendingDraft!!
+        Dialog(onDismissRequest = { draftDialogDismissed = true }) {
+            Surface(shape = MaterialTheme.shapes.extraLarge) {
+                Column(Modifier.padding(24.dp)) {
+                    Text("Unfinished EQ from last session", style = MaterialTheme.typography.headlineSmall)
+                    Spacer(Modifier.height(12.dp))
+                    Text("${draft.bands.size} bands · preamp ${Parameter.Gain.format(draft.preampTenths)} dB. Restore it, discard it, or decide later — it stays saved until you choose.")
+                    Spacer(Modifier.height(20.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { draftDialogDismissed = true }) { Text("Later") }
+                        TextButton(onClick = { editor.discardPendingDraft() }) { Text("Discard") }
+                        TextButton(onClick = { editor.restorePendingDraft() }) { Text("Restore") }
+                    }
+                }
+            }
+        }
     }
 
     if (resetConfirm) {

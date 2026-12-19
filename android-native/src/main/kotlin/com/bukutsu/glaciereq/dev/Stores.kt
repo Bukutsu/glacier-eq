@@ -56,7 +56,6 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
     private val liveApplyState = mutableStateOf(prefs.getBoolean("live_apply", false))
     private val snapIsoState = mutableStateOf(prefs.getBoolean("snap_iso", true))
     private val showGraphState = mutableStateOf(prefs.getBoolean("show_graph", true))
-    private val floatingState = mutableStateOf(prefs.getBoolean("floating_preview", true))
     private val themeState = mutableStateOf(prefs.getString("theme", "system") ?: "system")
     private val graphModeState = mutableStateOf(prefs.getString("graph_mode", "shape") ?: "shape")
     private val openOnAttachState = mutableStateOf(prefs.getBoolean("open_on_attach", false))
@@ -71,8 +70,6 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
         private set
     var showGraph by showGraphState
         private set
-    var floatingPreview by floatingState
-        private set
     var theme by themeState
         private set
     var graphMode by graphModeState
@@ -85,7 +82,6 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
     fun updateLiveApply(value: Boolean) { liveApplyState.value = value; prefs.edit().putBoolean("live_apply", value).apply() }
     fun updateSnapIso(value: Boolean) { snapIsoState.value = value; prefs.edit().putBoolean("snap_iso", value).apply() }
     fun updateShowGraph(value: Boolean) { showGraphState.value = value; prefs.edit().putBoolean("show_graph", value).apply() }
-    fun updateFloatingPreview(value: Boolean) { floatingState.value = value; prefs.edit().putBoolean("floating_preview", value).apply() }
     fun updateTheme(value: String) { themeState.value = value; prefs.edit().putString("theme", value).apply() }
     fun updateGraphMode(value: String) { graphModeState.value = value; prefs.edit().putString("graph_mode", value).apply() }
     fun updateOpenOnAttach(value: Boolean) { openOnAttachState.value = value; prefs.edit().putBoolean("open_on_attach", value).apply() }

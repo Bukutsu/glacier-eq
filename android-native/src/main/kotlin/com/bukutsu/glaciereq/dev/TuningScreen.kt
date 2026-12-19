@@ -7,6 +7,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.HourglassEmpty
@@ -59,7 +61,7 @@ private fun normalizeAt1k(points: List<Pair<Double, Double>>): List<Pair<Double,
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TuningScreen(usb: UsbModel, editor: EditorModel, bottomInset: androidx.compose.ui.unit.Dp = 0.dp, resetCounter: Int = 0) {
+internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit, onUseInEditor: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dac = usb.current?.dac
@@ -205,6 +207,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, bottomInset: andro
                 addingId = null
                 result.onSuccess { curve ->
                     editor.addCurve(curve)
+                    measurementName = curve.name
                     editor.onlineAddedIds = editor.onlineAddedIds + device.id
                     measurementName = curve.name
                     editor.updateMessage("Added measurement ${device.displayName}.")
@@ -217,7 +220,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, bottomInset: andro
     val importFile = rememberImportLauncher { text ->
         scope.launch(Dispatchers.IO) {
             val curve = runCatching {
-                Curve("Imported curve", importKind, AppStores.core.parseCurvePoints(text))
+                Curve("Imported curve", importKind, AppStores.core.parseCurvePoints(text).let { pts -> if (importKind == CurveKind.TARGET) normalizeCurveAt1k(pts) else pts })
             }
             withContext(Dispatchers.Main) {
                 curve.onSuccess {
@@ -249,122 +252,48 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, bottomInset: andro
     }
 
     val tuningScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
-    LaunchedEffect(resetCounter) { if (resetCounter > 0) tuningScroll.animateScrollTo(0) }
+    var showSearch by rememberSaveable { mutableStateOf(false) }
+    var showTargetSheet by remember { mutableStateOf(false) }
     LaunchedEffect(measurementName, targetName, maxBands, stepsIndex, smoothIndex, rateIndex) {
         editor.tuningGenerated = null
     }
-    LaunchedEffect(editor.tuningGenerated) {
-        if (editor.tuningGenerated != null) tuningScroll.animateScrollTo(tuningScroll.maxValue)
-    }
-    Column(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.weight(1f).verticalScroll(tuningScroll)
-                .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Headphone tuning", style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold)
-            Text(
-                "Moves a measurement toward a target curve, fitted to your DAC when one is connected.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+
+    if (showSearch) {
+        Column(Modifier.fillMaxSize()) {
+            TopAppBar(
+                title = { Text("Search measurements") },
+                navigationIcon = {
+                    IconButton(onClick = { showSearch = false }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
             )
-
-            var measExpanded by remember { mutableStateOf(false) }
-            ExposedDropdownMenuBox(expanded = measExpanded, onExpandedChange = { measExpanded = it }) {
-                OutlinedTextField(
-                    value = measurement?.name ?: "None loaded",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Measurement") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = measExpanded) },
-                    modifier = Modifier.fillMaxWidth()
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                        .semantics { contentDescription = "Measurement picker" },
-                    singleLine = true,
-                )
-                ExposedDropdownMenu(expanded = measExpanded, onDismissRequest = { measExpanded = false }) {
-                    measurements.forEach { curve ->
-                        DropdownMenuItem(
-                            text = { Text(curve.name, maxLines = 1) },
-                            onClick = {
-                                measurementName = curve.name
-                                measExpanded = false
-                            },
-                        )
-                    }
-                    if (measurements.isNotEmpty()) HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text("Import file…") },
-                        onClick = {
-                            measExpanded = false
-                            importKind = CurveKind.MEASUREMENT
-                            importFile()
-                        },
-                    )
-                }
-            }
-            var targetExpanded by remember { mutableStateOf(false) }
-            ExposedDropdownMenuBox(expanded = targetExpanded, onExpandedChange = { targetExpanded = it }) {
-                OutlinedTextField(
-                    value = target?.name ?: "None loaded",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Target curve") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = targetExpanded) },
-                    modifier = Modifier.fillMaxWidth()
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                        .semantics { contentDescription = "Target picker" },
-                    singleLine = true,
-                )
-                ExposedDropdownMenu(expanded = targetExpanded, onDismissRequest = { targetExpanded = false }) {
-                    targets.forEach { curve ->
-                        DropdownMenuItem(
-                            text = { Text(curve.name, maxLines = 1) },
-                            onClick = {
-                                targetName = curve.name
-                                targetExpanded = false
-                            },
-                        )
-                    }
-                    if (targets.isNotEmpty()) HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text("Import file…") },
-                        onClick = {
-                            targetExpanded = false
-                            importKind = CurveKind.TARGET
-                            importFile()
-                        },
-                    )
-                }
-            }
-
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Online measurement database", style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                if (onlineReady) {
-                    var dbMenu by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(onClick = { dbMenu = true },
-                            modifier = Modifier.semantics { contentDescription = "Database actions" }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = null)
-                        }
-                        DropdownMenu(expanded = dbMenu, onDismissRequest = { dbMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Download again") },
-                                enabled = !onlineBusy,
-                                onClick = { dbMenu = false; downloadDatabase() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Clear cache") },
-                                enabled = !onlineBusy,
-                                onClick = { dbMenu = false; showClearConfirm = true },
-                            )
-                        }
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("On this device", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                measurements.forEach { curve ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .clickable { measurementName = curve.name; showSearch = false },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(curve.name, Modifier.weight(1f))
+                        if (curve.name == measurementName) Icon(Icons.Filled.Check, contentDescription = null)
                     }
                 }
-            }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable { importKind = CurveKind.MEASUREMENT; importFile() },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Import measurement file…", Modifier.weight(1f))
+                    Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                HorizontalDivider()
             Text(
                 "Search headphone measurements from the Squig-Rank database. " +
                     "Downloads once (about 16 MB), then available offline.",
@@ -540,7 +469,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, bottomInset: andro
                                     }
                                 }
                                 Button(
-                                    onClick = { addOnline(device) },
+                                    onClick = { addOnline(device); measurementName = device.displayName; showSearch = false },
                                     enabled = !added && addingId == null,
                                     modifier = Modifier.heightIn(min = 48.dp).semantics {
                                         contentDescription = if (added) "Added ${device.displayName}"
@@ -586,7 +515,75 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, bottomInset: andro
                     },
                 )
             }
+            }
+        }
+        return
+    }
 
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text("Tune headphones") },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+            },
+        )
+        Box(Modifier.fillMaxWidth().height(220.dp).padding(horizontal = 16.dp)) {
+            ResponseGraph(
+                bands = editor.tuningGenerated?.bands ?: emptyList(),
+                preampTenths = editor.tuningGenerated?.preampTenths ?: 0,
+                bypassed = false,
+                graphMode = "shape",
+                curves = listOfNotNull(measurement, target),
+                dac = dac,
+                selected = -1,
+                canvasModifier = Modifier.fillMaxSize(),
+                onSelectBand = {},
+                snapFrequency = false,
+                onBeginBandDrag = {},
+                onBandDragLive = { _, _ -> },
+                onEndBandDrag = {},
+            )
+            if (measurement == null) {
+                Text(
+                    "Choose a measurement to see its frequency response.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
+                )
+            }
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(tuningScroll)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Your headphones", style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .clickable { showSearch = true }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(measurement?.name ?: "Search measurements", Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium)
+                Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("Target", style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .clickable { showTargetSheet = true }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(target?.name ?: "Choose target", Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium)
+                Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             Text("Fit options", style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold)
@@ -643,63 +640,84 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, bottomInset: andro
                     }
                 }
             }
-
             editor.tuningGenerated?.let { result ->
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Review before applying", style = MaterialTheme.typography.titleMedium)
-                        Text("${result.bands.size} bands · preamp ${Parameter.Gain.format(result.preampTenths)} dB")
-                        result.warnings.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    editor.load(result.bands, result.preampTenths, "AutoEQ")
-                                    editor.updateMessage("Generated EQ loaded into the editor.")
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) { Text("Apply to editor") }
-                            TextButton(onClick = { editor.tuningGenerated = null }) { Text("Discard") }
-                        }
-                    }
-                }
+                Text("${result.bands.size} bands · preamp ${Parameter.Gain.format(result.preampTenths)} dB")
+                result.warnings.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
+                Text("Preview only — your current EQ is unchanged until you use it.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(16.dp))
         }
-
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shadowElevation = 3.dp,
-            modifier = Modifier.fillMaxWidth().padding(bottom = bottomInset),
-        ) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 3.dp) {
             Row(
                 Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     when {
+                        editor.tuningGenerated != null -> "Applying replaces the editor EQ."
                         measurement == null -> "Add a measurement to continue."
                         target == null -> "Add a target curve to continue."
-                        dac != null -> "Applying replaces the editor EQ. Save to DAC afterwards to store it."
-                        else -> "Applying replaces the editor EQ. Connect a DAC to write it to hardware."
+                        else -> "Generate an EQ fitted to your DAC."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(12.dp))
-                Button(
-                    onClick = { generate() },
-                    enabled = measurement != null && target != null && !editor.tuningGenerating,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    if (editor.tuningGenerating) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
+                val generatedNow = editor.tuningGenerated
+                if (generatedNow != null) {
+                    TextButton(onClick = { editor.tuningGenerated = null }) { Text("Discard") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            editor.loadReading(generatedNow)
+                            editor.updateMessage("Generated EQ loaded into the editor.")
+                            onUseInEditor()
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Use in editor") }
+                } else {
+                    Button(
+                        onClick = { generate() },
+                        enabled = measurement != null && target != null && !editor.tuningGenerating,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        if (editor.tuningGenerating) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(if (editor.tuningGenerating) "Generating…" else "Generate EQ")
                     }
-                    Text(if (editor.tuningGenerating) "Generating…" else "Generate EQ")
                 }
             }
         }
     }
 
+    if (showTargetSheet) {
+        ModalBottomSheet(onDismissRequest = { showTargetSheet = false }) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("Choose target", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold)
+                targets.forEach { curve ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .clickable { targetName = curve.name; showTargetSheet = false },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(curve.name, Modifier.weight(1f))
+                        if (curve.name == targetName) Icon(Icons.Filled.Check, contentDescription = null)
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable { importKind = CurveKind.TARGET; importFile(); showTargetSheet = false },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Import target file…", Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
 }
