@@ -447,6 +447,16 @@ fn headless_inner(cx: &mut TestAppContext) {
     draw(&mut vcx);
     click_label(&mut vcx, "Settings");
     draw(&mut vcx);
+    for section in ["Appearance", "About"] {
+        click_label(&mut vcx, section);
+        draw(&mut vcx);
+        let violations = overflow_violations(&mut vcx, 720.);
+        assert!(
+            violations.is_empty(),
+            "horizontal overflow in settings {section} section at 720px:\n{}",
+            violations.join("\n")
+        );
+    }
     click_label(&mut vcx, "Diagnostics");
     draw(&mut vcx);
     let violations = overflow_violations(&mut vcx, 720.);

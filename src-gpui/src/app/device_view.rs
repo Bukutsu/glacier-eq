@@ -346,6 +346,7 @@ impl GlacierApp {
 
         h_flex()
             .w_full()
+            .flex_wrap()
             .items_center()
             .justify_between()
             .gap(px(16.))
@@ -365,6 +366,9 @@ impl GlacierApp {
                             .gap(px(8.))
                             .child(
                                 div()
+                                    .min_w(px(0.))
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
                                     .text_size(px(TYPE_BODY))
                                     .font_semibold()
                                     .line_height(relative(1.4))

@@ -3743,6 +3743,7 @@ impl GlacierApp {
             .child(make_mode_button("level", level_label, cx));
         let mut row = h_flex()
             .w_full()
+            .flex_wrap()
             .min_h(px(76.))
             .py(px(16.))
             .gap(px(24.))

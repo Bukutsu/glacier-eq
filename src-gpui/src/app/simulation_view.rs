@@ -2336,6 +2336,7 @@ impl GlacierApp {
                 let pid = format!("{:04X}", device.product_id);
                 let mut header_row = h_flex().items_center().flex_wrap().gap(px(8.)).child(
                     div()
+                        .min_w(px(0.))
                         .text_size(px(TYPE_LABEL))
                         .font_semibold()
                         .text_color(foreground)

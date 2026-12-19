@@ -865,6 +865,9 @@ impl GlacierApp {
                     .gap(px(2.))
                     .child(
                         div()
+                            .min_w(px(0.))
+                            .whitespace_nowrap()
+                            .text_ellipsis()
                             .text_size(px(TYPE_LABEL))
                             .font_medium()
                             .text_color(if is_current {
@@ -876,6 +879,9 @@ impl GlacierApp {
                     )
                     .child(
                         div()
+                            .min_w(px(0.))
+                            .whitespace_nowrap()
+                            .text_ellipsis()
                             .text_size(px(TYPE_SMALL))
                             .line_height(relative(1.4))
                             .text_color(muted)

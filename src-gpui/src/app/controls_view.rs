@@ -1361,7 +1361,9 @@ impl GlacierApp {
             design::muted()
         };
         v_flex()
-            .flex_1()
+            .flex_grow(1.)
+            .flex_shrink(1.)
+            .flex_basis(px(240.))
             .min_w(px(0.))
             .gap(px(4.))
             .child(
@@ -1393,6 +1395,7 @@ impl GlacierApp {
     ) -> Div {
         let mut row = h_flex()
             .w_full()
+            .flex_wrap()
             .items_center()
             .justify_between()
             .gap(px(16.))
@@ -1478,6 +1481,8 @@ impl GlacierApp {
         let foreground = design::text();
         let mut group = h_flex()
             .flex_none()
+            .max_w_full()
+            .flex_wrap()
             .items_center()
             .gap(px(2.))
             .p(px(2.))
@@ -1510,6 +1515,7 @@ impl GlacierApp {
         }
         h_flex()
             .w_full()
+            .flex_wrap()
             .items_center()
             .justify_between()
             .gap(px(16.))
