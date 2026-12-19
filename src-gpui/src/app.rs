@@ -38,6 +38,7 @@ use gpui_kit::component::{
     h_flex,
     input::{Input, InputEvent, InputState},
     popover::Popover,
+    scroll::ScrollableElement as _,
     select::{Select, SelectEvent, SelectState},
     slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
@@ -483,7 +484,9 @@ pub struct GlacierApp {
     last_wheel: Option<(usize, Instant)>,
     snap_to_iso: bool,
     translator: Translator,
-    graph_bounds: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) graph_bounds: Rc<Cell<Bounds<Pixels>>>,
+    left_pane_scroll: ScrollHandle,
+    profiles_scroll: ScrollHandle,
     root_focus: FocusHandle,
     graph_focus: FocusHandle,
     freq_input: Entity<InputState>,
@@ -1055,6 +1058,8 @@ impl GlacierApp {
             snap_to_iso,
             translator,
             graph_bounds: Rc::new(Cell::new(Bounds::default())),
+            left_pane_scroll: ScrollHandle::new(),
+            profiles_scroll: ScrollHandle::new(),
             root_focus: cx.focus_handle().tab_stop(false),
             graph_focus: cx.focus_handle().tab_stop(true),
             freq_input,
@@ -1492,12 +1497,13 @@ impl GlacierApp {
                 }
             },
         ));
-        subscriptions.push(cx.subscribe(
+        subscriptions.push(cx.subscribe_in(
             &this.curves_search_input,
-            |_this, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
+            window,
+            |this, _, event: &InputEvent, _window, cx| match event {
+                InputEvent::Change => cx.notify(),
+                InputEvent::PressEnter { .. } => this.toggle_first_visible_curve(cx),
+                _ => {}
             },
         ));
         subscriptions.push(cx.subscribe_in(
@@ -4661,7 +4667,7 @@ impl GlacierApp {
         let foreground = design::text();
         let curves_count = self.curves_visible_count();
 
-        let mut toolbar = h_flex()
+        let toolbar = h_flex()
             .relative()
             .flex_none()
             .items_center()
@@ -4731,9 +4737,6 @@ impl GlacierApp {
                             .text_color(foreground.opacity(0.78)),
                     ),
             );
-        if self.curves_popover_open {
-            toolbar = toolbar.child(self.render_curves_popup(cx));
-        }
 
         let mut card = v_flex()
             .flex_1()
@@ -4766,7 +4769,12 @@ impl GlacierApp {
                     .child(self.t("editor:graph.invalidShelfSlope")),
             );
         }
-        card.child(self.render_graph_area(colors, cx))
+        let mut card = card.child(self.render_graph_area(colors, cx));
+        // Painted after the graph area so the popover sits above the canvas.
+        if self.curves_popover_open {
+            card = card.child(self.render_curves_popup(cx, px(56.), px(16.)));
+        }
+        card
     }
 
     fn render_graph_area(&self, colors: GraphColors, cx: &mut Context<Self>) -> impl IntoElement {
@@ -5492,17 +5500,25 @@ impl GlacierApp {
     }
 
     fn render_main(&self, cx: &mut Context<Self>) -> Div {
-        let mut left_pane = design::v_scroll("left-pane")
+        // Plain overflow (definite height) + scrollbar overlay: the graph
+        // canvas sizes by percentage and needs a definite parent height,
+        // which Scrollable's indefinite-height content would break.
+        let mut left_pane = v_flex()
+            .id("left-pane")
             .flex_1()
             .min_h(px(0.))
             .min_w(px(0.))
-            .gap(px(16.));
+            .flex_col()
+            .gap(px(16.))
+            .overflow_y_scroll()
+            .track_scroll(&self.left_pane_scroll);
         if self.show_graph {
             left_pane = left_pane.child(self.render_graph_card(cx));
         }
         left_pane = left_pane
             .child(self.render_preamp_card(cx))
-            .child(self.render_bands_card(cx));
+            .child(self.render_bands_card(cx))
+            .vertical_scrollbar(&self.left_pane_scroll);
 
         v_flex()
             .flex_1()

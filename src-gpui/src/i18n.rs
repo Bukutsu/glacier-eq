@@ -368,7 +368,7 @@ impl Translator {
         let (namespace, path) = key.split_once(':').unwrap_or(("shell", key));
 
         if let Some(template) = lookup(&self.language, namespace, path) {
-            return interpolate(&template, args);
+            return interpolate(&template, args, &self.language);
         }
         if let Some(count) = plural_count(args) {
             let one = plural_suffix(&self.language, count) == "one";
@@ -381,18 +381,18 @@ impl Translator {
                         .flatten()
                 })
             {
-                return interpolate(&template, args);
+                return interpolate(&template, args, &self.language);
             }
             let english_one = plural_suffix("en", count) == "one";
             let english_preferred = if english_one { "_one" } else { "_other" };
             if let Some(template) = lookup("en", namespace, &format!("{path}{english_preferred}"))
                 .or_else(|| lookup("en", namespace, &format!("{path}_other")))
             {
-                return interpolate(&template, args);
+                return interpolate(&template, args, "en");
             }
         }
         if let Some(template) = lookup("en", namespace, path) {
-            return interpolate(&template, args);
+            return interpolate(&template, args, "en");
         }
         key.to_string()
     }
@@ -438,17 +438,93 @@ fn lookup(language: &str, namespace: &str, path: &str) -> Option<String> {
     current.as_str().map(str::to_owned)
 }
 
-fn interpolate(template: &str, args: &[(&str, &str)]) -> String {
+fn interpolate(template: &str, args: &[(&str, &str)], language: &str) -> String {
     let mut text = template.to_string();
     for (name, value) in args {
         text = text.replace(&format!("{{{{{name}}}}}"), value);
+        // i18next ICU number format, e.g. {{count, number}}.
+        let formatted = format_number(value, language).unwrap_or_else(|| value.to_string());
+        text = text.replace(&format!("{{{{{name}, number}}}}"), &formatted);
+        text = text.replace(&format!("{{{{{name},number}}}}"), &formatted);
     }
     text
+}
+
+/// Format a numeric argument the way Intl.NumberFormat(language) would for
+/// the integer/fraction values this app passes (curve counts).
+fn format_number(value: &str, language: &str) -> Option<String> {
+    let number: f64 = value.trim().parse().ok()?;
+    if !number.is_finite() {
+        return None;
+    }
+    let (group_sep, decimal_sep): (&str, &str) = match language {
+        "de" | "es" => (".", ","),
+        "fr" => ("\u{202f}", ","),
+        "pt-BR" => (".", ","),
+        _ => (",", "."),
+    };
+    let sign = if number < 0.0 { "-" } else { "" };
+    let magnitude = number.abs();
+    let mut int_part = magnitude.trunc() as u128;
+    let grouped = if int_part == 0 {
+        "0".to_string()
+    } else {
+        let mut groups: Vec<String> = Vec::new();
+        while int_part > 0 {
+            groups.push((int_part % 1000).to_string());
+            int_part /= 1000;
+        }
+        groups.reverse();
+        groups
+            .iter()
+            .enumerate()
+            .map(|(index, group)| {
+                if index == 0 {
+                    group.clone()
+                } else {
+                    format!("{group:0>3}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(group_sep)
+    };
+    let fraction = magnitude.fract();
+    if fraction == 0.0 {
+        return Some(format!("{sign}{grouped}"));
+    }
+    let mut frac = format!("{fraction:.3}")[2..]
+        .trim_end_matches('0')
+        .to_string();
+    if frac.is_empty() {
+        return Some(format!("{sign}{grouped}"));
+    }
+    frac = frac.to_string();
+    Some(format!("{sign}{grouped}{decimal_sep}{frac}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icu_number_placeholders_format() {
+        // {{count, number}} as used by library curveCount_one/_other.
+        let english = Translator::new("en");
+        assert_eq!(
+            english.text("library:addTraceModal.curveCount", &[("count", "1234")]),
+            "1,234 curves"
+        );
+        assert_eq!(
+            english.text("library:addTraceModal.curveCount", &[("count", "1")]),
+            "1 curve"
+        );
+        let german = Translator::new("de");
+        assert!(
+            german
+                .text("library:addTraceModal.curveCount", &[("count", "1234")])
+                .contains("1.234")
+        );
+    }
 
     #[test]
     fn catalogs_translate_and_interpolate() {

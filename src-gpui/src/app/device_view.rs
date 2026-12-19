@@ -399,12 +399,16 @@ impl GlacierApp {
 
     fn render_device_section_content(&self, cx: &mut Context<Self>) -> Div {
         let heading = div()
+            .mt(px(16.))
             .text_size(px(TYPE_BODY))
             .font_semibold()
             .line_height(relative(1.4))
             .text_color(design::text())
             .child(self.device_section_title());
-        let mut content = v_flex().w_full().flex_col().gap(px(24.)).child(heading);
+        // Airier above the heading, tighter below it (TS StackHeader rhythm:
+        // summary margin 24, heading margin-bottom 8), so the heading groups
+        // with the card under it instead of floating between two cards.
+        let mut content = v_flex().w_full().flex_col().gap(px(8.)).child(heading);
         if cfg!(debug_assertions) && self.is_simulated_selected() {
             content = content.child(self.render_protocol_preview(cx));
         }

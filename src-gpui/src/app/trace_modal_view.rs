@@ -594,7 +594,7 @@ impl GlacierApp {
                 )
                 .child(
                     Select::new(&self.trace_owner_select)
-                        .disabled(loading_manifest || self.online.result_owners.is_empty())
+                        .disabled(loading_manifest || self.online.database.is_none())
                         .accessibility_label(owner_label)
                         .w_full()
                         .h(px(36.))

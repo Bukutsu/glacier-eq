@@ -3310,11 +3310,17 @@ impl GlacierApp {
                 let last = paint_curve.len().saturating_sub(1).max(1) as f32;
                 let base_y = val_to_y(if is_time { 0.0 } else { -60.0 });
                 if paint_curve.len() >= 2 {
+                    // Densify to per-pixel points: stroking the sparse
+                    // 181-point curve directly leaves gaps at segment
+                    // joints on wide plots.
+                    let point_count = (plot_w.as_f32().ceil() as usize).max(2);
+                    let dense = dac_filter::densify(&paint_curve, point_count);
+                    let dense_last = (dense.len() - 1).max(1) as f32;
                     let mut line = PathBuilder::stroke(px(1.75));
                     let mut area = PathBuilder::fill();
                     area.move_to(point(x_at(0.0), base_y));
-                    for (index, value) in paint_curve.iter().enumerate() {
-                        let x = x_at(index as f32 / last);
+                    for (index, value) in dense.iter().enumerate() {
+                        let x = x_at(index as f32 / dense_last);
                         let y = val_to_y(*value);
                         if index == 0 {
                             line.move_to(point(x, y));

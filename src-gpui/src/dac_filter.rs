@@ -203,6 +203,28 @@ pub fn freq_curve(mode: &str, length: usize) -> Vec<f32> {
     curve
 }
 
+/// Resample by linear interpolation to count points spanning the same
+/// domain. Painting per-pixel points avoids visible gaps between the
+/// sparse (181-point) curve samples on wide plots.
+pub fn densify(curve: &[f32], count: usize) -> Vec<f32> {
+    if curve.is_empty() || count == 0 {
+        return Vec::new();
+    }
+    if curve.len() == 1 || count == 1 {
+        return vec![curve[0]; count];
+    }
+    let last_index = curve.len() - 1;
+    (0..count)
+        .map(|i| {
+            let pos = i as f32 * last_index as f32 / (count - 1) as f32;
+            let lo = pos.floor() as usize;
+            let hi = (lo + 1).min(last_index);
+            let t = pos - lo as f32;
+            curve[lo] * (1.0 - t) + curve[hi] * t
+        })
+        .collect()
+}
+
 #[allow(dead_code)]
 pub fn lerp_curve(a: &[f32], b: &[f32], t: f32) -> Vec<f32> {
     a.iter()
@@ -267,6 +289,15 @@ mod tests {
 
         let nos = freq_curve("NON-OS", DEFAULT_POINTS);
         assert!(nos.iter().all(|v| *v >= -60.0 && *v <= 0.0));
+    }
+
+    #[test]
+    fn densify_preserves_endpoints_and_interpolates() {
+        let curve = [0.0, 10.0, 20.0];
+        assert_eq!(densify(&curve, 5), vec![0.0, 5.0, 10.0, 15.0, 20.0]);
+        assert_eq!(densify(&curve, 3), vec![0.0, 10.0, 20.0]);
+        assert!(densify(&[], 4).is_empty());
+        assert_eq!(densify(&[1.5], 3), vec![1.5, 1.5, 1.5]);
     }
 
     #[test]

@@ -1337,8 +1337,11 @@ impl GlacierApp {
         let band_curves = self.band_curves.clone();
         let peq = self.peq.clone();
         let mono_font = cx.theme().mono_font_family.clone();
+        let graph_bounds = self.graph_bounds.clone();
         let canvas = canvas(
-            |_, _, _| {},
+            move |bounds, _, _| {
+                graph_bounds.set(graph::plot_bounds(bounds));
+            },
             move |bounds, _, window, cx| {
                 let scene = GraphScene {
                     peq: &peq,
@@ -1585,10 +1588,14 @@ impl GlacierApp {
             .gap(px(24.))
             .child(self.render_header(cx))
             .child(
-                design::v_scroll("profiles-scroll")
+                v_flex()
+                    .id("profiles-scroll")
                     .flex_1()
                     .min_h(px(0.))
                     .w_full()
+                    .flex_col()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.profiles_scroll)
                     .child(if self.compact {
                         v_flex()
                             .w_full()
@@ -1602,7 +1609,8 @@ impl GlacierApp {
                             .gap(px(24.))
                             .child(self.render_profiles_library(cx))
                             .child(self.render_profiles_editor(cx))
-                    }),
+                    })
+                    .vertical_scrollbar(&self.profiles_scroll),
             )
     }
 

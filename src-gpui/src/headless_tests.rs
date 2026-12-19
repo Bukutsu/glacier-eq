@@ -6,12 +6,14 @@
 //! reachability and overlay placement that previously needed the GUI driver.
 //! Enabled by the test-support dev-dependency feature on gpui-kit.
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 // Explicit imports only: a gpui_kit::* glob would shadow std's #[test].
 use gpui_kit::{
-    AppContext as _, Bounds, ElementId, Pixels, Point, ScrollDelta, Size, TestAppContext,
+    AppContext as _, Bounds, ElementId, Entity, Pixels, Point, ScrollDelta, Size, TestAppContext,
     TestDispatcher, VisualTestContext, point, px, size,
 };
 
@@ -34,15 +36,30 @@ fn temp_home() -> PathBuf {
     dir
 }
 
-fn open_app(cx: &mut TestAppContext, size: Size<Pixels>) -> VisualTestContext {
+fn open_app(
+    cx: &mut TestAppContext,
+    size: Size<Pixels>,
+) -> (VisualTestContext, Entity<GlacierApp>) {
     let settings = settings::AppSettings::load();
     let theme_pref = settings.theme.clone();
+    let captured: Rc<Cell<Option<Entity<GlacierApp>>>> = Rc::new(Cell::new(None));
+    let captured2 = captured.clone();
     let handle = cx.open_window(size, move |window, cx| {
         theme::apply(&theme_pref, window.appearance(), cx);
         let view = cx.new(|cx| GlacierApp::new(window, settings, cx));
+        captured2.set(Some(view.clone()));
         gpui_kit::base::Root::new(view, window, cx)
     });
-    VisualTestContext::from_window(handle.into(), cx)
+    let entity = captured.take().expect("window build ran");
+    (VisualTestContext::from_window(handle.into(), cx), entity)
+}
+
+fn assert_plot_painted(vcx: &mut VisualTestContext, entity: &Entity<GlacierApp>, context: &str) {
+    let plot = vcx.update(|_, app| app.read_entity(entity, |app, _| app.graph_bounds.get()));
+    assert!(
+        plot.size.width > px(2.) && plot.size.height > px(2.),
+        "{context}: graph canvas should paint with positive bounds, got {plot:?}"
+    );
 }
 
 fn draw(vcx: &mut VisualTestContext) {
@@ -135,7 +152,7 @@ fn headless_inner(cx: &mut TestAppContext) {
     cx.update(theme::load_theme_registry);
 
     // Wide layout: Tuning panel must scroll internally at short heights.
-    let mut vcx = open_app(cx, size(px(1200.), px(560.)));
+    let (mut vcx, entity) = open_app(cx, size(px(1200.), px(560.)));
     draw(&mut vcx);
     click_label(&mut vcx, "Tuning");
     draw(&mut vcx);
@@ -151,6 +168,7 @@ fn headless_inner(cx: &mut TestAppContext) {
         label_visible(&mut vcx, "Generate EQ"),
         "Generate EQ should scroll into view (wide)"
     );
+    assert_plot_painted(&mut vcx, &entity, "wide tuning graph");
 
     // Graph legend lives in the header strip, never inside the plot.
     // (A builtin target is active by default; only toggle if legend is absent.)
@@ -160,20 +178,58 @@ fn headless_inner(cx: &mut TestAppContext) {
         window.render_frame(app);
         window.try_find("graph-legend").is_some()
     });
+    click_label(&mut vcx, "Curves");
+    draw(&mut vcx);
+    // Popover overlaps the graph region (it is painted after the graph
+    // area in the card's child order, so it renders on top of the canvas).
+    let popover_overlaps_graph = vcx.update(|window, app| {
+        window.render_frame(app);
+        let graph = window.find("eq-graph").bounds();
+        let popup = window.find("curves-popup").bounds();
+        popup.origin.y < graph.bottom()
+            && popup.bottom() > graph.top()
+            && popup.origin.x < graph.right()
+            && popup.right() > graph.origin.x
+    });
+    assert!(
+        popover_overlaps_graph,
+        "curves popover should overlap the graph area"
+    );
     if !legend_present {
-        click_label(&mut vcx, "Curves");
-        draw(&mut vcx);
         click_label(&mut vcx, "Target: ∆ Harman MoA 2025");
         draw(&mut vcx);
-        click_label(&mut vcx, "Curves");
-        draw(&mut vcx);
     }
+    click_label(&mut vcx, "Curves");
+    draw(&mut vcx);
     legend_above_plot(&mut vcx);
+    assert_plot_painted(&mut vcx, &entity, "eq graph");
+
+    // Profile preview canvas also needs a definite parent height.
+    click_label(&mut vcx, "Profiles");
+    draw(&mut vcx);
+    assert_plot_painted(&mut vcx, &entity, "profile preview graph");
+    click_label(&mut vcx, "EQ");
+    draw(&mut vcx);
 
     // Compact layout: whole Tuning page scrolls instead.
     vcx.simulate_resize(size(px(800.), px(560.)));
     draw(&mut vcx);
     click_label(&mut vcx, "Tuning");
+    draw(&mut vcx);
+    // Tuning graph toolbar Curves button opens the shared curves popover.
+    click_label(&mut vcx, "Curves");
+    draw(&mut vcx);
+    let tuning_popover_open = vcx.update(|window, app| {
+        window.render_frame(app);
+        window
+            .try_find_by_label("Target: ∆ Harman MoA 2025")
+            .is_some()
+    });
+    assert!(
+        tuning_popover_open,
+        "tuning Curves button should open the popover"
+    );
+    click_label(&mut vcx, "Curves");
     draw(&mut vcx);
     assert!(
         !label_visible(&mut vcx, "Generate EQ"),
@@ -185,6 +241,7 @@ fn headless_inner(cx: &mut TestAppContext) {
         label_visible(&mut vcx, "Generate EQ"),
         "Generate EQ should scroll into view (compact)"
     );
+    assert_plot_painted(&mut vcx, &entity, "compact tuning graph");
 
     // Draft popover anchors under its chip at any window size.
     let draft = EditorDraft {
@@ -197,7 +254,12 @@ fn headless_inner(cx: &mut TestAppContext) {
         serde_json::to_string(&draft).expect("serialize draft"),
     )
     .expect("write draft");
-    let mut vcx2 = open_app(&mut vcx, size(px(1400.), px(800.)));
+    // Seed the online cache before creating the second window: the app
+    // checks for a downloaded database at startup.
+    let seed = "{\"meta\":{\"frequencies\":[20,100,1000,10000,20000]},\"curves\":{\"Test Owner::Test Brand Test Model\":{\"d\":[0,0,0,0,0]}}}";
+    crate::online_db::OnlineDatabase::from_json_bytes(seed.as_bytes()).expect("seed cache parses");
+    std::fs::write(home.join("online-curves.json"), seed).expect("seed online cache");
+    let (mut vcx2, _entity2) = open_app(&mut vcx, size(px(1400.), px(800.)));
     draw(&mut vcx2);
     let chip = id_bounds(&mut vcx2, "draft-recovery-chip");
     vcx2.update(|window, app| {
@@ -228,4 +290,21 @@ fn headless_inner(cx: &mut TestAppContext) {
         window.try_find("draft-recovery-chip").is_none()
     });
     assert!(chip_gone, "chip should clear after Restore");
+
+    // Owner dropdown in the trace modal: enabled once a database is cached,
+    // and clicking it lists owners (regression: it was disabled until a
+    // search had produced result owners).
+    click_label(&mut vcx2, "Add measurement or target");
+    for _ in 0..6 {
+        draw(&mut vcx2);
+    }
+    // The select only renders with a loaded database; clicking it must
+    // open the owner list (a disabled select would swallow the click).
+    click_label(&mut vcx2, "Measurement owner");
+    draw(&mut vcx2);
+    let owner_listed = vcx2.update(|window, app| {
+        window.render_frame(app);
+        window.try_find_by_label("Test Owner").is_some()
+    });
+    assert!(owner_listed, "owner dropdown should list cached owners");
 }

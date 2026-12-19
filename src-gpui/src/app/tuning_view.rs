@@ -582,6 +582,7 @@ impl GlacierApp {
         let curves_title = self.t("editor:curves.title");
         let add_curve_label = self.t("editor:curves.add");
         let toolbar = h_flex()
+            .relative()
             .items_center()
             .gap(px(4.))
             .child(
@@ -591,6 +592,9 @@ impl GlacierApp {
                     .px(px(10.))
                     .rounded(px(6.))
                     .accessibility_label(curves_title)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.toggle_curves_popover(window, cx);
+                    }))
                     .child(
                         h_flex()
                             .items_center()
@@ -619,7 +623,7 @@ impl GlacierApp {
                                     .bg(design::accent())
                                     .text_size(px(11.))
                                     .text_color(muted)
-                                    .child((self.builtin_targets.len().min(1)).to_string()),
+                                    .child(self.curves_visible_count().to_string()),
                             )
                             .child(
                                 Icon::new(AssetIcon::ChevronDown)
@@ -635,7 +639,11 @@ impl GlacierApp {
                     .w(px(36.))
                     .p(px(0.))
                     .rounded(px(6.))
-                    .accessibility_label(add_curve_label)
+                    .accessibility_label(add_curve_label.clone())
+                    .tooltip(add_curve_label)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_trace_modal(window, cx, TraceImportKind::General);
+                    }))
                     .child(
                         Icon::new(AssetIcon::Plus)
                             .with_size(px(18.))
@@ -643,6 +651,7 @@ impl GlacierApp {
                     ),
             );
         let _ = curves_count;
+
         let legend = h_flex()
             .items_center()
             .gap(px(16.))
@@ -653,8 +662,11 @@ impl GlacierApp {
         let curve = self.curve.clone();
         let band_curves = self.band_curves.clone();
         let mono_font = cx.theme().mono_font_family.clone();
+        let graph_bounds = self.graph_bounds.clone();
         let canvas = canvas(
-            |_, _, _| {},
+            move |bounds, _, _| {
+                graph_bounds.set(graph::plot_bounds(bounds));
+            },
             move |bounds, _, window, cx| {
                 let scene = GraphScene {
                     peq: &peq,
@@ -670,11 +682,12 @@ impl GlacierApp {
             },
         )
         .size_full();
-        v_flex()
+        let mut card = v_flex()
             .flex_1()
             .min_w(px(0.))
             .min_h(px(0.))
             .h_full()
+            .relative()
             .rounded(px(10.))
             .border_1()
             .border_color(design::border())
@@ -698,7 +711,12 @@ impl GlacierApp {
                     .w_full()
                     .relative()
                     .child(canvas),
-            )
+            );
+        // Painted after the canvas so the popover sits above the graph.
+        if self.curves_popover_open {
+            card = card.child(self.render_curves_popup(cx, px(60.), px(16.)));
+        }
+        card
     }
 
     fn render_tuning_panel(&self, cx: &mut Context<Self>) -> Div {

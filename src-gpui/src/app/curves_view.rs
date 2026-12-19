@@ -155,7 +155,10 @@ impl GlacierApp {
 
     pub(super) fn toggle_curves_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.curves_popover_open = !self.curves_popover_open;
-        if !self.curves_popover_open {
+        if self.curves_popover_open {
+            self.curves_search_input
+                .update(cx, |input, cx| input.focus(window, cx));
+        } else {
             self.curves_search_input.update(cx, |input, cx| {
                 input.set_value("", window, cx);
             });
@@ -169,6 +172,35 @@ impl GlacierApp {
             input.set_value("", window, cx);
         });
         cx.notify();
+    }
+
+    /// Enter in the curves search toggles the first row matching the filter
+    /// (measurements first, then targets — the popover's display order).
+    pub(super) fn toggle_first_visible_curve(&mut self, cx: &mut Context<Self>) {
+        let query = self
+            .curves_search_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_lowercase();
+        let matches = |name: &str| query.is_empty() || name.to_lowercase().contains(&query);
+        if let Some(trace) = self
+            .tuning_measurements
+            .iter()
+            .find(|trace| matches(&trace.name))
+        {
+            let id = trace.id.clone();
+            self.toggle_measurement_visible(&id, cx);
+            return;
+        }
+        if let Some(target) = self
+            .builtin_targets
+            .iter()
+            .find(|target| matches(&target.name))
+        {
+            let id = target.id.clone();
+            self.toggle_active_target(&id, cx);
+        }
     }
 
     fn toggle_active_target(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -249,7 +281,12 @@ impl GlacierApp {
         cx.notify();
     }
 
-    pub(super) fn render_curves_popup(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_curves_popup(
+        &self,
+        cx: &mut Context<Self>,
+        top: Pixels,
+        right: Pixels,
+    ) -> impl IntoElement {
         let muted = design::muted();
         let foreground = design::text();
         let query = self
@@ -273,7 +310,7 @@ impl GlacierApp {
         let palette = design::plot_colors();
         let mut body = design::v_scroll("curves-popup-body")
             .w_full()
-            .max_h(px(240.))
+            .max_h(px(320.))
             .gap(px(6.))
             .px(px(6.))
             .pb(px(6.));
@@ -508,105 +545,111 @@ impl GlacierApp {
         let search_aria = self.t("editor:curves.search");
         let add_label = self.t("editor:curves.add");
         let add_icon_label = add_label.clone();
-        v_flex()
-            .absolute()
-            .top(px(44.))
-            .right(px(0.))
-            .w(px(300.))
-            .flex_col()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(design::border_medium())
-            .bg(design::popover())
-            .shadow_md()
-            .child(
-                div()
-                    .px(px(14.))
-                    .pt(px(14.))
-                    .pb(px(10.))
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_semibold()
-                            .text_color(design::popover_foreground())
-                            .child(self.t("editor:curves.graphTitle")),
-                    )
-                    .child(
-                        div()
-                            .mt(px(4.))
-                            .text_size(px(12.))
-                            .text_color(muted)
-                            .child(self.t("editor:curves.description")),
-                    ),
-            )
-            .child(
-                div()
-                    .mx(px(10.))
-                    .mb(px(8.))
-                    .h(px(36.))
-                    .relative()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(design::input_border())
-                    .bg(design::field())
-                    .child(
-                        div().absolute().left(px(10.)).top(px(10.)).child(
-                            Icon::new(AssetIcon::Search)
-                                .with_size(px(15.))
-                                .text_color(muted),
+        // Deferred: painted in the top layer so the popover stays above
+        // later siblings (preamp/bands cards) where it overflows the graph card.
+        deferred(
+            v_flex()
+                .id("curves-popup")
+                .test_support()
+                .absolute()
+                .top(top)
+                .right(right)
+                .w(px(300.))
+                .flex_col()
+                .rounded(px(10.))
+                .border_1()
+                .border_color(design::border_medium())
+                .bg(design::popover())
+                .shadow_md()
+                .child(
+                    div()
+                        .px(px(14.))
+                        .pt(px(14.))
+                        .pb(px(10.))
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_semibold()
+                                .text_color(design::popover_foreground())
+                                .child(self.t("editor:curves.graphTitle")),
+                        )
+                        .child(
+                            div()
+                                .mt(px(4.))
+                                .text_size(px(12.))
+                                .text_color(muted)
+                                .child(self.t("editor:curves.description")),
                         ),
-                    )
-                    .child(
-                        Input::new(&self.curves_search_input)
-                            .aria_label(search_aria)
-                            .appearance(false)
-                            .bordered(false)
-                            .focus_bordered(false)
-                            .w_full()
-                            .h_full()
-                            .pl(px(32.))
-                            .pr(px(8.))
-                            .text_size(px(TYPE_LABEL))
-                            .text_color(design::popover_foreground()),
-                    ),
-            )
-            .child(body)
-            .child(
-                div()
-                    .w_full()
-                    .p(px(6.))
-                    .border_t_1()
-                    .border_color(design::border())
-                    .child(
-                        Button::new("curves-add-file")
-                            .ghost()
-                            .w_full()
-                            .h(px(32.))
-                            .px(px(8.))
-                            .rounded(px(6.))
-                            .accessibility_label(add_label.clone())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.close_curves_popover(window, cx);
-                                this.open_trace_modal(window, cx, TraceImportKind::General);
-                            }))
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(
-                                        Icon::new(AssetIcon::Plus)
-                                            .with_size(px(16.))
-                                            .text_color(foreground),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(12.))
-                                            .text_color(foreground)
-                                            .child(add_icon_label),
-                                    ),
+                )
+                .child(
+                    div()
+                        .mx(px(10.))
+                        .mb(px(8.))
+                        .h(px(36.))
+                        .relative()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(design::input_border())
+                        .bg(design::field())
+                        .child(
+                            div().absolute().left(px(10.)).top(px(10.)).child(
+                                Icon::new(AssetIcon::Search)
+                                    .with_size(px(15.))
+                                    .text_color(muted),
                             ),
-                    ),
-            )
+                        )
+                        .child(
+                            Input::new(&self.curves_search_input)
+                                .aria_label(search_aria)
+                                .appearance(false)
+                                .bordered(false)
+                                .focus_bordered(false)
+                                .w_full()
+                                .h_full()
+                                .pl(px(32.))
+                                .pr(px(8.))
+                                .text_size(px(TYPE_LABEL))
+                                .text_color(design::popover_foreground()),
+                        ),
+                )
+                .child(body)
+                .child(
+                    div()
+                        .w_full()
+                        .p(px(6.))
+                        .border_t_1()
+                        .border_color(design::border())
+                        .child(
+                            Button::new("curves-add-file")
+                                .ghost()
+                                .w_full()
+                                .h(px(32.))
+                                .px(px(8.))
+                                .rounded(px(6.))
+                                .accessibility_label(add_label.clone())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.close_curves_popover(window, cx);
+                                    this.open_trace_modal(window, cx, TraceImportKind::General);
+                                }))
+                                .child(
+                                    h_flex()
+                                        .w_full()
+                                        .items_center()
+                                        .gap(px(6.))
+                                        .child(
+                                            Icon::new(AssetIcon::Plus)
+                                                .with_size(px(16.))
+                                                .text_color(foreground),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .text_color(foreground)
+                                                .child(add_icon_label),
+                                        ),
+                                ),
+                        ),
+                ),
+        )
     }
 }
