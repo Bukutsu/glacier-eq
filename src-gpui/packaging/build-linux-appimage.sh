@@ -16,7 +16,7 @@ fi
 
 # Compile the update support marker into the binary so the updater treats
 # AppImage installs as self-updatable.
-GLACIER_EQ_UPDATE_KIND=appimage cargo build --manifest-path "$crate/Cargo.toml" --release --locked
+GLACIER_EQ_UPDATE_KIND=appimage RUSTFLAGS="-C link-arg=-Wl,-z,pack-relative-relocs" cargo build --manifest-path "$crate/Cargo.toml" --release --locked
 
 rm -rf "$appdir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/128x128/apps" "$dist"

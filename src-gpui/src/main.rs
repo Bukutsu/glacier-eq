@@ -3,8 +3,7 @@
 
 //! Desktop GPUI spike for Glacier EQ.
 //!
-//! Scope: one real editor slice on the native GPUI stack. See
-//! `src-gpui/PLAN.md` for the phased migration plan and guardrails.
+//! Scope: desktop-only GPUI port (Linux/Windows); web and Android stay on Tauri.
 
 mod app;
 mod dac_filter;
