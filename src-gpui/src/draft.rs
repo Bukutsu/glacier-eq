@@ -84,25 +84,41 @@ pub fn load() -> (DraftRecovery, String) {
             return (DraftRecovery::None, "null".to_string());
         }
     };
-    let raw = match std::fs::read_to_string(&path) {
-        Ok(raw) => raw,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return (DraftRecovery::None, "null".to_string());
-        }
-        Err(error) => {
+    let raw = {
+        use std::io::Read as _;
+        let file = match std::fs::File::open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return (DraftRecovery::None, "null".to_string());
+            }
+            Err(error) => {
+                crate::diagnostics::record(
+                    crate::diagnostics::Level::Error,
+                    "draft",
+                    format!("Failed to read editor draft: {error}"),
+                );
+                return (DraftRecovery::Invalid, "null".to_string());
+            }
+        };
+        let mut bytes = Vec::new();
+        if file.take(65_537).read_to_end(&mut bytes).is_err() {
             crate::diagnostics::record(
                 crate::diagnostics::Level::Error,
                 "draft",
-                format!("Failed to read editor draft: {error}"),
+                "Failed to read editor draft".to_string(),
             );
             return (DraftRecovery::Invalid, "null".to_string());
+        }
+        if bytes.len() > 65_536 {
+            return (DraftRecovery::Invalid, "null".to_string());
+        }
+        match String::from_utf8(bytes) {
+            Ok(raw) => raw,
+            Err(_) => return (DraftRecovery::Invalid, "null".to_string()),
         }
     };
     if raw == "null" || raw.trim().is_empty() {
         return (DraftRecovery::None, "null".to_string());
-    }
-    if raw.len() > 65_536 {
-        return (DraftRecovery::Invalid, "null".to_string());
     }
     match serde_json::from_str::<EditorDraft>(&raw) {
         Ok(draft) => match validate_draft(&draft) {

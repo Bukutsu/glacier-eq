@@ -786,6 +786,10 @@ impl GlacierApp {
         {
             self.selected_device = Some(first_real.path.clone());
         }
+        match &self.device_choice {
+            Some(choice) if self.device_paths.contains(choice) => {}
+            _ => self.device_choice = self.device_paths.first().cloned(),
+        }
         self.sync_sim_controls(window, cx);
         if announce {
             let count = count.to_string();

@@ -535,10 +535,8 @@ impl GlacierApp {
                 .background_executor()
                 .spawn(async move {
                     let content = crate::textfile::read_import_file(&path)?;
-                    let points = parse_curve_text(&content)?
-                        .into_iter()
-                        .map(|(freq, db)| (freq as f32, db as f32))
-                        .collect::<Vec<_>>();
+                    let raw_points: Vec<(f64, f64)> = parse_curve_text(&content)?;
+                    let points = crate::traces_persist::validate_import_points(&raw_points)?;
                     let is_target = kind == TraceImportKind::General
                         && classify_import_is_target(&name_for_parse, &content, points.len());
                     Ok::<_, String>((points, is_target))

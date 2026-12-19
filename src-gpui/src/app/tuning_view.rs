@@ -247,8 +247,10 @@ pub(super) fn fs_from_label(label: &str, translator: &Translator) -> Option<usiz
 fn tuning_select(
     state: &Entity<SelectState<Vec<SharedString>>>,
     aria_label: SharedString,
+    disabled: bool,
 ) -> impl IntoElement {
     Select::new(state)
+        .disabled(disabled)
         .accessibility_label(aria_label)
         .w_full()
         .h(px(36.))
@@ -328,14 +330,33 @@ impl GlacierApp {
         glacier_core::device::DeviceCapabilities,
         &'static glacier_core::device::Protocol,
     ) {
-        if let Some(identity) = self.selected_real_identity()
-            && let Some(profile) = glacier_core::device::get_supported_device_with_name(
-                identity.vendor_id,
-                identity.product_id,
-                Some(&identity.profile_name),
-            )
-        {
-            return (profile.caps.clone(), profile.protocol);
+        // Only a connected device shapes the fit; a merely enumerated
+        // selection keeps desktop defaults (Tauri match_target_for_connected).
+        if self.connected {
+            let identity = self.selected_real_identity().map(|identity| {
+                (
+                    identity.vendor_id,
+                    identity.product_id,
+                    identity.profile_name,
+                )
+            });
+            let sim_identity = self.selected_sim_device().map(|device| {
+                (
+                    device.vendor_id,
+                    device.product_id,
+                    device.profile_name.clone(),
+                )
+            });
+            let resolved = identity.or(sim_identity);
+            if let Some((vendor_id, product_id, profile_name)) = resolved
+                && let Some(profile) = glacier_core::device::get_supported_device_with_name(
+                    vendor_id,
+                    product_id,
+                    Some(&profile_name),
+                )
+            {
+                return (profile.caps.clone(), profile.protocol);
+            }
         }
         (
             glacier_core::device::capabilities::DESKTOP_DAC_CAPS.clone(),
@@ -437,6 +458,10 @@ impl GlacierApp {
         });
     }
 
+    pub(super) fn invalidate_tuning_request(&mut self) {
+        self.tuning_request_seq = self.tuning_request_seq.wrapping_add(1);
+    }
+
     fn step_tuning_bands(&mut self, direction: i8, window: &mut Window, cx: &mut Context<Self>) {
         let max_bands = self.active_caps().num_bands.max(1) as i32;
         let next = (self.tuning_bands as i32 + i32::from(direction)).clamp(1, max_bands) as usize;
@@ -444,6 +469,7 @@ impl GlacierApp {
             return;
         }
         self.tuning_bands = next;
+        self.invalidate_tuning_request();
         let value = next.to_string();
         self.tuning_bands_input.update(cx, |input, cx| {
             input.set_value(value, window, cx);
@@ -485,12 +511,8 @@ impl GlacierApp {
                 .background_executor()
                 .spawn(async move {
                     let content = crate::textfile::read_import_file(&path)?;
-                    parse_curve_text(&content).map(|points| {
-                        points
-                            .into_iter()
-                            .map(|(freq, db)| (freq as f32, db as f32))
-                            .collect::<Vec<_>>()
-                    })
+                    let raw_points: Vec<(f64, f64)> = parse_curve_text(&content)?;
+                    crate::traces_persist::validate_import_points(&raw_points)
                 })
                 .await;
             let points = match parsed {
@@ -596,6 +618,7 @@ impl GlacierApp {
         let (caps, protocol) = self.autoeq_target();
         let expected_revision = self.editor_revision;
         let expected_generation = self.connection_generation;
+        let request_seq = self.tuning_request_seq;
         let caps_for_task = caps.clone();
         let bands = self.tuning_bands;
         let steps = self.tuning_steps;
@@ -630,7 +653,8 @@ impl GlacierApp {
             },
             move |this, result, window, cx| {
                 this.tuning_optimizing = false;
-                if this.tuning_measurement_id != measurement_id
+                if this.tuning_request_seq != request_seq
+                    || this.tuning_measurement_id != measurement_id
                     || this.tuning_reference_measurement_id != reference_measurement_id
                     || this.tuning_target_id != target_id
                     || this.tuning_bands != bands
@@ -948,6 +972,7 @@ impl GlacierApp {
                 .child(
                     Button::new("tuning-add-measurement")
                         .ghost()
+                        .disabled(self.tuning_optimizing)
                         .min_h(px(28.))
                         .h(px(28.))
                         .px(px(8.))
@@ -977,7 +1002,11 @@ impl GlacierApp {
         );
         let measurement_field = if self.tuning_measurement_id.is_some() {
             let aria = self.t("library:tuningPanel.measurement");
-            measurement_field.child(tuning_select(&self.tuning_measurement_select, aria))
+            measurement_field.child(tuning_select(
+                &self.tuning_measurement_select,
+                aria,
+                self.tuning_optimizing,
+            ))
         } else {
             measurement_field.child(
                 div()
@@ -1010,6 +1039,7 @@ impl GlacierApp {
                     .child(
                         Button::new("tuning-import-target")
                             .ghost()
+                            .disabled(self.tuning_optimizing)
                             .min_h(px(28.))
                             .h(px(28.))
                             .px(px(8.))
@@ -1040,6 +1070,7 @@ impl GlacierApp {
             .child(tuning_select(
                 &self.tuning_target_select,
                 self.t("library:tuningPanel.targetCurve"),
+                self.tuning_optimizing,
             ));
 
         let bands_label = self.t("library:tuningPanel.filterBands");
@@ -1071,8 +1102,9 @@ impl GlacierApp {
                             .child(band_limit),
                     ),
             );
-        let step_minus_disabled = self.tuning_bands <= 1;
-        let step_plus_disabled = self.tuning_bands >= 10;
+        let step_minus_disabled = self.tuning_bands <= 1 || self.tuning_optimizing;
+        let step_plus_disabled =
+            self.tuning_bands >= self.active_caps().num_bands.max(1) || self.tuning_optimizing;
         let stepper = h_flex()
             .h(px(36.))
             .w(px(112.))
@@ -1108,6 +1140,7 @@ impl GlacierApp {
             )
             .child(
                 Input::new(&self.tuning_bands_input)
+                    .disabled(self.tuning_optimizing)
                     .aria_label(bands_label.clone())
                     .appearance(false)
                     .bordered(false)
@@ -1223,7 +1256,11 @@ impl GlacierApp {
                                     .text_color(foreground)
                                     .child(smooth_label.clone()),
                             )
-                            .child(tuning_select(&self.tuning_smooth_select, smooth_label)),
+                            .child(tuning_select(
+                                &self.tuning_smooth_select,
+                                smooth_label,
+                                self.tuning_optimizing,
+                            )),
                     )
                     .child(
                         v_flex()
@@ -1238,7 +1275,11 @@ impl GlacierApp {
                                     .text_color(foreground)
                                     .child(steps_label.clone()),
                             )
-                            .child(tuning_select(&self.tuning_steps_select, steps_label))
+                            .child(tuning_select(
+                                &self.tuning_steps_select,
+                                steps_label,
+                                self.tuning_optimizing,
+                            ))
                             .child(
                                 div()
                                     .text_size(px(TYPE_SMALL))
@@ -1260,7 +1301,11 @@ impl GlacierApp {
                                     .text_color(foreground)
                                     .child(fs_label.clone()),
                             )
-                            .child(tuning_select(&self.tuning_fs_select, fs_label))
+                            .child(tuning_select(
+                                &self.tuning_fs_select,
+                                fs_label,
+                                self.tuning_optimizing,
+                            ))
                             .child(
                                 div()
                                     .text_size(px(TYPE_SMALL))

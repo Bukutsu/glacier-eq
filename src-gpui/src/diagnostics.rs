@@ -198,15 +198,19 @@ pub fn format_report(events: &[Event], context: &ReportContext, translator: &Tra
     lines.push("----------------------------------------".to_string());
     let mut report = lines.join("\n");
     report.push('\n');
-    for event in events {
-        report.push_str(&format!(
-            "{} {:<5} [{}] {}\n",
-            event.timestamp,
-            event.level.label(),
-            event.source,
-            event.message
-        ));
-    }
+    let entries: Vec<String> = events
+        .iter()
+        .map(|event| {
+            format!(
+                "{} UTC [{}] [{}] {}",
+                event.timestamp,
+                event.level.label(),
+                event.source,
+                event.message
+            )
+        })
+        .collect();
+    report.push_str(&entries.join("\n"));
     report
 }
 

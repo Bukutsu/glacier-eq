@@ -8,36 +8,37 @@ use crate::diagnostics::{self, Level};
 
 impl GlacierApp {
     fn diagnostic_context(&self) -> diagnostics::ReportContext {
-        let (device_name, device_id, protocol) =
-            if let Some(identity) = self.selected_real_identity() {
-                let profile = glacier_core::device::get_supported_device_with_name(
-                    identity.vendor_id,
-                    identity.product_id,
-                    Some(&identity.profile_name),
-                );
-                (
-                    Some(identity.profile_name.clone()),
+        let (device_name, device_id, protocol) = if self.connected
+            && let Some(identity) = self.selected_real_identity()
+        {
+            let profile = glacier_core::device::get_supported_device_with_name(
+                identity.vendor_id,
+                identity.product_id,
+                Some(&identity.profile_name),
+            );
+            (
+                Some(identity.profile_name.clone()),
+                Some(format!(
+                    "{:04X}:{:04X}",
+                    identity.vendor_id, identity.product_id
+                )),
+                profile.map(|profile| profile.protocol.id.to_string()),
+            )
+        } else if self.connected {
+            match self.selected_sim_device() {
+                Some(device) => (
+                    Some(device.profile_name.clone()),
                     Some(format!(
                         "{:04X}:{:04X}",
-                        identity.vendor_id, identity.product_id
+                        device.vendor_id, device.product_id
                     )),
-                    profile.map(|profile| profile.protocol.id.to_string()),
-                )
-            } else if self.connected {
-                match self.selected_sim_device() {
-                    Some(device) => (
-                        Some(device.profile_name.clone()),
-                        Some(format!(
-                            "{:04X}:{:04X}",
-                            device.vendor_id, device.product_id
-                        )),
-                        None,
-                    ),
-                    None => (None, None, None),
-                }
-            } else {
-                (None, None, None)
-            };
+                    None,
+                ),
+                None => (None, None, None),
+            }
+        } else {
+            (None, None, None)
+        };
         let has_device = device_name.is_some();
         diagnostics::ReportContext {
             generated_at: diagnostics::iso_timestamp_now(),

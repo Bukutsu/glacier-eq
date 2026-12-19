@@ -454,6 +454,7 @@ pub struct GlacierApp {
     tuning_error: Option<String>,
     tuning_target_id: String,
     tuning_bands: usize,
+    tuning_request_seq: u64,
     tuning_optimizing: bool,
     next_measurement_id: u64,
     next_target_id: u64,
@@ -1098,6 +1099,7 @@ impl GlacierApp {
             tuning_error: None,
             tuning_target_id,
             tuning_bands: 10,
+            tuning_request_seq: 0,
             tuning_optimizing: false,
             next_measurement_id,
             next_target_id,
@@ -1703,6 +1705,7 @@ impl GlacierApp {
                         tuning_view::smooth_from_label(label.as_ref(), &this.translator)
                 {
                     this.tuning_smooth = value.to_string();
+                    this.invalidate_tuning_request();
                     cx.notify();
                 }
             },
@@ -1715,6 +1718,7 @@ impl GlacierApp {
                         tuning_view::steps_from_label(label.as_ref(), &this.translator)
                 {
                     this.tuning_steps = value;
+                    this.invalidate_tuning_request();
                     cx.notify();
                 }
             },
@@ -1727,6 +1731,7 @@ impl GlacierApp {
                         tuning_view::fs_from_label(label.as_ref(), &this.translator)
                 {
                     this.tuning_fs = value;
+                    this.invalidate_tuning_request();
                     cx.notify();
                 }
             },
@@ -1738,7 +1743,12 @@ impl GlacierApp {
                 InputEvent::Change => {
                     let value = this.tuning_bands_input.read(cx).value();
                     if let Ok(parsed) = value.trim().parse::<usize>() {
-                        this.tuning_bands = parsed.clamp(1, 10);
+                        let max_bands = this.active_caps().num_bands.max(1);
+                        let clamped = parsed.clamp(1, max_bands);
+                        if clamped != this.tuning_bands {
+                            this.tuning_bands = clamped;
+                            this.invalidate_tuning_request();
+                        }
                         cx.notify();
                     }
                 }
@@ -3280,21 +3290,22 @@ impl GlacierApp {
         cx.notify();
     }
 
-    fn on_graph_mouse_move(
+    fn on_graph_drag_move(
         &mut self,
-        event: &MouseMoveEvent,
+        position: Point<Pixels>,
+        pressed_left: bool,
+        shift: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(mut gesture) = self.drag.take() else {
             return;
         };
-        if event.pressed_button != Some(MouseButton::Left) {
+        if !pressed_left {
             self.sync_draft();
             cx.notify();
             return;
         }
-        let position = event.position;
         if !gesture.dragging {
             let dx = (position.x - gesture.start_pos.x).as_f32();
             let dy = (position.y - gesture.start_pos.y).as_f32();
@@ -3305,8 +3316,8 @@ impl GlacierApp {
             gesture.dragging = true;
             self.push_undo_snapshot();
         }
-        if event.modifiers.shift != gesture.shift {
-            gesture.shift = event.modifiers.shift;
+        if shift != gesture.shift {
+            gesture.shift = shift;
             gesture.ref_pos = position;
             gesture.base_q = gesture.current.q;
             gesture.base_freq = gesture.current.freq;
@@ -3352,13 +3363,6 @@ impl GlacierApp {
         self.sync_controls_to_active(window, cx);
         self.recompute(cx);
         cx.notify();
-    }
-
-    fn on_graph_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.drag.take().is_some() {
-            self.sync_draft();
-            cx.notify();
-        }
     }
 
     fn on_graph_scroll(
@@ -5047,9 +5051,6 @@ impl GlacierApp {
             .overflow_hidden()
             .child(canvas)
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_graph_mouse_down))
-            .on_mouse_move(cx.listener(Self::on_graph_mouse_move))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_graph_mouse_up))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_graph_mouse_up))
             .on_key_down(cx.listener(Self::on_graph_key_down))
             .on_scroll(cx.listener(Self::on_graph_scroll))
     }
@@ -5926,7 +5927,10 @@ impl GlacierApp {
                         .focused(cx)
                         .is_some_and(|focused| modal_input.as_ref() == Some(&focused));
                     if !already_focused {
-                        window.focus(handle, cx);
+                        match &modal_input {
+                            Some(input) => window.focus(input, cx),
+                            None => window.focus(handle, cx),
+                        }
                     }
                 }
                 self.last_modal_focus = Some(key);
@@ -5982,6 +5986,24 @@ impl Render for GlacierApp {
             .relative()
             .bg(design::background())
             .text_color(design::text())
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.on_graph_drag_move(
+                    event.position,
+                    event.pressed_button == Some(MouseButton::Left),
+                    event.modifiers.shift,
+                    window,
+                    cx,
+                );
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _event: &MouseUpEvent, _window, cx| {
+                    if this.drag.take().is_some() {
+                        this.sync_draft();
+                        cx.notify();
+                    }
+                }),
+            )
             .child(shell);
         if compact
             && self.floating_preview_shown

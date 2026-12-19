@@ -222,20 +222,7 @@ fn stored_points(points: &[(f32, f32)]) -> Vec<StoredPoint> {
         .collect()
 }
 
-fn parse_points(value: Option<&Value>) -> Option<Vec<(f32, f32)>> {
-    let items = value?.as_array()?;
-    if items.len() > MAX_PERSISTED_POINTS {
-        return None;
-    }
-    let mut points: Vec<(f32, f32)> = Vec::with_capacity(items.len());
-    for item in items {
-        let freq = item.get("freq")?.as_f64()?;
-        let db = item.get("db")?.as_f64()?;
-        if !freq.is_finite() || !db.is_finite() {
-            return None;
-        }
-        points.push((freq as f32, db as f32));
-    }
+fn normalize_points(mut points: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
     points.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut normalized: Vec<(f32, f32)> = Vec::with_capacity(points.len());
     for point in points {
@@ -250,10 +237,46 @@ fn parse_points(value: Option<&Value>) -> Option<Vec<(f32, f32)>> {
         }
         normalized.push(point);
     }
+    normalized
+}
+
+fn parse_points(value: Option<&Value>) -> Option<Vec<(f32, f32)>> {
+    let items = value?.as_array()?;
+    if items.len() > MAX_PERSISTED_POINTS {
+        return None;
+    }
+    let mut points: Vec<(f32, f32)> = Vec::with_capacity(items.len());
+    for item in items {
+        let freq = item.get("freq")?.as_f64()?;
+        let db = item.get("db")?.as_f64()?;
+        if !freq.is_finite() || !db.is_finite() {
+            return None;
+        }
+        points.push((freq as f32, db as f32));
+    }
+    let normalized = normalize_points(points);
     if normalized.len() < 2 {
         return None;
     }
     Some(normalized)
+}
+
+/// Validate imported points as they will be stored: f32-representable,
+/// finite, positive frequencies, at least two distinct frequencies.
+pub(super) fn validate_import_points(points: &[(f64, f64)]) -> Result<Vec<(f32, f32)>, String> {
+    let mut converted: Vec<(f32, f32)> = Vec::with_capacity(points.len());
+    for &(freq, db) in points {
+        let (freq, db) = (freq as f32, db as f32);
+        if !freq.is_finite() || !db.is_finite() || freq <= 0.0 {
+            return Err("invalid point".to_string());
+        }
+        converted.push((freq, db));
+    }
+    let normalized = normalize_points(converted);
+    if normalized.len() < 2 {
+        return Err("at least two distinct frequencies required".to_string());
+    }
+    Ok(normalized)
 }
 
 fn parse_measurement(item: &Value, seen: &mut BTreeSet<String>) -> Option<(TraceData, bool)> {
