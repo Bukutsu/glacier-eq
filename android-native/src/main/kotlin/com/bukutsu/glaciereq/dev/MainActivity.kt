@@ -184,7 +184,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                 if (session == null) {
                     if (!wideWindow) TextButton(onClick = { profileDialog = true }) { Text("Save profile") }
                 } else if (!wideWindow && unsaved && !session.writing) {
-                    TextButton(onClick = { saveConfirm = true }) { Text("Save") }
+                    TextButton(onClick = { saveConfirm = true }) { Text("Write to DAC") }
                 } else if (!wideWindow && session.writing) {
                     TextButton(onClick = {}, enabled = false) { Text("Saving…") }
                 }

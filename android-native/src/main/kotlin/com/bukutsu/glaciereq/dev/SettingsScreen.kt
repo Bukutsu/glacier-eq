@@ -96,10 +96,6 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
             "diagnostics" -> DiagnosticsSection(usb) { section = "root" }
             "about" -> AboutSection(onOpenDeviceTab) { section = "root" }
             else -> {
-                Text("Saved automatically on this device.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 8.dp))
 
                 val session = usb.current
                 Row(

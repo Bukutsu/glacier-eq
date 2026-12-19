@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.ui.window.Dialog
@@ -46,13 +47,13 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 internal fun EqScreen(
     usb: UsbModel, editor: EditorModel, bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     resetCounter: Int = 0,
 ) {
     val settings = AppStores.settingsOrNull()
     val inspectorScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
-    var inspectorCollapsed by rememberSaveable { mutableStateOf(false) }
     var draftDialogDismissed by rememberSaveable { mutableStateOf(false) }
     val wideWindow = isWideWindow(LocalConfiguration.current)
     LaunchedEffect(resetCounter) { if (resetCounter > 0) inspectorScroll.animateScrollTo(0) }
@@ -252,7 +253,7 @@ internal fun EqScreen(
                 if (editor.curves.isNotEmpty()) {
                     AssistChip(
                         onClick = { curvesDialog = true },
-                        label = { Text("${visibleOverlays} overlays") },
+                        label = { Text(if (visibleOverlays == 0) "Overlays" else "${visibleOverlays} overlays") },
                         modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
                             .semantics { contentDescription = "Curves and overlays" },
                     )
@@ -267,7 +268,7 @@ internal fun EqScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PreampSection(Modifier.weight(1f))
                 Spacer(Modifier.width(12.dp))
-                Text("Flat", style = MaterialTheme.typography.labelLarge,
+                Text("Flat ref", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(4.dp))
                 Switch(
@@ -298,7 +299,7 @@ internal fun EqScreen(
     }
 
     @Composable
-    fun Inspector(modifier: Modifier = Modifier, scrollable: Boolean = true, scrollState: ScrollState = rememberScrollState()) {
+    fun Inspector(modifier: Modifier = Modifier, scrollable: Boolean = true, scrollState: ScrollState = rememberScrollState(), expanded: Boolean = true, onToggleSheet: (() -> Unit)? = null) {
         val typeCodes = remember(dac) {
             if (dac == null) filterTypeLabels.map { it.first }
             else dac.filterTypes.map { filterTypeCode(it) }
@@ -344,12 +345,14 @@ internal fun EqScreen(
                     enabled = dac == null || dac.perBand,
                     modifier = Modifier.semantics { contentDescription = "Enable band ${selected + 1}" },
                 )
-                if (!wideWindow) {
+                if (onToggleSheet != null) {
                     IconButton(
-                        onClick = { inspectorCollapsed = true },
-                        modifier = Modifier.semantics { contentDescription = "Collapse band controls" },
+                        onClick = onToggleSheet,
+                        modifier = Modifier.semantics {
+                            contentDescription = if (expanded) "Collapse band controls" else "Expand band controls"
+                        },
                     ) {
-                        Icon(Icons.Filled.ExpandLess, contentDescription = null)
+                        Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null)
                     }
                 }
                 Box {
@@ -372,7 +375,7 @@ internal fun EqScreen(
             }
 
             BandControls(
-                band, dac, snapFrequency = settings?.snapIso != false,
+                band, dac, snapFrequency = settings?.snapIso != false, gainOnly = !expanded,
                 onChange = { editor.editBand(selected, it) },
                 onBeginEdit = { editor.beginTransientEdit() },
                 onLiveEdit = { editor.editBandLive(selected, it) },
@@ -400,33 +403,37 @@ internal fun EqScreen(
                 }
             }
         } else {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val containerHeight = maxHeight
-                Column(Modifier.fillMaxSize()) {
-                    GraphOnly(Modifier.weight(1f))
-                    BandStrip()
-                    if (inspectorCollapsed) {
-                        Row(
-                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "Band ${selected + 1} · ${band.hz} Hz · ${Parameter.Gain.format(band.tenthsDb)} dB",
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = { inspectorCollapsed = false },
-                                modifier = Modifier.semantics { contentDescription = "Expand band controls" },
-                            ) {
-                                Icon(Icons.Filled.ExpandMore, contentDescription = null)
-                            }
-                        }
-                    } else {
-                        Box(Modifier.heightIn(max = containerHeight * 0.45f)) {
-                            Inspector(Modifier.fillMaxSize(), scrollState = inspectorScroll)
-                        }
+            val sheetState = rememberBottomSheetScaffoldState()
+            val sheetScope = rememberCoroutineScope()
+            BackHandler(enabled = sheetState.bottomSheetState.currentValue == SheetValue.Expanded) {
+                sheetScope.launch { sheetState.bottomSheetState.partialExpand() }
+            }
+            BottomSheetScaffold(
+                scaffoldState = sheetState,
+                sheetPeekHeight = 300.dp,
+                sheetContent = {
+                    Column(Modifier.padding(bottom = 8.dp)) {
+                        BandStrip()
+                        Inspector(
+                            expanded = sheetState.bottomSheetState.currentValue == SheetValue.Expanded,
+                            onToggleSheet = {
+                                sheetScope.launch {
+                                    if (sheetState.bottomSheetState.currentValue == SheetValue.Expanded) {
+                                        sheetState.bottomSheetState.partialExpand()
+                                    } else {
+                                        sheetState.bottomSheetState.expand()
+                                    }
+                                }
+                            },
+                            scrollState = inspectorScroll,
+                        )
                     }
+                },
+            ) { scaffoldPadding ->
+                Column(
+                    Modifier.fillMaxSize().padding(top = scaffoldPadding.calculateTopPadding()),
+                ) {
+                    GraphOnly(Modifier.weight(1f))
                 }
             }
         }
