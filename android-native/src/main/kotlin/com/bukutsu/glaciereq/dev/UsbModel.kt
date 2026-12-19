@@ -271,6 +271,7 @@ internal class UsbModel @JvmOverloads constructor(
 
     fun save(
         session: Connection, reading: Reading, edited: List<Band>, preampTenths: Int, slot: Int,
+        onDone: (Boolean) -> Unit = {},
     ) {
         if (current !== session || session.reading !== reading || session.writing) return
         val skipVerification = AppStores.settingsOrNull()?.verifyWrites == false
@@ -282,6 +283,7 @@ internal class UsbModel @JvmOverloads constructor(
             )
             main.post {
                 if (current !== session) return@post
+                onDone(true)
                 if (session.dac.restart && !skipVerification) {
                     disconnect("RAM verified before restart. Reconnect to check the saved EQ. " +
                         verified.warnings.joinToString(" "))

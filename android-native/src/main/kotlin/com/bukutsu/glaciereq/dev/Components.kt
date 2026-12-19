@@ -180,6 +180,7 @@ internal fun ResponseGraph(
     dac: Dac?,
     selected: Int,
     canvasModifier: Modifier = Modifier.fillMaxWidth().height(168.dp),
+    interactive: Boolean = true,
     onSelectBand: (Int) -> Unit,
     snapFrequency: Boolean = false,
     onBeginBandDrag: () -> Unit = {},
@@ -225,9 +226,9 @@ internal fun ResponseGraph(
                 .clearAndSetSemantics {
                     contentDescription = "Frequency response graph. ${bands.size} bands, preamp " +
                         "${Parameter.Gain.format(preampTenths)} dB${if (bypassed) ", bypassed" else ""}. " +
-                        "Drag a band point to move it. Precise values are in the band controls below the graph."
+                        (if (interactive) "Drag a band point to move it. Precise values are in the band controls below the graph." else "Read-only preview.")
                 }
-                .pointerInput(Unit) {
+                .then(if (interactive) Modifier.pointerInput(Unit) {
                     detectTapGestures { offset ->
                         val left = 44.dp.toPx()
                         val plotWidth = (size.width - left - 6.dp.toPx()).coerceAtLeast(1f)
@@ -241,8 +242,8 @@ internal fun ResponseGraph(
                         }
                         if (best >= 0) onSelectBand(best)
                     }
-                }
-                .pointerInput(Unit) {
+                } else Modifier)
+                .then(if (interactive) Modifier.pointerInput(Unit) {
                     var startBand: Band? = null
                     var startX = 0f
                     var startY = 0f
@@ -318,7 +319,7 @@ internal fun ResponseGraph(
                         if (newBand != bandsState.getOrNull(index)) onBandDragLive(index, newBand)
                         change.consume()
                     }
-                },
+                } else Modifier),
         ) {
             val left = 44.dp.toPx()
             val right = size.width - 6.dp.toPx()
@@ -364,11 +365,13 @@ internal fun ResponseGraph(
                 }
                 drawPath(path, color, style = Stroke(width, pathEffect = pathEffect))
             }
+            drawContext.canvas.nativeCanvas.save()
+            drawContext.canvas.nativeCanvas.clipRect(left, top, right, bottom)
             if (response != null && !bypassed) {
                 stroke(List(points) { graphFreq(it, points) to shape[it] }, colors.primary, 3.dp.toPx())
             }
             curves.filter { it.visible }.forEachIndexed { curveIndex, curve ->
-                val color = palette[(curveIndex + 1) % palette.size]
+                val color = palette[curve.name.hashCode().mod(palette.size - 1) + 1]
                 if (curve.kind == CurveKind.MEASUREMENT) {
                     stroke(curve.points.map { it.first to it.second.toFloat() }, color, 1.5.dp.toPx(), PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
                     if (response != null && !bypassed) {
@@ -403,6 +406,7 @@ internal fun ResponseGraph(
                     drawContext.canvas.nativeCanvas.drawText(text, tx, ty, labelPaint)
                 }
             }
+            drawContext.canvas.nativeCanvas.restore()
         }
     }
 }

@@ -381,8 +381,9 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                 saveConfirm = false
                 val reading = session.reading
                 if (reading != null) {
-                    usb.save(session, reading, editor.bands, editor.preampTenths, slot)
-                    editor.markSaved(editor.profileName)
+                    usb.save(session, reading, editor.bands, editor.preampTenths, slot) { success ->
+                        if (success) editor.markSaved(editor.profileName)
+                    }
                 }
             },
         )

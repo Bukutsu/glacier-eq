@@ -83,7 +83,8 @@ internal fun EqScreen(
 
     LaunchedEffect(session?.reading) {
         val reading = session?.reading ?: return@LaunchedEffect
-        if (editor.bands != reading.bands || editor.preampTenths != reading.preampTenths) {
+        if (editor.lastEqReading !== reading) {
+            editor.lastEqReading = reading
             editor.loadReading(reading)
         }
     }
@@ -139,14 +140,13 @@ internal fun EqScreen(
             Spacer(Modifier.width(4.dp))
             Slider(
                 value = preampSlider,
-                onValueChange = { preampSlider = it; preampDragging = true },
+                onValueChange = { if (!preampDragging) { preampDragging = true; editor.beginTransientEdit() }; preampSlider = it; editor.editPreampLive((preampRange.first + it * (preampRange.last - preampRange.first)).toInt()) },
                 onValueChangeFinished = {
                     preampDragging = false
                     val ticks = (preampRange.first +
                         preampSlider * (preampRange.last - preampRange.first)).toInt()
-                    editor.setPreamp(
-                        if (integerPreamp) (ticks / 10) * 10 else ticks.coerceIn(preampRange),
-                    )
+                    editor.editPreampLive(if (integerPreamp) (ticks / 10) * 10 else ticks.coerceIn(preampRange))
+                    editor.endTransientEdit()
                 },
                 valueRange = 0f..1f,
                 modifier = Modifier.weight(1f).semantics {
@@ -255,19 +255,19 @@ internal fun EqScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PreampSection(Modifier.weight(1f))
                 Spacer(Modifier.width(12.dp))
-                Text("Bypass", style = MaterialTheme.typography.labelLarge,
+                Text("Flat", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(4.dp))
                 Switch(
                     checked = editor.bypassed,
                     onCheckedChange = { editor.updateBypassed(it) },
-                    modifier = Modifier.semantics { contentDescription = "Bypass EQ" },
+                    modifier = Modifier.semantics { contentDescription = "Show flat response" },
                 )
             }
             if (editor.curves.isNotEmpty()) {
                 AssistChip(
                     onClick = { curvesDialog = true },
-                    label = { Text("${editor.curves.size} overlays") },
+                    label = { Text("${editor.curves.count { it.visible }} overlays") },
                     modifier = Modifier.semantics { contentDescription = "Curves and overlays" },
                 )
             }
@@ -353,17 +353,6 @@ internal fun EqScreen(
                     }
                     DropdownMenu(expanded = bandMenu, onDismissRequest = { bandMenu = false }) {
                         DropdownMenuItem(
-                            text = { Text("Undo") },
-                            enabled = editor.canUndo,
-                            onClick = { bandMenu = false; editor.undo() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Redo") },
-                            enabled = editor.canRedo,
-                            onClick = { bandMenu = false; editor.redo() },
-                        )
-                        HorizontalDivider()
-                        DropdownMenuItem(
                             text = { Text("Reset band") },
                             onClick = { bandMenu = false; editor.resetBand(selected) },
                         )
@@ -372,50 +361,17 @@ internal fun EqScreen(
                             enabled = editor.bands.size > 1,
                             onClick = { bandMenu = false; editor.removeBand(selected) },
                         )
-                        if (session != null) {
-                            DropdownMenuItem(
-                                text = { Text("Read EQ from DAC") },
-                                enabled = !session.writing,
-                                onClick = { bandMenu = false; usb.reread(session) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Disconnect") },
-                                enabled = !session.writing,
-                                onClick = { bandMenu = false; usb.disconnect() },
-                            )
-                        }
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text("Import EQ…") },
-                            onClick = { bandMenu = false; importDialog = true },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Copy EQ text") },
-                            onClick = {
-                                bandMenu = false
-                                clipboard.setText(AnnotatedString(editor.toJson()))
-                                editor.updateMessage("EQ text copied to the clipboard.")
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Save EQ file") },
-                            onClick = { bandMenu = false; exportFile(editor.toJson()) },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Curves & overlays") },
-                            onClick = { bandMenu = false; curvesDialog = true },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Reset EQ…") },
-                            onClick = { bandMenu = false; resetConfirm = true },
-                        )
                     }
                 }
             }
 
-            BandControls(band, dac, snapFrequency = settings?.snapIso != false) {
-                editor.editBand(selected, it)
-            }
+            BandControls(
+                band, dac, snapFrequency = settings?.snapIso != false,
+                onChange = { editor.editBand(selected, it) },
+                onBeginEdit = { editor.beginTransientEdit() },
+                onLiveEdit = { editor.editBandLive(selected, it) },
+                onEndEdit = { editor.endTransientEdit() },
+            )
             if (dac != null && !dac.perBand) {
                 Text("This DAC has no per-band enable; a disabled band is sent with 0 dB gain.",
                     style = MaterialTheme.typography.bodySmall,

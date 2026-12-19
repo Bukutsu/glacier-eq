@@ -2,6 +2,11 @@ package com.bukutsu.glaciereq.dev
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.Canvas
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -254,9 +259,12 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
     val tuningScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var showTargetSheet by remember { mutableStateOf(false) }
-    LaunchedEffect(measurementName, targetName, maxBands, stepsIndex, smoothIndex, rateIndex) {
+    LaunchedEffect(measurementName, targetName, bands, stepsIndex, smoothIndex, rateIndex) {
         editor.tuningGenerated = null
+        editor.tuningToken++
     }
+
+    BackHandler(enabled = showSearch) { showSearch = false }
 
     if (showSearch) {
         Column(Modifier.fillMaxSize()) {
@@ -269,7 +277,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                 },
             )
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState())
+                Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -539,6 +547,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                 dac = dac,
                 selected = -1,
                 canvasModifier = Modifier.fillMaxSize(),
+                interactive = false,
                 onSelectBand = {},
                 snapFrequency = false,
                 onBeginBandDrag = {},
@@ -551,6 +560,17 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
                 )
+            }
+        }
+        if (measurement != null) {
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LegendSwatch("Measured", dashed = false, dotted = false)
+                if (editor.tuningGenerated != null) LegendSwatch("Predicted", dashed = true, dotted = false)
+                LegendSwatch("Target", dashed = false, dotted = true)
             }
         }
         Column(
@@ -648,7 +668,8 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
             }
             Spacer(Modifier.height(16.dp))
         }
-        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 3.dp) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 3.dp,
+            modifier = Modifier.navigationBarsPadding()) {
             Row(
                 Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -696,7 +717,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
 
     if (showTargetSheet) {
         ModalBottomSheet(onDismissRequest = { showTargetSheet = false }) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text("Choose target", style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold)
                 targets.forEach { curve ->
@@ -719,5 +740,28 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun LegendSwatch(label: String, dashed: Boolean, dotted: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(width = 22.dp, height = 8.dp)) {
+            val effect = when {
+                dotted -> PathEffect.dashPathEffect(floatArrayOf(2f, 6f))
+                dashed -> PathEffect.dashPathEffect(floatArrayOf(10f, 7f))
+                else -> null
+            }
+            drawLine(
+                color = Color(0xFFE8912D),
+                start = Offset(0f, size.height / 2),
+                end = Offset(size.width, size.height / 2),
+                strokeWidth = 2.dp.toPx(),
+                pathEffect = effect,
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

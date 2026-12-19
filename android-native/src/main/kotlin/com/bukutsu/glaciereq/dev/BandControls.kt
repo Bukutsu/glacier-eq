@@ -25,26 +25,34 @@ import kotlin.math.roundToInt
 @Composable
 internal fun BandControls(
     band: Band, dac: Dac?, snapFrequency: Boolean = false, onChange: (Band) -> Unit,
+    onBeginEdit: () -> Unit = {}, onLiveEdit: (Band) -> Unit = onChange, onEndEdit: () -> Unit = {},
 ) {
     val snap: (Int) -> Int = { if (snapFrequency) snapToIso(it) else it }
     Column {
-        Control(Parameter.Frequency, band.hz, dac?.frequency ?: Parameter.Frequency.range, logScale = true) {
-            onChange(band.copy(hz = snap(it)))
-        }
+        Control(Parameter.Frequency, band.hz, dac?.frequency ?: Parameter.Frequency.range, logScale = true,
+            onChange = { onChange(band.copy(hz = snap(it))) },
+            onDragStart = onBeginEdit,
+            onDragLive = { onLiveEdit(band.copy(hz = snap(it))) },
+            onDragEnd = onEndEdit)
         HorizontalDivider()
-        Control(Parameter.Gain, band.tenthsDb, dac?.gain ?: Parameter.Gain.range) {
-            onChange(band.copy(tenthsDb = it))
-        }
+        Control(Parameter.Gain, band.tenthsDb, dac?.gain ?: Parameter.Gain.range,
+            onChange = { onChange(band.copy(tenthsDb = it)) },
+            onDragStart = onBeginEdit,
+            onDragLive = { onLiveEdit(band.copy(tenthsDb = it)) },
+            onDragEnd = onEndEdit)
         HorizontalDivider()
-        Control(Parameter.Quality, band.hundredthsQ, dac?.quality ?: Parameter.Quality.range, logScale = true) {
-            onChange(band.copy(hundredthsQ = it))
-        }
+        Control(Parameter.Quality, band.hundredthsQ, dac?.quality ?: Parameter.Quality.range, logScale = true,
+            onChange = { onChange(band.copy(hundredthsQ = it)) },
+            onDragStart = onBeginEdit,
+            onDragLive = { onLiveEdit(band.copy(hundredthsQ = it)) },
+            onDragEnd = onEndEdit)
     }
 }
 
 @Composable
 private fun Control(
     parameter: Parameter, ticks: Int, limits: IntRange, logScale: Boolean = false, onChange: (Int) -> Unit,
+    onDragStart: () -> Unit = {}, onDragLive: (Int) -> Unit = {}, onDragEnd: () -> Unit = {},
 ) {
     var editing by rememberSaveable { mutableStateOf(false) }
     val value = "${parameter.format(ticks)} ${parameter.unit}".trimEnd()
@@ -81,8 +89,8 @@ private fun Control(
         }
         Slider(
             value = sliderValue,
-            onValueChange = { sliderValue = it; dragging = true },
-            onValueChangeFinished = { dragging = false; onChange(fromFraction(sliderValue)) },
+            onValueChange = { if (!dragging) { dragging = true; onDragStart() }; sliderValue = it; onDragLive(fromFraction(it)) },
+            onValueChangeFinished = { dragging = false; onDragEnd() },
             valueRange = 0f..1f,
             modifier = Modifier.fillMaxWidth().semantics {
                 contentDescription = "${parameter.label} slider"
