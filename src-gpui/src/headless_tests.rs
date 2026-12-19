@@ -204,7 +204,7 @@ fn headless_inner(cx: &mut TestAppContext) {
         // active selection with one bogus id that must be filtered out).
         std::fs::write(
             home.join("traces.json"),
-            "{\"measurements\":[{\"id\":\"seeded-m1\",\"name\":\"Seed Mic\",\"visible\":true,\"points\":[{\"freq\":20,\"db\":0},{\"freq\":1000,\"db\":1},{\"freq\":20000,\"db\":0}]}],\"userTargets\":[{\"id\":\"custom-target:seed\",\"name\":\"Seed Target\",\"points\":[{\"freq\":20,\"db\":0},{\"freq\":1000,\"db\":2},{\"freq\":20000,\"db\":0}]}],\"activeTargetIds\":[\"custom-target:seed\",\"bogus-id\"]}",
+            "{\"measurements\":[{\"id\":\"seeded-m1\",\"name\":\"Seed Mic\",\"visible\":true,\"points\":[{\"freq\":20,\"db\":0},{\"freq\":1000,\"db\":1},{\"freq\":20000,\"db\":0}]}],\"userTargets\":[{\"id\":\"custom-target:seed\",\"name\":\"Seed Target\",\"points\":[{\"freq\":20,\"db\":0},{\"freq\":1000,\"db\":2},{\"freq\":20000,\"db\":0}]}],\"activeTargetIds\":[\"custom-target:seed\",\"builtin-target:∆-harman-moa-2025\",\"bogus-id\"]}",
         )
         .expect("seed traces");
     }
@@ -274,6 +274,39 @@ fn headless_inner(cx: &mut TestAppContext) {
         seeded_present,
         "seeded measurement/target should load from traces.json"
     );
+    // Deleting the selected custom target adopts the surviving active
+    // builtin and persists the reconciled state.
+    for _ in 0..3 {
+        vcx.update(|window, app| {
+            window.render_frame(app);
+            window.scroll(
+                gpui_kit::ElementId::from("curves-popup"),
+                ScrollDelta::Pixels(point(px(0.), px(-900.))),
+                app,
+            );
+        });
+        draw(&mut vcx);
+    }
+    click_label(&mut vcx, "Delete Seed Target");
+    draw(&mut vcx);
+    let raw_after_delete =
+        std::fs::read_to_string(home.join("traces.json")).expect("read traces after delete");
+    assert!(
+        !raw_after_delete.contains("Seed Target")
+            && raw_after_delete.contains("builtin-target:∆-harman-moa-2025"),
+        "custom target removal should persist adopted fallback: {raw_after_delete}"
+    );
+    for _ in 0..3 {
+        vcx.update(|window, app| {
+            window.render_frame(app);
+            window.scroll(
+                gpui_kit::ElementId::from("curves-popup"),
+                ScrollDelta::Pixels(point(px(0.), px(900.))),
+                app,
+            );
+        });
+        draw(&mut vcx);
+    }
     click_label(&mut vcx, "Measurement: Seed Mic");
     draw(&mut vcx);
     let raw = std::fs::read_to_string(home.join("traces.json")).expect("read traces");

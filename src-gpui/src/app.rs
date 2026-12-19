@@ -2199,7 +2199,10 @@ impl GlacierApp {
         self.udev_status = settings::udev_status();
     }
 
-    pub(super) fn persist_traces(&self) -> Result<(), String> {
+    pub(super) fn persist_traces(&mut self) -> Result<(), String> {
+        // Every persisted library mutation supersedes an in-flight AutoEQ
+        // run (TS invalidates on measurements/targets/active changes).
+        self.tuning_request_seq = self.tuning_request_seq.wrapping_add(1);
         if self.traces_save_blocked {
             return Err("the damaged original has no backup and was kept".to_string());
         }

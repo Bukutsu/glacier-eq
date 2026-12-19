@@ -340,9 +340,9 @@ impl GlacierApp {
     }
 
     pub(super) fn clear_online_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.online.download_epoch = self.online.download_epoch.wrapping_add(1);
         match online_db::OnlineDatabase::clear_cache() {
             Ok(()) => {
+                self.online.download_epoch = self.online.download_epoch.wrapping_add(1);
                 self.online.downloaded = false;
                 self.online.database = None;
                 self.online.search_applied.clear();

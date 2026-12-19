@@ -297,11 +297,21 @@ impl GlacierApp {
         self.builtin_targets.retain(|target| target.id != id);
         self.active_target_ids.retain(|item| item != id);
         if self.tuning_target_id == id {
+            // Adopt the first surviving active target, else the first
+            // remaining target, so plotted and generated curves agree.
             self.tuning_target_id = self
                 .builtin_targets
-                .first()
+                .iter()
+                .find(|target| self.active_target_ids.contains(&target.id))
+                .or_else(|| self.builtin_targets.first())
                 .map(|target| target.id.clone())
                 .unwrap_or_default();
+        }
+        if self.active_target_ids.is_empty()
+            && self.tuning_reference_measurement().is_none()
+            && !self.tuning_target_id.is_empty()
+        {
+            self.active_target_ids = vec![self.tuning_target_id.clone()];
         }
         self.sync_tuning_target_select(window, cx);
         self.persist_traces_or_toast(cx);
