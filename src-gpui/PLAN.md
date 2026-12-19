@@ -145,8 +145,9 @@ around each of those failure modes instead of rediscovering them.
 
 - **Shared catalog/theme foundation**: `i18n.rs` loads all 8 shared locale
   catalogs (namespace keys, interpolation, plural rules, English fallback);
-  `scripts/gen_themes.py` generates `assets/glacier-themes.json` and
-  `src/themes.rs` from the TS CSS custom properties for all 8 desktop themes.
+  `assets/glacier-themes.json` and `src/themes.rs` are checked-in static theme
+  definitions mirrored from the TS CSS custom properties for all 8 desktop
+  themes (no generator step required).
   Theme selection updates both GPUI Kit controls and custom-painted surfaces,
   with Auto following window appearance. `settings.rs` reads/writes the same
   `settings.json` shape/location as Tauri (atomic write, lock, extra fields,

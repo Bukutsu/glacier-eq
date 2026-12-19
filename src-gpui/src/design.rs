@@ -3,10 +3,10 @@
 
 //! Glacier EQ visual tokens shared by the GPUI views.
 //!
-//! The active palette is generated from the TypeScript app's CSS custom
-//! properties by `scripts/gen_themes.py`. All custom-painted surfaces read
-//! from this palette so switching the theme updates both GPUI Kit controls and
-//! our own elements.
+//! The active palette is the static table in `src/themes.rs`, mirrored from
+//! the TypeScript app's CSS custom properties and the embedded GPUI theme JSON.
+//! All custom-painted surfaces read from this palette so switching the theme
+//! updates both GPUI Kit controls and our own elements.
 
 #![allow(dead_code)]
 
@@ -50,7 +50,7 @@ pub fn color(hex: u32) -> Hsla {
     rgb(hex).into()
 }
 
-/// Convert a generated 0xRRGGBBAA palette entry to an HSLA color.
+/// Convert a 0xRRGGBBAA palette entry to an HSLA color.
 pub fn color_rgba(value: u32) -> Hsla {
     rgba(value).into()
 }
