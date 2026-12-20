@@ -612,15 +612,15 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                         onBandDragLive = { _, _ -> },
                         onEndBandDrag = {},
                     )
-                    if (measurement == null) {
-                        Text(
-                            "Choose a measurement to see its frequency response.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
-                        )
-                    }
                 }
-                if (measurement != null) {
+                if (measurement == null) {
+                    Text(
+                        "Choose a measurement to see its frequency response.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                } else {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp),
                             verticalAlignment = Alignment.CenterVertically) {

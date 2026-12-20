@@ -202,18 +202,15 @@ private fun ConnectedDevice(usb: UsbModel, session: Connection) {
             }
         }
     }
-    if (dac.simulated) {
-        Text("Simulation supports EQ read/write only. Sound controls need a real DAC.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-    } else {
-        Text("Changes apply to the DAC immediately.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp))
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-            DeviceControlsSection(usb, session, refreshSignal = controlsRefresh) { firmware = it }
-        }
+    Text(
+        if (dac.simulated) "Simulated controls are mocked locally; nothing is sent to a DAC."
+        else "Changes apply to the DAC immediately.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp),
+    )
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        DeviceControlsSection(usb, session, refreshSignal = controlsRefresh) { firmware = it }
     }
 
     ListItem(

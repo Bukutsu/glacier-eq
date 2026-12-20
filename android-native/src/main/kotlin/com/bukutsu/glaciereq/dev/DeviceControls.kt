@@ -49,6 +49,57 @@ private fun PresetSlider(
     }
 }
 
+/**
+ * Mocked Walkplay sound controls for the simulated DAC: same controls as the
+ * hardware branch, but backed by local state only. No reads or writes are
+ * sent anywhere; this exists so demo builds can show the full Device page.
+ */
+@Composable
+private fun SimulatedControls(session: Connection) {
+    var filterMode by remember(session.id) { mutableStateOf("FAST-LL") }
+    var classAb by remember(session.id) { mutableStateOf(false) }
+    var highGain by remember(session.id) { mutableStateOf(false) }
+    var balance by remember(session.id) { mutableIntStateOfCompat(0) }
+    var mic by remember(session.id) { mutableIntStateOfCompat(0) }
+    val filterModes = listOf("FAST-LL", "FAST-PC", "Slow-LL", "Slow-PC", "NON-OS")
+    val filterLabels = listOf(
+        "Fast roll-off, low latency", "Fast roll-off, phase compensated",
+        "Slow roll-off, low latency", "Slow roll-off, phase compensated", "Non-oversampling",
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AdaptiveChoice(
+            "Reconstruction filter", filterLabels,
+            filterModes.indexOf(filterMode).coerceAtLeast(0),
+        ) { filterMode = filterModes[it] }
+        AdaptiveChoice("Amplifier", listOf("Class H", "Class AB"), if (classAb) 1 else 0) {
+            classAb = it == 1
+        }
+        AdaptiveChoice("Gain", listOf("Low", "High"), if (highGain) 1 else 0) {
+            highGain = it == 1
+        }
+        PresetSlider(
+            label = "Channel balance",
+            value = balance.toFloat(),
+            range = -10f..10f,
+            steps = 19,
+            valueText = { v -> when {
+                v.toInt() == 0 -> "Center (0)"
+                v > 0 -> "Right +" + v.toInt()
+                else -> "Left +" + (-v).toInt()
+            } },
+            enabled = true,
+        ) { balance = it.toInt() }
+        PresetSlider(
+            label = "Microphone sidetone",
+            value = mic.toFloat(),
+            range = -15f..15f,
+            steps = 29,
+            valueText = { v -> v.toInt().toString() + " dB" },
+            enabled = true,
+        ) { mic = it.toInt() }
+    }
+}
+
 @Composable
 internal fun DeviceControlsSection(
     usb: UsbModel, session: Connection,
@@ -138,8 +189,12 @@ internal fun DeviceControlsSection(
         }
     }
 
-    LaunchedEffect(session.id) { refresh() }
-    LaunchedEffect(refreshSignal) { if (refreshSignal > 0) refresh() }
+    LaunchedEffect(session.id) { if (!dac.simulated) refresh() }
+    LaunchedEffect(refreshSignal) { if (refreshSignal > 0 && !dac.simulated) refresh() }
+    if (dac.simulated) {
+        SimulatedControls(session)
+        return
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
 
