@@ -324,6 +324,7 @@
     "searching": "Buscando…",
     "adding": "Adicionando…",
     "downloadProgress": "Baixando… {{percent}}%",
+    "downloadingIndex": "Baixando o banco de dados de medições…",
     "clearCacheMessage": "Limpar o banco de dados de medições em cache (~16 MB)?",
     "loadingIndex": "Carregando o índice de busca…",
     "limitedMatches": "Exibindo {{shown}} de {{total}} resultados. Refine a busca para ver mais.",

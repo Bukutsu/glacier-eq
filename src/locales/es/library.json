@@ -324,6 +324,7 @@
     "searching": "Buscando…",
     "adding": "Añadiendo…",
     "downloadProgress": "Descargando… {{percent}}%",
+    "downloadingIndex": "Descargando la base de datos de mediciones…",
     "clearCacheMessage": "¿Borrar la base de datos de mediciones en caché (~16 MB)?",
     "loadingIndex": "Cargando índice de búsqueda…",
     "limitedMatches": "Se muestran {{shown}} de {{total}} coincidencias. Precisa la búsqueda para ver más.",
