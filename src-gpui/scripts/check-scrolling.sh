@@ -34,7 +34,9 @@ if [ -n "$files" ]; then
             for (i = 1; i <= NR; i++) {
                 if (index(lines[i], "overflow_y_scroll(") || index(lines[i], "overflow_x_scroll(") || index(lines[i], "overflow_scroll(")) {
                     ok = 0
-                    for (j = i; j <= i + 40 && j <= NR; j++) {
+                    # Window covers containers whose rows are built between
+                    # the scroll div and its scrollbar overlay (diagnostics log).
+                    for (j = i; j <= i + 100 && j <= NR; j++) {
                         if (lines[j] ~ /vertical_scrollbar|horizontal_scrollbar/) { ok = 1 }
                     }
                     if (!ok) {

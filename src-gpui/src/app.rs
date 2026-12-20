@@ -410,6 +410,8 @@ pub struct GlacierApp {
     compare_pending_end: bool,
     compare_focus: FocusHandle,
     debug_auto_discard: bool,
+    op_progress: Option<std::sync::Arc<crate::hardware::OpProgress>>,
+    op_progress_text: Option<(String, f32)>,
     graph_hover: Option<(usize, Point<Pixels>)>,
     udev_status: settings::UdevStatus,
     udev_note: Option<String>,
@@ -1090,6 +1092,8 @@ impl GlacierApp {
             compare_pending_end: false,
             compare_focus: cx.focus_handle(),
             debug_auto_discard: false,
+            op_progress: None,
+            op_progress_text: None,
             graph_hover: None,
             udev_status: settings::udev_status(),
             udev_note: None,
@@ -2333,6 +2337,90 @@ impl GlacierApp {
             });
         })
         .detach();
+    }
+
+    fn begin_op_progress(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> std::sync::Arc<crate::hardware::OpProgress> {
+        let progress = std::sync::Arc::new(crate::hardware::OpProgress::new());
+        self.op_progress = Some(progress.clone());
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+                let snapshot = this.read_with(cx, |this, _| {
+                    this.op_progress.as_ref().map(|shared| shared.snapshot())
+                });
+                let Ok(Some((message, fraction))) = snapshot else {
+                    break;
+                };
+                let _ = this.update(cx, |this, cx| {
+                    let localized = this.localize_op_progress(&message);
+                    let next = (localized, fraction);
+                    if this.op_progress_text.as_ref() != Some(&next) {
+                        this.op_progress_text = Some(next);
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+        progress
+    }
+
+    fn end_op_progress(
+        &mut self,
+        progress: &std::sync::Arc<crate::hardware::OpProgress>,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .op_progress
+            .as_ref()
+            .is_some_and(|current| std::sync::Arc::ptr_eq(current, progress))
+        {
+            self.op_progress = None;
+            self.op_progress_text = None;
+            cx.notify();
+        }
+    }
+
+    fn localize_op_progress(&self, message: &str) -> String {
+        match message {
+            "Preparing EQ read…" => self.t("device:pullEq.preparingEqRead").to_string(),
+            "Reading device preamp…" => self.t("device:pullEq.readingDevicePreamp").to_string(),
+            "Read complete" => self.t("device:pullEq.readComplete").to_string(),
+            "Preparing EQ write…" => self.t("device:pullEq.preparingEqWrite").to_string(),
+            "Writing preamp…" => self.t("device:pullEq.writingPreamp").to_string(),
+            "Saving EQ to DAC…" => self.t("device:pullEq.savingEqToDac").to_string(),
+            "Saving EQ to DAC (restart expected)…" => {
+                self.t("device:progress.savingRestarting").to_string()
+            }
+            "Write complete" => self.t("device:pullEq.writeComplete").to_string(),
+            "Temporary EQ applied" => self
+                .t("device:applyProfileToRam.temporaryEqApplied")
+                .to_string(),
+            _ => {
+                let band = |prefix: &str, key: &str| -> Option<String> {
+                    let rest = message.strip_prefix(prefix)?;
+                    let (index, total) = rest.trim().split_once('/')?;
+                    Some(
+                        self.tr_args(
+                            key,
+                            &[
+                                ("index", index.trim()),
+                                ("total", total.trim().trim_end_matches('…')),
+                            ],
+                        )
+                        .to_string(),
+                    )
+                };
+                band("Reading band ", "device:progress.readingBand")
+                    .or_else(|| band("Writing band ", "device:progress.writingBand"))
+                    .unwrap_or_else(|| message.to_string())
+            }
+        }
     }
 
     pub(super) fn show_toast(
@@ -5109,6 +5197,34 @@ impl GlacierApp {
             )
     }
 
+    fn header_progress_bar(&self) -> AnyElement {
+        if self.op_progress.is_none() && !self.hardware_busy {
+            return div().into_any_element();
+        }
+        let (label, fraction) = match &self.op_progress_text {
+            Some((message, fraction)) => (message.clone(), Some(*fraction)),
+            None => (self.t("shell:header.operationProgress").to_string(), None),
+        };
+        v_flex()
+            .id("header-progress")
+            .absolute()
+            .bottom(px(0.))
+            .left(px(0.))
+            .w_full()
+            .h(px(2.))
+            .bg(design::accent())
+            .overflow_hidden()
+            .role(Role::Status)
+            .aria_label(SharedString::from(label))
+            .child(
+                div()
+                    .h_full()
+                    .w(relative(fraction.unwrap_or(0.4)))
+                    .bg(design::primary()),
+            )
+            .into_any_element()
+    }
+
     fn render_header(&self, cx: &mut Context<Self>) -> Div {
         let muted = design::muted();
         let foreground = design::text();
@@ -5288,6 +5404,7 @@ impl GlacierApp {
         }
 
         h_flex()
+            .relative()
             .w_full()
             .h(px(76.))
             .flex_shrink_0()
@@ -5357,6 +5474,7 @@ impl GlacierApp {
                     ),
             )
             .child(toolbar)
+            .child(self.header_progress_bar())
     }
 
     fn render_graph_card(&self, cx: &mut Context<Self>) -> Div {

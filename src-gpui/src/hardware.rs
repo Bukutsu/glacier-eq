@@ -250,8 +250,54 @@ pub fn probe(identity: &DeviceIdentity) -> Result<(), String> {
     Ok(())
 }
 
+/// Shared progress sink for long device operations (core emits English
+/// phase/band messages with a 0..1 fraction; UI localizes at its boundary).
+#[derive(Default)]
+pub struct OpProgress {
+    fraction: std::sync::atomic::AtomicU32,
+    message: std::sync::Mutex<String>,
+}
+
+impl OpProgress {
+    pub fn new() -> Self {
+        Self {
+            fraction: std::sync::atomic::AtomicU32::new(0f32.to_bits()),
+            message: std::sync::Mutex::new(String::new()),
+        }
+    }
+
+    fn set(&self, message: &str, fraction: f32) {
+        self.fraction
+            .store(fraction.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        if let Ok(mut slot) = self.message.lock() {
+            *slot = message.to_string();
+        }
+    }
+
+    pub fn snapshot(&self) -> (String, f32) {
+        let message = self
+            .message
+            .lock()
+            .map(|slot| slot.clone())
+            .unwrap_or_default();
+        let fraction = f32::from_bits(self.fraction.load(Ordering::Relaxed));
+        (message, fraction)
+    }
+}
+
 fn with_session<T>(
     identity: &DeviceIdentity,
+    operation: impl FnOnce(
+        &mut DeviceSession<'_, BlockingIo<'_>>,
+        &'static DeviceProfile,
+    ) -> Result<T, String>,
+) -> Result<T, String> {
+    with_session_progress(identity, None, operation)
+}
+
+fn with_session_progress<T>(
+    identity: &DeviceIdentity,
+    progress: Option<std::sync::Arc<OpProgress>>,
     operation: impl FnOnce(
         &mut DeviceSession<'_, BlockingIo<'_>>,
         &'static DeviceProfile,
@@ -263,16 +309,24 @@ fn with_session<T>(
         device: &hid,
         protocol: profile.protocol,
     };
-    let mut progress = |_message: &str, _percentage: f32| {};
+    let mut progress_cb = move |message: &str, percentage: f32| {
+        if let Some(shared) = &progress {
+            shared.set(message, percentage);
+        }
+    };
     let seed = NONCE.load(Ordering::Relaxed);
-    let mut session = DeviceSession::with_progress_and_nonce(&mut io, profile, &mut progress, seed);
+    let mut session =
+        DeviceSession::with_progress_and_nonce(&mut io, profile, &mut progress_cb, seed);
     let result = operation(&mut session, profile);
     NONCE.store(session.filter_nonce(), Ordering::Relaxed);
     result
 }
 
-pub fn read_eq(identity: &DeviceIdentity) -> Result<(PEQData, Vec<String>), String> {
-    with_session(identity, |session, _profile| {
+pub fn read_eq(
+    identity: &DeviceIdentity,
+    progress: Option<std::sync::Arc<OpProgress>>,
+) -> Result<(PEQData, Vec<String>), String> {
+    with_session_progress(identity, progress, |session, _profile| {
         glacier_core::device::block_on(session.read_eq())
     })
 }
@@ -283,8 +337,9 @@ pub fn persistent_push(
     skip_verification: bool,
     melody_slot: Option<u8>,
     fiio_slot: Option<u8>,
+    progress: Option<std::sync::Arc<OpProgress>>,
 ) -> Result<PushOutcome, String> {
-    with_session(identity, |session, profile| {
+    with_session_progress(identity, progress, |session, profile| {
         if let Some(slot) = fiio_slot {
             session.set_fiio_write_slot(slot)?;
         } else if let Some(slot) = melody_slot {
