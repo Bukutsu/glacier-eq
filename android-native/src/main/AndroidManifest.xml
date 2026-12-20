@@ -1,0 +1,34 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <application android:enableOnBackInvokedCallback="true"
+        android:name=".GlacierApplication"
+        android:icon="@mipmap/ic_launcher"
+        android:label="Glacier EQ Dev"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Disabled until the user turns on "Open when a DAC is plugged in". -->
+        <activity-alias
+            android:name=".UsbAttachAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".MainActivity"
+            android:label="Glacier EQ Dev">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.device_filter"
+                android:resource="@xml/device_filter" />
+        </activity-alias>
+    </application>
+</manifest>

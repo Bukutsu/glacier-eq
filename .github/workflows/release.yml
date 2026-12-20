@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -875,6 +876,109 @@ jobs:
           path: glacier-eq_v*_android-arm64.apk
           if-no-files-found: error
 
+  native-android:
+    name: Native Android APK (signed rehearsal)
+    # Manual dispatch only: proves the release key signs the native app and
+    # publishes a build artifact for the owner to rehearse the in-place
+    # upgrade. It never joins the production release job below.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/26.1.10909125
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c
+        with:
+          distribution: "zulu"
+          java-version: "17"
+
+      - name: Cache Android SDK and NDK
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            /usr/local/lib/android/sdk/ndk/26.1.10909125
+            /usr/local/lib/android/sdk/platforms/android-36
+          key: android-sdk-ndk-26.1.10909125-platform-36-${{ runner.os }}
+
+      - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb
+        with:
+          cache-read-only: false
+
+      - name: Install pinned Android NDK + platform
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)"
+          if [ -z "${SDKMANAGER:-}" ] || [ ! -x "$SDKMANAGER" ]; then echo "No sdkmanager found"; exit 1; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          [ -d "$ANDROID_HOME/ndk/26.1.10909125" ] || "$SDKMANAGER" "ndk;26.1.10909125"
+          [ -d "$ANDROID_HOME/platforms/android-36" ] || "$SDKMANAGER" "platforms;android-36"
+          test -d "$ANDROID_HOME/ndk/26.1.10909125"
+          test -d "$ANDROID_HOME/platforms/android-36"
+
+      - name: Install Rust Android targets
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - uses: swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
+        with:
+          workspaces: "android-native/bridge -> target"
+          shared-key: "native-android"
+
+      - name: Setup Android keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          set -e
+          umask 077
+          mkdir -p android-native
+          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -n "${KEYSTORE_PASSWORD:-}" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android-native/glacier-eq.keystore
+            echo "storePassword=$KEYSTORE_PASSWORD" > android-native/keystore.properties
+            echo "keyPassword=$KEYSTORE_PASSWORD" >> android-native/keystore.properties
+            echo "keyAlias=glacier-eq" >> android-native/keystore.properties
+            echo "storeFile=glacier-eq.keystore" >> android-native/keystore.properties
+            chmod 600 android-native/glacier-eq.keystore android-native/keystore.properties
+          else
+            echo "KEYSTORE_BASE64 and KEYSTORE_PASSWORD secrets are required for the signed native APK" >&2
+            exit 1
+          fi
+
+      - name: Build signed native APK
+        working-directory: android-native
+        run: ./gradlew --max-workers=4 --console=plain assembleRelease
+
+      - name: Verify and collect APK artifact
+        run: |
+          set -euo pipefail
+          apk="$(find android-native/build/outputs/apk/release -maxdepth 1 -name '*.apk' ! -name '*unsigned*' -print -quit)"
+          [ -n "$apk" ] || { echo "No signed APK found"; exit 1; }
+          metadata="$(dirname "$apk")/output-metadata.json"
+          version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["elements"][0]["versionName"])' "$metadata")"
+          apksigner_path="$(command -v apksigner || true)"
+          if [ -z "$apksigner_path" ] || [ ! -x "$apksigner_path" ]; then
+            apksigner_path="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print 2>/dev/null | sort -V | tail -1)"
+          fi
+          aapt_path="$(find "$ANDROID_HOME/build-tools" -type f -name aapt -print 2>/dev/null | sort -V | tail -1)"
+          "$apksigner_path" verify --verbose "$apk"
+          "$aapt_path" dump badging "$apk" | head -5
+          "$aapt_path" dump badging "$apk" | grep -q "package: name='com.bukutsu.glaciereq'"
+          "$aapt_path" dump badging "$apk" | grep -q "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86_64'"
+          cp "$apk" "glacier-eq-native_v${version}_android.apk"
+          sha256sum "glacier-eq-native_v${version}_android.apk"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: glacier-eq-native-apk
+          path: glacier-eq-native_v*_android.apk
+          if-no-files-found: error
   release:
     name: Create release and upload assets
     # The builds no longer wait on `verify`, so require it here: this is the

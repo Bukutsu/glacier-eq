@@ -52,6 +52,7 @@ import { useTraces } from "@/features/traces/hooks/useTraces";
 
 import { profileIdentityKey } from "@/features/profiles/lib/profileIdentity";
 import { readLocalStorage } from "@/lib/safeStorage";
+import { exportLegacyWebviewData } from "@/lib/legacyWebviewExport";
 
 import { AppEffects } from "./components/AppEffects";
 import { DesktopWorkspace } from "./components/DesktopWorkspace";
@@ -101,6 +102,10 @@ function App() {
     selectTab: handleSelectWorkspaceTab,
   } = navigation;
   const isAndroid = isAndroidDevice();
+  // One-time hand-off for the native Android app; no-op on the web build.
+  useEffect(() => {
+    void exportLegacyWebviewData();
+  }, []);
   const {
     dispatchConnection,
     devices,

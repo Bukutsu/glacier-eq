@@ -21,6 +21,7 @@ mod diagnostics;
 mod fsutil;
 #[cfg(target_os = "linux")]
 pub mod hid_helper;
+mod legacy_export;
 mod profiles;
 mod settings;
 mod state;
@@ -597,6 +598,7 @@ pub fn run() {
             udev::uninstall_udev_rules,
             updater::get_update_support,
             updater::restart_app,
+            legacy_export::export_legacy_webview_data,
             open_text_file_dialog,
             save_text_file_dialog,
             read_text_file,
