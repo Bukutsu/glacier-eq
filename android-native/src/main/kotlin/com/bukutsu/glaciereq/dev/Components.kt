@@ -638,7 +638,7 @@ internal fun BandPicker(bands: List<Band>, selected: Int, onSelect: (Int) -> Uni
                             "${index + 1}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (active) colors.onPrimary else colors.onSurface,
+                            color = if (active) colors.onPrimaryContainer else colors.onSurface,
                         )
                         Text(
                             if (band.hz >= 1000) {
@@ -648,7 +648,7 @@ internal fun BandPicker(bands: List<Band>, selected: Int, onSelect: (Int) -> Uni
                                 "${band.hz} Hz"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (active) colors.onPrimary else colors.onSurfaceVariant,
+                            color = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
                         )
                     }
                 }
