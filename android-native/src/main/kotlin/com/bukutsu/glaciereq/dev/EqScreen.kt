@@ -412,78 +412,78 @@ internal fun EqScreen(
      */
     @Composable
     fun CompareHoldButton() {
-        val connected = session ?: return
-                if (session != null) {
-                    val livePlaying = settings?.liveApply == true
-                    val canCompare = dac?.supportsRamApply == true && !session.writing &&
-                        (livePlaying || session.reading != null)
-                    val heldState by rememberUpdatedState(compareHeld)
-                    DisposableEffect(session.id) {
-                        onDispose {
-                            if (heldState) {
-                                compareHeld = false
-                                usb.endCompare(session)
+val connected = session ?: return
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        val livePlaying = settings?.liveApply == true
+        val canCompare = dac?.supportsRamApply == true && !connected.writing &&
+            (livePlaying || connected.reading != null)
+        val heldState by rememberUpdatedState(compareHeld)
+        DisposableEffect(connected.id) {
+            onDispose {
+                if (heldState) {
+                    compareHeld = false
+                    usb.endCompare(connected)
+                }
+            }
+        }
+        OutlinedButton(
+            onClick = {},
+            enabled = canCompare || compareHeld,
+            modifier = Modifier.fillMaxWidth()
+                .semantics { contentDescription = resString(context, R.string.sem_hold_to_compare) }
+                .pointerInput(connected.id, canCompare) {
+                    // Manual press tracking: consume the gesture until
+                    // release so sheet scrolling cannot cancel the hold
+                    // and strand the DAC bypassed.
+                    awaitPointerEventScope {
+                        while (true) {
+                            val down = awaitPointerEvent(PointerEventPass.Initial)
+                                .changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
+                            down.consume()
+                            val playing = if (livePlaying) {
+                                editor.toJson()
+                            } else {
+                                connected.reading?.encode(connected.reading!!.bands, connected.reading!!.preampTenths)
+                            }
+                            if (canCompare && !compareHeld && playing != null) {
+                                compareHeld = true
+                                usb.startCompare(connected, playing)
+                                try {
+                                    while (true) {
+                                        val change = awaitPointerEvent(PointerEventPass.Initial)
+                                            .changes.firstOrNull { it.id == down.id }
+                                        if (change == null || (!change.pressed && change.previousPressed)) {
+                                            change?.consume()
+                                            break
+                                        }
+                                        change.consume()
+                                    }
+                                } finally {
+                                    compareHeld = false
+                                    usb.endCompare(connected)
+                                }
+                            } else {
+                                while (true) {
+                                    val up = awaitPointerEvent(PointerEventPass.Initial)
+                                        .changes.firstOrNull { it.id == down.id }
+                                    if (up == null || (!up.pressed && up.previousPressed)) break
+                                }
                             }
                         }
                     }
-                    OutlinedButton(
-                        onClick = {},
-                        enabled = canCompare || compareHeld,
-                        modifier = Modifier.fillMaxWidth()
-                            .semantics { contentDescription = resString(context, R.string.sem_hold_to_compare) }
-                            .pointerInput(session.id, canCompare) {
-                                // Manual press tracking: consume the gesture until
-                                // release so sheet scrolling cannot cancel the hold
-                                // and strand the DAC bypassed.
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        val down = awaitPointerEvent(PointerEventPass.Initial)
-                                            .changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
-                                        down.consume()
-                                        val playing = if (livePlaying) {
-                                            editor.toJson()
-                                        } else {
-                                            session.reading?.encode(session.reading!!.bands, session.reading!!.preampTenths)
-                                        }
-                                        if (canCompare && !compareHeld && playing != null) {
-                                            compareHeld = true
-                                            usb.startCompare(session, playing)
-                                            try {
-                                                while (true) {
-                                                    val change = awaitPointerEvent(PointerEventPass.Initial)
-                                                        .changes.firstOrNull { it.id == down.id }
-                                                    if (change == null || (!change.pressed && change.previousPressed)) {
-                                                        change?.consume()
-                                                        break
-                                                    }
-                                                    change.consume()
-                                                }
-                                            } finally {
-                                                compareHeld = false
-                                                usb.endCompare(session)
-                                            }
-                                        } else {
-                                            while (true) {
-                                                val up = awaitPointerEvent(PointerEventPass.Initial)
-                                                    .changes.firstOrNull { it.id == down.id }
-                                                if (up == null || (!up.pressed && up.previousPressed)) break
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                        colors = if (compareHeld) ButtonDefaults.outlinedButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        ) else ButtonDefaults.outlinedButtonColors(),
-                    ) {
-                        Text(if (compareHeld) "Comparing — filters off" else "Hold to compare")
-                    }
-                    if (dac != null && !dac.supportsRamApply) {
-                        Text(appString(R.string.compare_needs_a_dac_with_ram_apply),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                },
+            colors = if (compareHeld) ButtonDefaults.outlinedButtonColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+            ) else ButtonDefaults.outlinedButtonColors(),
+        ) {
+            Text(if (compareHeld) "Comparing — filters off" else "Hold to compare")
+        }
+        if (dac != null && !dac.supportsRamApply) {
+            Text(appString(R.string.compare_needs_a_dac_with_ram_apply),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        }
     }
 
     @Composable
@@ -502,7 +502,7 @@ internal fun EqScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(12.dp))
                     var typeMenu by remember { mutableStateOf(false) }
-                    Box(Modifier.weight(1f, fill = false)) {
+                    Box {
                         OutlinedButton(
                             onClick = { typeMenu = true },
                             modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_filter_type) },
@@ -533,16 +533,7 @@ internal fun EqScreen(
                             modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_enable_band, selected + 1) },
                         )
                     }
-                    if (onToggleSheet != null) {
-                        IconButton(
-                            onClick = onToggleSheet,
-                            modifier = Modifier.semantics {
-                                contentDescription = if (expanded) resString(context, R.string.sem_collapse_band_controls) else resString(context, R.string.sem_expand_band_controls)
-                            },
-                        ) {
-                            Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null)
-                        }
-                    }
+                    // No collapse arrow here: the sheet drags down to peek.
                     Box {
                         IconButton(onClick = { bandMenu = true },
                             modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_band_actions) }) {
@@ -619,7 +610,7 @@ internal fun EqScreen(
             }
             BottomSheetScaffold(
                 scaffoldState = sheetState,
-                sheetPeekHeight = 300.dp,
+                sheetPeekHeight = 320.dp,
                 sheetContent = {
                     Column(Modifier.padding(bottom = 8.dp)) {
                         CompareHoldButton()
