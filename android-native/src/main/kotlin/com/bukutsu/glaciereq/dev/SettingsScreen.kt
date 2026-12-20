@@ -70,7 +70,7 @@ internal fun SettingsScreen(usb: UsbModel, editor: EditorModel, onOpenDeviceTab:
                 navigationIcon = {
                     IconButton(
                         onClick = onClose,
-                        modifier = Modifier.semantics { contentDescription = "Back" },
+                        modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_back) },
                     ) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = null)
                     }
@@ -147,7 +147,7 @@ internal fun SettingsScreen(usb: UsbModel, editor: EditorModel, onOpenDeviceTab:
                             onChange = { settings.updateAutoSave(it) },
                         )
                     }
-                    item { SectionTitle("Equalizer") }
+                    item { SectionTitle(appString(R.string.nav_equalizer)) }
                     item {
                         SettingSwitchRow(
                             title = "Auto preamp",
@@ -201,18 +201,18 @@ internal fun SettingsScreen(usb: UsbModel, editor: EditorModel, onOpenDeviceTab:
                         val current = themeOptions.firstOrNull { it.id == settings.theme }
                         ListItem(
                             headlineContent = { Text(appString(R.string.theme)) },
-                            supportingContent = { Text(current?.label ?: settings.theme) },
+                            supportingContent = { Text(current?.let { appString(it.labelRes) } ?: settings.theme) },
                             colors = transparent,
-                            modifier = Modifier.clickable(onClickLabel = "Theme") { themeSheet = true },
+                            modifier = Modifier.clickable(onClickLabel = appString(R.string.theme)) { themeSheet = true },
                         )
                         if (themeSheet) {
                             ChoiceSheet(
-                                title = "Theme",
-                                options = themeOptions.map { it.label },
+                                title = appString(R.string.theme),
+                                options = themeOptions.map { appString(it.labelRes) },
                                 selectedIndex = themeOptions.indexOfFirst { it.id == settings.theme },
                                 onSelect = { settings.updateTheme(themeOptions[it].id) },
                                 onDismiss = { themeSheet = false },
-                                descriptions = themeOptions.map { it.description },
+                                descriptions = themeOptions.map { appString(it.descriptionRes) },
                             )
                         }
                     }
@@ -223,7 +223,7 @@ internal fun SettingsScreen(usb: UsbModel, editor: EditorModel, onOpenDeviceTab:
                             headlineContent = { Text(appString(R.string.language)) },
                             supportingContent = { Text(currentLanguage?.label ?: settings.language) },
                             colors = transparent,
-                            modifier = Modifier.clickable(onClickLabel = "Language") { languageSheet = true },
+                            modifier = Modifier.clickable(onClickLabel = appString(R.string.language)) { languageSheet = true },
                         )
                         if (languageSheet) {
                             ChoiceSheet(
@@ -253,7 +253,7 @@ internal fun SettingsScreen(usb: UsbModel, editor: EditorModel, onOpenDeviceTab:
                             headlineContent = { Text(appString(R.string.diagnostics_log)) },
                             supportingContent = { Text("${AppStores.logs.entries.size} entries") },
                             colors = transparent,
-                            modifier = Modifier.clickable(onClickLabel = "Diagnostics log") { showLog = true },
+                            modifier = Modifier.clickable(onClickLabel = appString(R.string.sem_diagnostics_log)) { showLog = true },
                         )
                     }
                     item { SectionTitle("About") }
@@ -363,7 +363,7 @@ private fun DiagnosticsLogScreen(usb: UsbModel, onBack: () -> Unit) {
                 title = { Text(appString(R.string.diagnostics_log)) },
                 navigationIcon = {
                     IconButton(onClick = onBack,
-                        modifier = Modifier.semantics { contentDescription = "Back" }) {
+                        modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_back) }) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = null)
                     }
                 },
@@ -372,13 +372,13 @@ private fun DiagnosticsLogScreen(usb: UsbModel, onBack: () -> Unit) {
                         onClick = {
                             shareText(context, AppStores.logs.report(usb.current?.dac?.name, usb.current?.dac?.let { "%04X:%04X".format(it.vid, it.pid) }, usb.current?.dac?.family ?: usb.current?.dac?.controls, if (usb.current?.dac?.simulated == true) "Simulated" else "USB HID"), "Glacier EQ diagnostics")
                         },
-                        modifier = Modifier.semantics { contentDescription = "Share report" },
+                        modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_share_report) },
                     ) {
                         Icon(Icons.Filled.Share, contentDescription = null)
                     }
                     Box {
                         IconButton(onClick = { menu = true },
-                            modifier = Modifier.semantics { contentDescription = "Log actions" }) {
+                            modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_log_actions) }) {
                             Icon(Icons.Filled.MoreVert, contentDescription = null)
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

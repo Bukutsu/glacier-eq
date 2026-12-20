@@ -337,14 +337,14 @@ internal fun TuningScreen(
                             placeholder = { Text(appString(R.string.search_headphones)) },
                             leadingIcon = {
                                 IconButton(onClick = { showSearch = false },
-                                    modifier = Modifier.semantics { contentDescription = "Back" }) {
+                                    modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_back) }) {
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                                 }
                             },
                             trailingIcon = {
                                 Box {
                                     IconButton(onClick = { searchMenu = true },
-                                        modifier = Modifier.semantics { contentDescription = "Search actions" }) {
+                                        modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_search_actions) }) {
                                         Icon(Icons.Filled.MoreVert, contentDescription = null)
                                     }
                                     DropdownMenu(expanded = searchMenu, onDismissRequest = { searchMenu = false }) {
@@ -519,13 +519,13 @@ internal fun TuningScreen(
                                     when {
                                         adding -> CircularProgressIndicator(
                                             Modifier.size(20.dp), strokeWidth = 2.dp)
-                                        added -> Icon(Icons.Filled.Check, contentDescription = "Added")
+                                        added -> Icon(Icons.Filled.Check, contentDescription = appString(R.string.sem_added))
                                     }
                                 },
                                 colors = transparent,
                                 modifier = Modifier.clickable(
                                     enabled = !added && addingId == null,
-                                    onClickLabel = "Add measurement",
+                                    onClickLabel = appString(R.string.sem_add_measurement),
                                 ) { addOnline(device) { showSearch = false } },
                             )
                         }
@@ -585,7 +585,7 @@ internal fun TuningScreen(
                     title = { Text(appString(R.string.tune_headphones)) },
                     navigationIcon = {
                         IconButton(onClick = onBack,
-                            modifier = Modifier.semantics { contentDescription = "Back" }) {
+                            modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_back) }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                         }
                     },
@@ -702,7 +702,7 @@ internal fun TuningScreen(
                         overlineContent = { Text(appString(R.string.headphones)) },
                         leadingContent = { Icon(Icons.Outlined.Headphones, contentDescription = null) },
                         colors = transparent,
-                        modifier = Modifier.clickable(onClickLabel = "Choose headphones") { showSearch = true },
+                        modifier = Modifier.clickable(onClickLabel = appString(R.string.sem_choose_headphones)) { showSearch = true },
                     )
                     ListItem(
                         headlineContent = {
@@ -715,7 +715,7 @@ internal fun TuningScreen(
                         overlineContent = { Text(appString(R.string.target)) },
                         leadingContent = { Icon(Icons.Outlined.TrackChanges, contentDescription = null) },
                         colors = transparent,
-                        modifier = Modifier.clickable(onClickLabel = "Choose target") { showTargetSheet = true },
+                        modifier = Modifier.clickable(onClickLabel = appString(R.string.sem_choose_target)) { showTargetSheet = true },
                     )
                     SectionTitle("Fit")
                     Column(Modifier.padding(horizontal = 16.dp)) {
@@ -731,7 +731,7 @@ internal fun TuningScreen(
                             valueRange = 1f..maxBands.toFloat(),
                             steps = if (maxBands > 2) maxBands - 2 else 0,
                             modifier = Modifier.fillMaxWidth().semantics {
-                                contentDescription = "Filter bands"
+                                contentDescription = resString(context, R.string.sem_filter_bands)
                                 stateDescription = "$bands of $maxBands"
                             },
                         )

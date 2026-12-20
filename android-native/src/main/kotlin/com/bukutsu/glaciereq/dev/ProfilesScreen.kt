@@ -58,6 +58,7 @@ internal fun ProfilesScreen(
     val scope = rememberCoroutineScope()
     val store = remember { AppStores.profiles() }
     var profiles by remember { mutableStateOf(store.load()) }
+    val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var nameDialog by remember { mutableStateOf(false) }
     var overwriteName by remember { mutableStateOf<String?>(null) }
@@ -161,7 +162,7 @@ internal fun ProfilesScreen(
                             }
                             IconButton(onClick = { cardPreview = !cardPreview },
                                 modifier = Modifier.semantics {
-                                    contentDescription = if (cardPreview) "Hide EQ preview" else "Show EQ preview"
+                                    contentDescription = if (cardPreview) resString(context, R.string.sem_hide_eq_preview) else resString(context, R.string.sem_show_eq_preview)
                                 }) {
                                 Icon(if (cardPreview) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                                     contentDescription = null)
@@ -223,7 +224,7 @@ internal fun ProfilesScreen(
                     headlineContent = { Text(appString(R.string.flat)) },
                     supportingContent = { Text(appString(R.string.built_in_all_bands_0_db)) },
                     colors = transparent,
-                    modifier = Modifier.clickable(onClickLabel = "Load into editor") {
+                    modifier = Modifier.clickable(onClickLabel = appString(R.string.sem_load_into_editor)) {
                         loadTarget = StoredProfile("Flat", 0, bandsToJson(flatBands, 0).toString())
                     },
                 )
@@ -263,7 +264,7 @@ internal fun ProfilesScreen(
                         Box {
                             IconButton(onClick = { menuFor = profile.name },
                                 modifier = Modifier.semantics {
-                                    contentDescription = "Actions for ${profile.name}"
+                                    contentDescription = resString(context, R.string.sem_actions_for, profile.name)
                                 }) {
                                 Icon(Icons.Filled.MoreVert, contentDescription = null)
                             }
@@ -330,7 +331,7 @@ internal fun ProfilesScreen(
                         }
                     },
                     colors = transparent,
-                    modifier = Modifier.clickable(onClickLabel = "Load into editor") {
+                    modifier = Modifier.clickable(onClickLabel = appString(R.string.sem_load_into_editor)) {
                         loadTarget = profile
                     },
                 )

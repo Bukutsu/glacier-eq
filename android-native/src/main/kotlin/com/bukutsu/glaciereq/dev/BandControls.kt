@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.*
@@ -57,6 +58,8 @@ internal fun ParameterControl(
     parameter: Parameter, ticks: Int, limits: IntRange, logScale: Boolean = false, onChange: (Int) -> Unit,
     onDragStart: () -> Unit = {}, onDragLive: (Int) -> Unit = {}, onDragEnd: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val labelText = appString(parameter.labelRes)
     var editing by rememberSaveable { mutableStateOf(false) }
     val value = "${parameter.format(ticks)} ${parameter.unit}".trimEnd()
     fun toFraction(v: Int): Float = if (logScale) {
@@ -79,10 +82,10 @@ internal fun ParameterControl(
     Column(Modifier.padding(vertical = 4.dp)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .clickable(role = Role.Button, onClickLabel = "Enter exact value") { editing = true },
+                .clickable(role = Role.Button, onClickLabel = appString(R.string.sem_enter_exact_value)) { editing = true },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(parameter.label, style = MaterialTheme.typography.bodyMedium,
+            Text(labelText, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Text(shownValue, style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface)
@@ -96,7 +99,7 @@ internal fun ParameterControl(
             onValueChangeFinished = { dragging = false; onDragEnd() },
             valueRange = 0f..1f,
             modifier = Modifier.fillMaxWidth().semantics {
-                contentDescription = "${parameter.label} slider"
+                contentDescription = resString(context, R.string.sem_parameter_slider, labelText)
                 stateDescription = shownValue
             },
         )
@@ -121,14 +124,14 @@ private fun ValueDialog(parameter: Parameter, ticks: Int, limits: IntRange, onDi
     val focus = remember { FocusRequester() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit ${parameter.label.lowercase()}") },
+        title = { Text(appString(R.string.sem_edit_parameter, appString(parameter.labelRes).lowercase())) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.focusRequester(focus),
-                    label = { Text(parameter.label) },
+                    label = { Text(appString(parameter.labelRes)) },
                     suffix = { Text(parameter.unit) },
                     keyboardOptions = KeyboardOptions(keyboardType =
                         if (parameter.scale == 0) KeyboardType.Number else KeyboardType.Decimal),

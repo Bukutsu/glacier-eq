@@ -6,6 +6,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
@@ -339,6 +340,7 @@ private fun MelodyControls(
     usb: UsbModel, session: Connection, names: Map<Int, String>,
     onRename: (Int, String) -> Unit,
 ) {
+    val context = LocalContext.current
     val presets = listOf(
         0 to "Jazz", 1 to "Pop", 2 to "Rock", 3 to "Dance", 4 to "R&B", 5 to "Classic",
         6 to "Hip-hop", 160 to "User 1", 161 to "User 2", 162 to "User 3", 240 to "EQ off",
@@ -374,7 +376,7 @@ private fun MelodyControls(
         val userIndex = slot - 159
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("User $userIndex")
+                Text(appString(R.string.sem_user_number, userIndex))
                 Text(names[slot]?.takeIf { it.isNotBlank() } ?: "No name read yet",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -382,7 +384,7 @@ private fun MelodyControls(
             Box {
                 IconButton(onClick = { bankMenu = true },
                     modifier = Modifier.semantics {
-                        contentDescription = "Actions for User " + (slot - 159)
+                        contentDescription = resString(context, R.string.sem_actions_for, resString(context, R.string.sem_user_number, slot - 159))
                     }) {
                     Icon(Icons.Filled.MoreVert, contentDescription = null)
                 }

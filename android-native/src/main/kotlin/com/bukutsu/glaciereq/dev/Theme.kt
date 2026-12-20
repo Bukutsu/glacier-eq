@@ -17,19 +17,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal data class ThemeOption(val id: String, val label: String, val description: String)
+internal data class ThemeOption(
+    val id: String,
+    @androidx.annotation.StringRes val labelRes: Int,
+    @androidx.annotation.StringRes val descriptionRes: Int,
+)
 
 internal val themeOptions = listOf(
-    ThemeOption("system", "System (Material You)", "Colors from your wallpaper and system theme"),
-    ThemeOption("auto", "Auto (Tokyo Night)", "Tokyo Night that follows light or dark mode"),
-    ThemeOption("tokyo-night", "Tokyo Night", "Dark blue, bright accents"),
-    ThemeOption("tokyo-night-storm", "Tokyo Night Storm", "Deeper stormy night blues"),
-    ThemeOption("tokyo-night-day", "Tokyo Night Day", "Light counterpart to Tokyo Night"),
-    ThemeOption("nord", "Nord", "Muted arctic blues and greens"),
-    ThemeOption("dracula", "Dracula", "Dark purple with pink accents"),
-    ThemeOption("gruvbox-dark", "Gruvbox Dark", "Warm dark browns and oranges"),
-    ThemeOption("catppuccin-mocha", "Catppuccin Mocha", "Soft dark pastels"),
-    ThemeOption("catppuccin-latte", "Catppuccin Latte", "Soft light pastels"),
+    ThemeOption("system", R.string.theme_system, R.string.theme_system_desc),
+    ThemeOption("auto", R.string.theme_auto, R.string.theme_auto_desc),
+    ThemeOption("tokyo-night", R.string.theme_tokyo_night, R.string.theme_tokyo_night_desc),
+    ThemeOption("tokyo-night-storm", R.string.theme_tokyo_night_storm, R.string.theme_tokyo_night_storm_desc),
+    ThemeOption("tokyo-night-day", R.string.theme_tokyo_night_day, R.string.theme_tokyo_night_day_desc),
+    ThemeOption("nord", R.string.theme_nord, R.string.theme_nord_desc),
+    ThemeOption("dracula", R.string.theme_dracula, R.string.theme_dracula_desc),
+    ThemeOption("gruvbox-dark", R.string.theme_gruvbox_dark, R.string.theme_gruvbox_dark_desc),
+    ThemeOption("catppuccin-mocha", R.string.theme_catppuccin_mocha, R.string.theme_catppuccin_mocha_desc),
+    ThemeOption("catppuccin-latte", R.string.theme_catppuccin_latte, R.string.theme_catppuccin_latte_desc),
 )
 
 /**

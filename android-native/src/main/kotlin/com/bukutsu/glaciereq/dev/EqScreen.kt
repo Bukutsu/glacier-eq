@@ -27,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -58,6 +59,7 @@ internal fun EqScreen(
     onAutoSave: () -> Unit = {},
 ) {
     val settings = AppStores.settingsOrNull()
+    val context = LocalContext.current
     val inspectorScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     var draftDialogDismissed by rememberSaveable { mutableStateOf(false) }
     val wideWindow = isWideWindow(LocalConfiguration.current)
@@ -212,8 +214,8 @@ internal fun EqScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.minimumInteractiveComponentSize()
-                        .clickable(role = Role.Button, onClickLabel = "Enter exact value") { editing = true }
-                        .semantics { contentDescription = "Preamp value" }
+                        .clickable(role = Role.Button, onClickLabel = appString(R.string.sem_enter_exact_value)) { editing = true }
+                        .semantics { contentDescription = resString(context, R.string.sem_preamp_value) }
                         .padding(horizontal = 8.dp),
                 )
                 Icon(Icons.Filled.Edit, contentDescription = null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -227,11 +229,11 @@ internal fun EqScreen(
                         AppStores.settingsOrNull()?.updateAutoPreamp(on)
                         if (on) editor.applyAutoPreamp()
                     },
-                    modifier = Modifier.semantics { contentDescription = "Auto preamp" },
+                    modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_auto_preamp) },
                 )
                 IconButton(onClick = { sliderExpanded = !sliderExpanded },
                     modifier = Modifier.semantics {
-                        contentDescription = if (sliderExpanded) "Hide preamp slider" else "Show preamp slider"
+                        contentDescription = if (sliderExpanded) resString(context, R.string.sem_hide_preamp_slider) else resString(context, R.string.sem_show_preamp_slider)
                     }) {
                     Icon(if (sliderExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                         contentDescription = null)
@@ -251,7 +253,7 @@ internal fun EqScreen(
                     valueRange = 0f..1f,
                     enabled = !autoPreamp,
                     modifier = Modifier.fillMaxWidth().semantics {
-                        contentDescription = "Preamp slider"
+                        contentDescription = resString(context, R.string.sem_preamp_slider)
                         stateDescription = (if (preampDragging) Parameter.Gain.format((preampRange.first + preampSlider * (preampRange.last - preampRange.first)).toInt()) else Parameter.Gain.format(editor.preampTenths)) + " dB"
                     },
                 )
@@ -368,7 +370,7 @@ internal fun EqScreen(
                         onClick = { curvesDialog = true },
                         label = { Text(if (visibleOverlays == 0) "Overlays" else "${visibleOverlays} overlays") },
                         modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
-                            .semantics { contentDescription = "Curves and overlays" },
+                            .semantics { contentDescription = resString(context, R.string.sem_curves_overlays) },
                     )
                 }
                 }
@@ -396,7 +398,7 @@ internal fun EqScreen(
             FilledTonalIconButton(
                 onClick = { addBand() },
                 enabled = editor.bands.size < maxBands,
-                modifier = Modifier.size(48.dp).semantics { contentDescription = "Add band" },
+                modifier = Modifier.size(48.dp).semantics { contentDescription = resString(context, R.string.sem_add_band) },
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null)
             }
@@ -429,7 +431,7 @@ internal fun EqScreen(
                         onClick = {},
                         enabled = canCompare || compareHeld,
                         modifier = Modifier.fillMaxWidth()
-                            .semantics { contentDescription = "Hold to compare" }
+                            .semantics { contentDescription = resString(context, R.string.sem_hold_to_compare) }
                             .pointerInput(session.id, canCompare) {
                                 // Manual press tracking: consume the gesture until
                                 // release so sheet scrolling cannot cancel the hold
@@ -493,7 +495,7 @@ internal fun EqScreen(
                     Box(Modifier.weight(1f, fill = false)) {
                         OutlinedButton(
                             onClick = { typeMenu = true },
-                            modifier = Modifier.semantics { contentDescription = "Filter type" },
+                            modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_filter_type) },
                         ) {
                             Text(filterTypeLabel(band.type))
                             Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
@@ -515,13 +517,13 @@ internal fun EqScreen(
                         checked = band.enabled,
                         onCheckedChange = { editor.editBand(selected, band.copy(enabled = it)) },
                         enabled = dac == null || dac.perBand,
-                        modifier = Modifier.semantics { contentDescription = "Enable band ${selected + 1}" },
+                        modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_enable_band, selected + 1) },
                     )
                     if (onToggleSheet != null) {
                         IconButton(
                             onClick = onToggleSheet,
                             modifier = Modifier.semantics {
-                                contentDescription = if (expanded) "Collapse band controls" else "Expand band controls"
+                                contentDescription = if (expanded) resString(context, R.string.sem_collapse_band_controls) else resString(context, R.string.sem_expand_band_controls)
                             },
                         ) {
                             Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null)
@@ -529,7 +531,7 @@ internal fun EqScreen(
                     }
                     Box {
                         IconButton(onClick = { bandMenu = true },
-                            modifier = Modifier.semantics { contentDescription = "Band actions" }) {
+                            modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_band_actions) }) {
                             Icon(Icons.Filled.MoreVert, contentDescription = null)
                         }
                         DropdownMenu(expanded = bandMenu, onDismissRequest = { bandMenu = false }) {
@@ -556,7 +558,7 @@ internal fun EqScreen(
                     if (onToggleSheet != null) {
                         IconButton(
                             onClick = onToggleSheet,
-                            modifier = Modifier.semantics { contentDescription = "Expand band controls" },
+                            modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_expand_band_controls) },
                         ) {
                             Icon(Icons.Filled.ExpandMore, contentDescription = null)
                         }
@@ -722,10 +724,10 @@ internal fun EqScreen(
                             Switch(
                                 checked = curve.visible,
                                 onCheckedChange = { editor.setCurveVisible(index, it) },
-                                modifier = Modifier.semantics { contentDescription = "Show ${curve.name}" },
+                                modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_show_curve, curve.name) },
                             )
                             IconButton(onClick = { editor.removeCurve(index) }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Delete ${curve.name}")
+                                Icon(Icons.Filled.Delete, contentDescription = resString(context, R.string.sem_delete_curve, curve.name))
                             }
                         }
                     }

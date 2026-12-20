@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
@@ -155,6 +156,7 @@ private fun DisconnectedDevices(usb: UsbModel, onOpenCatalog: () -> Unit = {}) {
 
 @Composable
 private fun ConnectedDevice(usb: UsbModel, session: Connection) {
+    val semanticsContext = LocalContext.current
     val dac = session.dac
     var resetEqConfirm by remember { mutableStateOf(false) }
     var resetEqSlot by remember { mutableIntStateOfCompat(-1) }
@@ -195,7 +197,7 @@ private fun ConnectedDevice(usb: UsbModel, session: Connection) {
         Box(Modifier.weight(1f)) { SectionTitle("Sound controls") }
         if (!dac.simulated) {
             IconButton(onClick = { controlsRefresh++ }, enabled = !session.writing,
-                modifier = Modifier.semantics { contentDescription = "Refresh device settings" }) {
+                modifier = Modifier.semantics { contentDescription = resString(semanticsContext, R.string.sem_refresh_device_settings) }) {
                 Icon(Icons.Filled.Refresh, contentDescription = null)
             }
         }
@@ -215,7 +217,7 @@ private fun ConnectedDevice(usb: UsbModel, session: Connection) {
         headlineContent = { Text(appString(R.string.device_details)) },
         supportingContent = { Text(appString(R.string.specifications_eq_limits_usb)) },
         colors = transparent,
-        modifier = Modifier.clickable(onClickLabel = "Device details") { showDetails = true },
+        modifier = Modifier.clickable(onClickLabel = appString(R.string.device_details)) { showDetails = true },
     )
 
     SectionTitle("Maintenance")

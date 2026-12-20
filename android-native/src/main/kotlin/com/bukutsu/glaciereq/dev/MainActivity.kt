@@ -105,16 +105,16 @@ class MainActivity : ComponentActivity() {
 
 private data class Destination(
     val id: String,
-    val label: String,
+    @androidx.annotation.StringRes val labelRes: Int,
     val filled: ImageVector,
     val outlined: ImageVector,
 )
 
 // Three top-level destinations. Settings lives behind the header gear.
 private val destinations = listOf(
-    Destination("eq", "Equalizer", Icons.Filled.Tune, Icons.Outlined.Tune),
-    Destination("library", "Library", Icons.Filled.Folder, Icons.Outlined.Folder),
-    Destination("device", "Device", Icons.Filled.Usb, Icons.Outlined.Usb),
+    Destination("eq", R.string.nav_equalizer, Icons.Filled.Tune, Icons.Outlined.Tune),
+    Destination("library", R.string.nav_library, Icons.Filled.Folder, Icons.Outlined.Folder),
+    Destination("device", R.string.nav_device, Icons.Filled.Usb, Icons.Outlined.Usb),
 )
 
 /** Wide windows get the rail and two-pane editor; everything else stacks. */
@@ -209,9 +209,9 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             Column(Modifier.weight(1f)) {
                 Text(
                     when (tab) {
-                        "library" -> "Library"
-                        "device" -> session?.dac?.name ?: "Device"
-                        else -> editor.profileName ?: "Equalizer"
+                        "library" -> appString(R.string.nav_library)
+                        "device" -> session?.dac?.name ?: appString(R.string.nav_device)
+                        else -> editor.profileName ?: appString(R.string.nav_equalizer)
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -238,12 +238,12 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                     TextButton(onClick = {}, enabled = false) { Text(appString(R.string.saving)) }
                 }
                 if (editor.canUndo) IconButton(onClick = { editor.undo() },
-                    modifier = Modifier.semantics { contentDescription = "Undo" }) {
+                    modifier = Modifier.semantics { contentDescription = resString(context, R.string.undo) }) {
                     Icon(Icons.Filled.Undo, contentDescription = null)
                 }
                 Box {
                     IconButton(onClick = { eqMenu = true },
-                        modifier = Modifier.semantics { contentDescription = "EQ actions" }) {
+                        modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_eq_actions) }) {
                         Icon(Icons.Filled.MoreVert, contentDescription = null)
                     }
                     DropdownMenu(expanded = eqMenu, onDismissRequest = { eqMenu = false }) {
@@ -296,7 +296,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             if (tab == "library") {
                 Box {
                     IconButton(onClick = { libraryMenu = true },
-                        modifier = Modifier.semantics { contentDescription = "Library actions" }) {
+                        modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_library_actions) }) {
                         Icon(Icons.Filled.MoreVert, contentDescription = null)
                     }
                     DropdownMenu(expanded = libraryMenu, onDismissRequest = { libraryMenu = false }) {
@@ -313,7 +313,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             }
             IconButton(
                 onClick = { tab = "settings" },
-                modifier = Modifier.semantics { contentDescription = "Settings" },
+                modifier = Modifier.semantics { contentDescription = resString(context, R.string.settings) },
             ) {
                 Icon(
                     Icons.Outlined.Settings,
@@ -416,7 +416,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                                     }
                                 },
                                 modifier = Modifier.semantics {
-                                    contentDescription = if (session != null) "Write to DAC" else "Save profile"
+                                    contentDescription = if (session != null) resString(context, R.string.write_to_dac) else resString(context, R.string.save_profile)
                                 },
                             ) {
                                 Icon(Icons.Filled.Save, contentDescription = null)
@@ -442,7 +442,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                                     contentDescription = null,
                                 )
                             },
-                            label = { Text(destination.label) },
+                            label = { Text(appString(destination.labelRes)) },
                         )
                     }
                 }
@@ -487,7 +487,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                                         contentDescription = null,
                                     )
                                 },
-                                label = { Text(destination.label) },
+                                label = { Text(appString(destination.labelRes)) },
                             )
                         }
                     }

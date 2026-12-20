@@ -45,10 +45,12 @@ internal val demoBands = listOf(
     Band(10000, 30, 80),
 )
 
-internal enum class Parameter(val label: String, val unit: String, val range: IntRange, val scale: Int) {
-    Frequency("Frequency", "Hz", 20..20000, 0),
-    Gain("Gain", "dB", -120..120, 1),
-    Quality("Q factor", "", 10..1000, 2);
+internal enum class Parameter(
+    @androidx.annotation.StringRes val labelRes: Int, val unit: String, val range: IntRange, val scale: Int,
+) {
+    Frequency(R.string.param_frequency, "Hz", 20..20000, 0),
+    Gain(R.string.param_gain, "dB", -120..120, 1),
+    Quality(R.string.param_quality, "", 10..1000, 2);
 
     fun format(ticks: Int): String =
         BigDecimal.valueOf(ticks.toLong(), scale).toPlainString().replaceFirst("-", "−")

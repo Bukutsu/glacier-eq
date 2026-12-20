@@ -169,6 +169,7 @@ internal fun FilterField(
     placeholder: String,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -177,7 +178,7 @@ internal fun FilterField(
         trailingIcon = {
             if (value.isNotEmpty()) {
                 IconButton(onClick = { onValueChange("") },
-                    modifier = Modifier.semantics { contentDescription = "Clear search" }) {
+                    modifier = Modifier.semantics { contentDescription = resString(context, R.string.clear_search) }) {
                     Icon(Icons.Filled.Close, contentDescription = null)
                 }
             }
@@ -332,6 +333,15 @@ internal fun DeviceDetailsSheet(
 internal fun appString(@androidx.annotation.StringRes id: Int): String =
     LocalContext.current.getString(id)
 
+@SuppressLint("LocalContextGetResourceValueCall")
+@Composable
+internal fun appString(@androidx.annotation.StringRes id: Int, vararg args: Any): String =
+    LocalContext.current.getString(id, *args)
+
+/** Resource lookup for semantics lambdas, which run outside composition. */
+internal fun resString(context: Context, @androidx.annotation.StringRes id: Int, vararg args: Any): String =
+    context.getString(id, *args)
+
 /**
  * Frequency-response graph computed by glacier-core. Axis labels are drawn
  * on the canvas so they align with the gridlines. Tapping near a band
@@ -396,13 +406,17 @@ internal fun ResponseGraph(
         Color(0xFF4CB1AA), Color(0xFF77D4EF), Color(0xFF8498ED), Color(0xFFBB8CDE),
     ) }
 
+    val graphHint = if (interactive) appString(R.string.sem_graph_drag_hint) else appString(R.string.sem_graph_readonly)
+    val graphDescription = description ?: if (bypassed) {
+        appString(R.string.sem_graph_desc_bypassed, bands.size, Parameter.Gain.format(preampTenths), graphHint)
+    } else {
+        appString(R.string.sem_graph_desc, bands.size, Parameter.Gain.format(preampTenths), graphHint)
+    }
     Surface(modifier = canvasModifier, shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
         Canvas(
             Modifier.fillMaxSize().padding(16.dp)
                 .clearAndSetSemantics {
-                    contentDescription = description ?: ("Frequency response graph. ${bands.size} bands, preamp " +
-                        "${Parameter.Gain.format(preampTenths)} dB${if (bypassed) ", bypassed" else ""}. " +
-                        (if (interactive) "Drag a band point to move it. Precise values are in the band controls below the graph." else "Read-only preview."))
+                    contentDescription = graphDescription
                 }
                 .then(if (interactive) Modifier.pointerInput(Unit) {
                     detectTapGestures { offset ->
@@ -619,6 +633,11 @@ internal fun BandPicker(bands: List<Band>, selected: Int, onSelect: (Int) -> Uni
         itemsIndexed(bands) { index, band ->
             val active = index == selected
             val colors = MaterialTheme.colorScheme
+            val bandDescription = if (band.enabled) {
+                appString(R.string.sem_band_desc, index + 1, band.hz, Parameter.Gain.format(band.tenthsDb))
+            } else {
+                appString(R.string.sem_band_desc_disabled, index + 1, band.hz, Parameter.Gain.format(band.tenthsDb))
+            }
             Surface(
                 shape = if (active) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.large,
                 color = if (active) colors.primaryContainer else colors.surfaceContainer,
@@ -627,9 +646,7 @@ internal fun BandPicker(bands: List<Band>, selected: Int, onSelect: (Int) -> Uni
                     Modifier.widthIn(min = 76.dp).heightIn(min = 56.dp)
                         .selectable(active, role = Role.RadioButton) { onSelect(index) }
                         .semantics {
-                            contentDescription = "Band ${index + 1}, ${band.hz} Hz, " +
-                                "${Parameter.Gain.format(band.tenthsDb)} dB" +
-                                if (band.enabled) "" else ", disabled"
+                            contentDescription = bandDescription
                         },
                     contentAlignment = Alignment.Center,
                 ) {

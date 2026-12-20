@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -27,6 +28,7 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CatalogScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
     var catalog by remember { mutableStateOf(emptyList<CatalogDevice>()) }
     var error by remember { mutableStateOf("") }
     var reload by remember { mutableIntStateOfCompat(0) }
@@ -51,7 +53,7 @@ internal fun CatalogScreen(onBack: () -> Unit) {
                 title = { Text(appString(R.string.supported_devices)) },
                 navigationIcon = {
                     IconButton(onClick = onBack,
-                        modifier = Modifier.semantics { contentDescription = "Back" }) {
+                        modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_back) }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },
@@ -104,7 +106,7 @@ internal fun CatalogScreen(onBack: () -> Unit) {
                         supportingContent = { Text(catalogSummary(device), maxLines = 1) },
                         colors = transparent,
                         modifier = Modifier.clickable(
-                            onClickLabel = "Details for ${device.name}",
+                            onClickLabel = appString(R.string.sem_details_for, device.name),
                         ) { detail = device },
                     )
                 }
