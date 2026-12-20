@@ -405,15 +405,14 @@ internal fun EqScreen(
         }
     }
 
+    /**
+     * Whole-EQ A/B: bypasses every filter on the DAC while held. It lives
+     * above the band strip, not in the per-band inspector, so it does not
+     * read as a per-band setting.
+     */
     @Composable
-    fun Inspector(modifier: Modifier = Modifier, scrollable: Boolean = true, scrollState: ScrollState = rememberScrollState(), expanded: Boolean = true, onToggleSheet: (() -> Unit)? = null) {
-        Column(
-            modifier.then(if (scrollable) Modifier.verticalScroll(scrollState) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (expanded) {
-                PreampSection(Modifier.fillMaxWidth())
+    fun CompareHoldButton() {
+        val connected = session ?: return
                 if (session != null) {
                     val livePlaying = settings?.liveApply == true
                     val canCompare = dac?.supportsRamApply == true && !session.writing &&
@@ -485,6 +484,17 @@ internal fun EqScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+    }
+
+    @Composable
+    fun Inspector(modifier: Modifier = Modifier, scrollable: Boolean = true, scrollState: ScrollState = rememberScrollState(), expanded: Boolean = true, onToggleSheet: (() -> Unit)? = null) {
+        Column(
+            modifier.then(if (scrollable) Modifier.verticalScroll(scrollState) else Modifier)
+                .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (expanded) {
+                PreampSection(Modifier.fillMaxWidth())
                 Text("Band ${selected + 1}", style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -592,6 +602,7 @@ internal fun EqScreen(
                 Row(Modifier.weight(1f)) {
                 Column(Modifier.weight(1.15f)) {
                     GraphOnly(Modifier.weight(1f))
+                    CompareHoldButton()
                     BandStrip()
                 }
                 VerticalDivider()
@@ -608,9 +619,10 @@ internal fun EqScreen(
             }
             BottomSheetScaffold(
                 scaffoldState = sheetState,
-                sheetPeekHeight = 248.dp,
+                sheetPeekHeight = 300.dp,
                 sheetContent = {
                     Column(Modifier.padding(bottom = 8.dp)) {
+                        CompareHoldButton()
                         BandStrip()
                         Inspector(
                             expanded = sheetState.bottomSheetState.currentValue == SheetValue.Expanded,
