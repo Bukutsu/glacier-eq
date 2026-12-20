@@ -22,7 +22,9 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    # Same runner image as the release gpui-linux job so both share one
+    # rust cache namespace safely (host build scripts are glibc-bound).
+    runs-on: ubuntu-22.04
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
@@ -67,7 +69,7 @@ jobs:
         uses: swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
         with:
           workspaces: src-gpui
-          key: wasm
+          shared-key: "gpui-linux-ubuntu2204"
 
       - name: Restore wasm-bindgen CLI
         id: bindgen-cache
