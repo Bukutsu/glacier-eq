@@ -75,4 +75,22 @@ class EditorModelTest {
         assertEquals(-100, editor.preampTenths)
     }
 
+    @Test fun userCurvesPersistAcrossModelInstances() {
+        val editor = model()
+        editor.addCurve(
+            Curve("My Measurement", CurveKind.MEASUREMENT, listOf(20.0 to 1.0, 1000.0 to 2.0, 20000.0 to 0.0)),
+        )
+        // A fresh model over the same prefs restores the user curve (and only it).
+        val app = RuntimeEnvironment.getApplication()
+        val factory = viewModelFactory { initializer { EditorModel(app) } }
+        val restored = ViewModelProvider.create(ViewModelStore(), factory)[EditorModel::class]
+        val mine = restored.curves.filter { it.kind == CurveKind.MEASUREMENT }
+        assertEquals(1, mine.size)
+        assertEquals("My Measurement", mine[0].name)
+        assertEquals(3, mine[0].points.size)
+        restored.removeCurve(restored.curves.indexOfFirst { it.name == "My Measurement" })
+        val again = ViewModelProvider.create(ViewModelStore(), factory)[EditorModel::class]
+        assertTrue(again.curves.none { it.name == "My Measurement" })
+    }
+
 }

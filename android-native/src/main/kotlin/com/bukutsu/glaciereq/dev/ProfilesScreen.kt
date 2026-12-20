@@ -72,6 +72,17 @@ internal fun ProfilesScreen(
 
     fun reload() { profiles = store.load() }
 
+    // Match the original: refresh when the window regains focus so external
+    // profile changes (e.g. files edited elsewhere) show up.
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) reload()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     fun saveCurrentProfile(name: String) {
         val saved = store.save(name, editor.toJson())
         reload()

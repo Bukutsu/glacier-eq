@@ -20,7 +20,7 @@ class EditorTest {
         onNodeWithText("Preamp").assertExists()
         onNodeWithContentDescription("Band 2,", substring = true).performClick().assertIsSelected()
         onAllNodesWithText("Gain")[0].assertExists()
-        onAllNodesWithText("-2.5 dB")[0].assertExists()
+        onAllNodesWithText("−2.5 dB")[0].assertExists()
         onNodeWithContentDescription("Gain slider").assertExists()
         onNodeWithContentDescription("Band 1,", substring = true).performClick().assertIsSelected()
         onNodeWithText("4.5 dB").assertExists()

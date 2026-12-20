@@ -50,10 +50,11 @@ internal enum class Parameter(val label: String, val unit: String, val range: In
     Gain("Gain", "dB", -120..120, 1),
     Quality("Q factor", "", 10..1000, 2);
 
-    fun format(ticks: Int): String = BigDecimal.valueOf(ticks.toLong(), scale).toPlainString()
+    fun format(ticks: Int): String =
+        BigDecimal.valueOf(ticks.toLong(), scale).toPlainString().replaceFirst("-", "−")
 
     fun parse(input: String, limits: IntRange = range): Int? {
-        val decimal = input.trim().replace(',', '.')
+        val decimal = input.trim().replace('−', '-').replace(',', '.')
         if (!decimal.matches(Regex("-?[0-9]*[.]?[0-9]+"))) return null
         val number = decimal.toBigDecimalOrNull() ?: return null
         return try {
@@ -62,4 +63,15 @@ internal enum class Parameter(val label: String, val unit: String, val range: In
             null
         }
     }
+}
+
+/** Starting frequency for a newly added band, spread over the audible
+ * range (mirrors the original app's bandForAdd defaults). */
+internal fun defaultBandFreq(index: Int, numBands: Int): Int {
+    val spread = when (numBands) {
+        5 -> listOf(63, 250, 1000, 4000, 12500)
+        8 -> listOf(31, 80, 200, 500, 1250, 3150, 8000, 16000)
+        else -> isoFrequencies
+    }
+    return spread.getOrElse(index) { 1000 }
 }

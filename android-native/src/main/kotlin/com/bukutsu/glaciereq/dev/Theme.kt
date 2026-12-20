@@ -63,7 +63,22 @@ private fun desktopPalette(t: DesktopTheme): ColorScheme {
     val errorColor = if (t.dark) lerp(t.errorRed, Color.White, 0.45f) else t.errorRed
     fun onColor(foregroundLuminanceThreshold: Float, color: Color): Color =
         if (color.luminance() > foregroundLuminanceThreshold) t.background else Color.White
-    val builder: ColorScheme = if (t.dark) darkColorScheme() else lightColorScheme()
+    // ColorScheme.copy() in M3 1.4 drops the inverse* roles (snackbars fell
+    // back to the near-white baseline), so seed them on the builder first;
+    // copy() then keeps them while overriding the remaining roles.
+    val builder: ColorScheme = if (t.dark) {
+        darkColorScheme(
+            inverseSurface = t.popover,
+            inverseOnSurface = t.foreground,
+            inversePrimary = t.ring,
+        )
+    } else {
+        lightColorScheme(
+            inverseSurface = t.popover,
+            inverseOnSurface = t.foreground,
+            inversePrimary = t.ring,
+        )
+    }
     return builder.copy(
         primary = t.ring,
         onPrimary = onColor(0.3f, t.ring),

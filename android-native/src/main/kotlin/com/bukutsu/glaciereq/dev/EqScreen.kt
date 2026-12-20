@@ -55,6 +55,7 @@ internal fun EqScreen(
     usb: UsbModel, editor: EditorModel, bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     resetCounter: Int = 0,
     onOpenTuningSearch: () -> Unit = {},
+    onAutoSave: () -> Unit = {},
 ) {
     val settings = AppStores.settingsOrNull()
     val inspectorScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
@@ -104,7 +105,16 @@ internal fun EqScreen(
     LaunchedEffect(editor.bands, editor.preampTenths, settings?.liveApply, session?.id) {
         val s = session ?: return@LaunchedEffect
         if (settings?.liveApply != true || !s.dac.supportsRamApply || s.reading == null) return@LaunchedEffect
-        delay(700)
+        // 100ms debounce like the original: a burst of edits becomes one write.
+        delay(100)
+        // The device may be busy with a save/read; retry instead of dropping
+        // the edit, mirroring the original live applier.
+        var attempts = 0
+        while (s.writing && attempts < 12) {
+            delay(250)
+            attempts++
+        }
+        if (s.writing) return@LaunchedEffect
         val reading = s.reading ?: return@LaunchedEffect
         val json = if (editor.bands.size == reading.bands.size) {
             reading.encode(editor.bands, editor.preampTenths)
@@ -114,13 +124,37 @@ internal fun EqScreen(
         usb.liveApply(s, json)
     }
 
+    // Auto-save: once edits stop for 3s, persist the playing EQ to flash
+    // (the original live applier's autoSave; Melody banks excluded because
+    // they need an explicit slot choice).
+    LaunchedEffect(
+        editor.bands, editor.preampTenths, settings?.liveApply, settings?.autoSave,
+        session?.id, session?.reading, compareHeld,
+    ) {
+        val s = session ?: return@LaunchedEffect
+        if (settings?.liveApply != true || settings?.autoSave != true) return@LaunchedEffect
+        if (!s.dac.supportsRamApply || s.dac.controls == "melody" || s.writing || compareHeld) {
+            return@LaunchedEffect
+        }
+        val reading = s.reading ?: return@LaunchedEffect
+        if (editor.bands == reading.bands && editor.preampTenths == reading.preampTenths) {
+            return@LaunchedEffect
+        }
+        delay(3000)
+        val s2 = session ?: return@LaunchedEffect
+        val r2 = s2.reading ?: return@LaunchedEffect
+        if (s2.writing || compareHeld) return@LaunchedEffect
+        if (editor.bands == r2.bands && editor.preampTenths == r2.preampTenths) return@LaunchedEffect
+        onAutoSave()
+    }
+
     val selected = editor.selected.coerceIn(0, editor.bands.lastIndex)
     val band = editor.bands[selected]
     val maxBands = dac?.numBands ?: 10
 
     fun addBand() {
         if (editor.bands.size >= maxBands) return
-        val nextHz = (editor.bands.lastOrNull()?.hz?.times(2) ?: 100)
+        val nextHz = defaultBandFreq(editor.bands.size, maxBands)
             .coerceIn(dac?.frequency ?: (20..20000))
         editor.addBand(Band(nextHz, 0, 100))
     }
@@ -355,6 +389,19 @@ internal fun EqScreen(
                             enabled = dac?.supportsRamApply == true,
                             modifier = Modifier.semantics { contentDescription = "Live apply" },
                         )
+                    }
+                    if (settings?.liveApply == true && dac?.controls != "melody") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(appString(R.string.auto_save), style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.weight(1f))
+                            Switch(
+                                checked = settings?.autoSave == true,
+                                onCheckedChange = { settings?.updateAutoSave(it) },
+                                enabled = dac?.supportsRamApply == true,
+                                modifier = Modifier.semantics { contentDescription = "Auto-save to DAC" },
+                            )
+                        }
                     }
                     if (dac != null && !dac.supportsRamApply) {
                         Text(appString(R.string.live_apply_needs_ram), style = MaterialTheme.typography.bodySmall,

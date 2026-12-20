@@ -362,7 +362,7 @@ private fun DiagnosticsLogScreen(usb: UsbModel, onBack: () -> Unit) {
                 actions = {
                     IconButton(
                         onClick = {
-                            shareText(context, AppStores.logs.report(usb.current?.dac?.name), "Glacier EQ diagnostics")
+                            shareText(context, AppStores.logs.report(usb.current?.dac?.name, usb.current?.dac?.let { "%04X:%04X".format(it.vid, it.pid) }, usb.current?.dac?.family ?: usb.current?.dac?.controls, if (usb.current?.dac?.simulated == true) "Simulated" else "USB HID"), "Glacier EQ diagnostics")
                         },
                         modifier = Modifier.semantics { contentDescription = "Share report" },
                     ) {
@@ -378,7 +378,7 @@ private fun DiagnosticsLogScreen(usb: UsbModel, onBack: () -> Unit) {
                                 text = { Text(appString(R.string.copy_report)) },
                                 onClick = {
                                     menu = false
-                                    clipboard.setText(AnnotatedString(AppStores.logs.report(usb.current?.dac?.name)))
+                                    clipboard.setText(AnnotatedString(AppStores.logs.report(usb.current?.dac?.name, usb.current?.dac?.let { "%04X:%04X".format(it.vid, it.pid) }, usb.current?.dac?.family ?: usb.current?.dac?.controls, if (usb.current?.dac?.simulated == true) "Simulated" else "USB HID")))
                                 },
                             )
                             DropdownMenuItem(

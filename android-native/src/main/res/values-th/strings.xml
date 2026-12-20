@@ -127,4 +127,5 @@
     <string name="auto_preamp_caption">"ตามเกนสูงสุดของฟิลเตอร์โดยอัตโนมัติ"</string>
     <string name="live_apply">"ใช้สด"</string>
     <string name="live_apply_needs_ram">"ต้องใช้ DAC ที่รองรับ RAM apply"</string>
+    <string name="auto_save">"บันทึกออโต้ไปยัง DAC"</string>
 </resources>

@@ -96,12 +96,32 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         }
         runCatching {
             val names = getApplication<android.app.Application>().assets.list("targets") ?: emptyArray()
+            builtinCurveNames = names.filter { it.endsWith(".txt") }.map { it.removeSuffix(".txt") }.toSet()
             curves = names.filter { it.endsWith(".txt") }.sorted().mapIndexedNotNull { index, file ->
                 runCatching {
                     val text = getApplication<android.app.Application>().assets.open("targets/$file").bufferedReader().use { it.readText() }
                     Curve(file.removeSuffix(".txt"), CurveKind.TARGET, normalizeCurveAt1k(AppStores.core.parseCurvePoints(text)), visible = false, colorIndex = index)
                 }.getOrNull()
             }
+            // Restore user curves persisted by earlier sessions (the original
+            // app persists its trace library the same way).
+            val stored = org.json.JSONArray(prefs.getString("curves_json", "[]") ?: "[]")
+            val restored = List(stored.length()) { i ->
+                val o = stored.getJSONObject(i)
+                val pts = o.getJSONArray("points")
+                val points = List(pts.length()) { j ->
+                    val pt = pts.getJSONArray(j)
+                    pt.getDouble(0) to pt.getDouble(1)
+                }.filter { it.first.isFinite() && it.second.isFinite() && it.first > 0 }
+                Curve(
+                    o.getString("name"),
+                    if (o.optString("kind") == "TARGET") CurveKind.TARGET else CurveKind.MEASUREMENT,
+                    points,
+                    o.optBoolean("visible", true),
+                    o.optInt("colorIndex", 0),
+                )
+            }.filter { it.points.size >= 2 && it.name !in builtinCurveNames }
+            curves = curves + restored
         }
     }
 
@@ -312,6 +332,29 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().remove("draft_json").remove("draft_name").remove("working_draft_json").remove("working_draft_name").apply()
     }
 
+    private var builtinCurveNames: Set<String> = emptySet()
+
+    private fun persistCurves() {
+        val user = curves.filter { it.name !in builtinCurveNames }.takeLast(2000)
+        val arr = org.json.JSONArray()
+        user.forEach { curve ->
+            val stride = if (curve.points.size > 2000) curve.points.size / 2000 + 1 else 1
+            val pa = org.json.JSONArray()
+            curve.points.filterIndexed { i, _ -> i % stride == 0 }
+                .filter { it.first.isFinite() && it.second.isFinite() }
+                .forEach { (f, db) -> pa.put(org.json.JSONArray().put(f).put(db)) }
+            arr.put(
+                org.json.JSONObject()
+                    .put("name", curve.name)
+                    .put("kind", curve.kind.name)
+                    .put("points", pa)
+                    .put("visible", curve.visible)
+                    .put("colorIndex", curve.colorIndex),
+            )
+        }
+        prefs.edit().putString("curves_json", arr.toString()).apply()
+    }
+
     fun addCurve(curve: Curve) {
         var index = curve.colorIndex
         if (curves.any { it.colorIndex == index }) {
@@ -319,14 +362,17 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
             while (curves.any { it.colorIndex == index }) index++
         }
         curves = curves + curve.copy(colorIndex = index)
+        persistCurves()
     }
 
     fun setCurveVisible(index: Int, visible: Boolean) {
         curves = curves.mapIndexed { i, curve -> if (i == index) curve.copy(visible = visible) else curve }
+        persistCurves()
     }
 
     fun removeCurve(index: Int) {
         curves = curves.filterIndexed { i, _ -> i != index }
+        persistCurves()
     }
 
     fun toJson(): String = bandsToJson(bands, preampTenths).toString()

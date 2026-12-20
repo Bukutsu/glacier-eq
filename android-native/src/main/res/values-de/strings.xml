@@ -127,4 +127,5 @@
     <string name="auto_preamp_caption">"Automatisch folgt der höchsten Filterverstärkung."</string>
     <string name="live_apply">"Live anwenden"</string>
     <string name="live_apply_needs_ram">"Benötigt einen DAC mit RAM-Anwendung."</string>
+    <string name="auto_save">"Automatisch auf DAC speichern"</string>
 </resources>

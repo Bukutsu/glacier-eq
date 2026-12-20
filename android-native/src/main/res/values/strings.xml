@@ -127,4 +127,5 @@
     <string name="auto_preamp_caption">"Auto follows the peak filter gain."</string>
     <string name="live_apply">"Live apply"</string>
     <string name="live_apply_needs_ram">"Needs a DAC with RAM apply."</string>
+    <string name="auto_save">"Auto-save to DAC"</string>
 </resources>

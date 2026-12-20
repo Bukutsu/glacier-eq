@@ -750,12 +750,11 @@ internal fun TuningScreen(
                             AdaptiveChoice("Treble smoothing", listOf("In-ear", "Over-ear", "Off"), smoothIndex) {
                                 smoothIndex = it
                             }
-                            val stepChoices = listOf(0, 2, 4)
                             AdaptiveChoice(
                                 "Optimizer",
-                                listOf("Fast", "Standard", "Extended"),
-                                stepChoices.indexOf(stepsIndex).coerceAtLeast(0),
-                            ) { stepsIndex = stepChoices[it] }
+                                listOf("500 (fast)", "1,000", "2,000 (standard)", "3,000", "5,000 (extended)"),
+                                stepsIndex,
+                            ) { stepsIndex = it }
                             Text(appString(R.string.more_steps_fit_more_precisely_but_take_longer),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (dac == null) {

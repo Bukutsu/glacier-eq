@@ -363,6 +363,15 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                             tuningStartSearch = true
                             tab = "tuning"
                         },
+                        onAutoSave = {
+                            val s = session
+                            val reading = s?.reading
+                            if (s != null && reading != null && !s.writing && !s.compareHeld) {
+                                usb.save(s, reading, editor.bands, editor.preampTenths, -1) { success ->
+                                    if (success) editor.markSaved(editor.profileName)
+                                }
+                            }
+                        },
                     )
                 }
             }
@@ -449,7 +458,13 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                     SnackbarHost(
                         snackbar,
                         Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-                    )
+                    ) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
         } else {
@@ -479,7 +494,15 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                         }
                     }
                 },
-                snackbarHost = { SnackbarHost(snackbar) },
+                snackbarHost = {
+                    SnackbarHost(snackbar) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                },
             ) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding)) {
                     TabContent(16.dp)

@@ -75,6 +75,7 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
     private val openOnAttachState = mutableStateOf(prefs.getBoolean("open_on_attach", false))
     private val languageState = mutableStateOf(prefs.getString("language", "system") ?: "system")
     private val autoPreampState = mutableStateOf(prefs.getBoolean("auto_preamp", true))
+    private val autoSaveState = mutableStateOf(prefs.getBoolean("auto_save", true))
 
     var autoRead by autoReadState
         private set
@@ -93,6 +94,7 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
     var openOnAttach by openOnAttachState
     var language by languageState
     var autoPreamp by autoPreampState
+    var autoSave by autoSaveState
         private set
 
     fun updateAutoRead(value: Boolean) { autoReadState.value = value; prefs.edit().putBoolean("auto_read", value).apply() }
@@ -105,30 +107,64 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
     fun updateOpenOnAttach(value: Boolean) { openOnAttachState.value = value; prefs.edit().putBoolean("open_on_attach", value).apply() }
     fun updateLanguage(value: String) { languageState.value = value; prefs.edit().putString("language", value).apply() }
     fun updateAutoPreamp(value: Boolean) { autoPreampState.value = value; prefs.edit().putBoolean("auto_preamp", value).apply() }
+    fun updateAutoSave(value: Boolean) { autoSaveState.value = value; prefs.edit().putBoolean("auto_save", value).apply() }
 }
 
 internal data class LogEntry(val time: Long, val level: String, val source: String, val message: String)
 
 internal class LogStore {
     val entries = mutableStateListOf<LogEntry>()
+    private var prefs: SharedPreferences? = null
+
+    fun attach(prefs: SharedPreferences) {
+        this.prefs = prefs
+        runCatching {
+            val arr = org.json.JSONArray(prefs.getString("diag_log", "[]") ?: "[]")
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                entries.add(LogEntry(o.getLong("t"), o.getString("l"), o.getString("s"), o.getString("m")))
+            }
+            while (entries.size > 300) entries.removeAt(0)
+        }
+    }
 
     fun add(level: String, source: String, message: String) {
         entries.add(LogEntry(System.currentTimeMillis(), level, source, message))
         while (entries.size > 500) entries.removeAt(0)
+        persist()
     }
 
-    fun clear() = entries.clear()
+    fun clear() {
+        entries.clear()
+        prefs?.edit()?.remove("diag_log")?.apply()
+    }
 
-    fun report(device: String?): String {
-        val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+    private fun persist() {
+        val p = prefs ?: return
+        val arr = org.json.JSONArray()
+        entries.takeLast(300).forEach { e ->
+            arr.put(org.json.JSONObject().put("t", e.time).put("l", e.level).put("s", e.source).put("m", e.message))
+        }
+        p.edit().putString("diag_log", arr.toString()).apply()
+    }
+
+    fun report(deviceName: String?, deviceId: String?, protocol: String?, transport: String?): String {
         val lines = mutableListOf(
             "Glacier EQ Dev diagnostic report",
-            "Generated: ${time.format(Date())}",
-            "App: 0.1-dev (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})",
-            "Device: ${device ?: "none"}",
-            "",
+            "Generated: ${java.time.Instant.now()}",
+            "App: 0.1-dev",
+            "Runtime: Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+            "Platform: Android (${Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"})",
+            "Device: ${if (deviceName != null) deviceName + (deviceId?.let { " ($it)" } ?: "") else "Not connected"}",
         )
-        entries.forEach { lines.add("${time.format(Date(it.time))} ${it.level} ${it.source}: ${it.message}") }
+        protocol?.let { lines.add("Protocol: $it") }
+        transport?.let { lines.add("Transport: $it") }
+        lines.add("")
+        lines.add("Events (${entries.size}):")
+        lines.add("----------------------------------------")
+        entries.forEach { e ->
+            lines.add("${java.time.Instant.ofEpochMilli(e.time)} [${e.level.uppercase()}] [${e.source}] ${e.message}")
+        }
         return lines.joinToString("\n")
     }
 }

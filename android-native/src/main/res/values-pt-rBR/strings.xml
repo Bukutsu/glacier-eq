@@ -127,4 +127,5 @@
     <string name="auto_preamp_caption">"Segue automaticamente o ganho de pico dos filtros."</string>
     <string name="live_apply">"Aplicação ao vivo"</string>
     <string name="live_apply_needs_ram">"Precisa de um DAC com aplicação em RAM."</string>
+    <string name="auto_save">"Salvar automaticamente no DAC"</string>
 </resources>

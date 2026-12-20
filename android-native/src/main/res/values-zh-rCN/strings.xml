@@ -127,4 +127,5 @@
     <string name="auto_preamp_caption">"自动跟随滤波器峰值增益。"</string>
     <string name="live_apply">"实时应用"</string>
     <string name="live_apply_needs_ram">"需要支持 RAM 应用的 DAC。"</string>
+    <string name="auto_save">"自动保存到 DAC"</string>
 </resources>
