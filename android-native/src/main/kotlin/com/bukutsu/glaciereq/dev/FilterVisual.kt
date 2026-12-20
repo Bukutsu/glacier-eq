@@ -244,7 +244,7 @@ internal fun FilterModeVisual(modeKey: String) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(meta.sound, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-            Text(" · " + meta.badge, style = MaterialTheme.typography.bodySmall,
+            Text(appString(R.string.text) + meta.badge, style = MaterialTheme.typography.bodySmall,
                 color = colors.primary)
         }
         Text(meta.description, style = MaterialTheme.typography.bodySmall,

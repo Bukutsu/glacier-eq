@@ -50,6 +50,20 @@ internal object AppStores {
     }
 }
 
+internal data class LanguageOption(val tag: String, val label: String)
+
+internal val languageOptions = listOf(
+    LanguageOption("system", "System"),
+    LanguageOption("en", "English"),
+    LanguageOption("de", "Deutsch"),
+    LanguageOption("es", "Español"),
+    LanguageOption("fr", "Français"),
+    LanguageOption("ja", "日本語"),
+    LanguageOption("pt-BR", "Português (Brasil)"),
+    LanguageOption("th", "ไทย"),
+    LanguageOption("zh-CN", "简体中文"),
+)
+
 internal class SettingsStore(private val prefs: SharedPreferences) {
     private val autoReadState = mutableStateOf(prefs.getBoolean("auto_read", true))
     private val verifyState = mutableStateOf(prefs.getBoolean("verify_writes", true))
@@ -59,6 +73,7 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
     private val themeState = mutableStateOf(prefs.getString("theme", "system") ?: "system")
     private val graphModeState = mutableStateOf(prefs.getString("graph_mode", "shape") ?: "shape")
     private val openOnAttachState = mutableStateOf(prefs.getBoolean("open_on_attach", false))
+    private val languageState = mutableStateOf(prefs.getString("language", "system") ?: "system")
 
     var autoRead by autoReadState
         private set
@@ -75,6 +90,7 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
     var graphMode by graphModeState
         private set
     var openOnAttach by openOnAttachState
+    var language by languageState
         private set
 
     fun updateAutoRead(value: Boolean) { autoReadState.value = value; prefs.edit().putBoolean("auto_read", value).apply() }
@@ -85,6 +101,7 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
     fun updateTheme(value: String) { themeState.value = value; prefs.edit().putString("theme", value).apply() }
     fun updateGraphMode(value: String) { graphModeState.value = value; prefs.edit().putString("graph_mode", value).apply() }
     fun updateOpenOnAttach(value: Boolean) { openOnAttachState.value = value; prefs.edit().putBoolean("open_on_attach", value).apply() }
+    fun updateLanguage(value: String) { languageState.value = value; prefs.edit().putString("language", value).apply() }
 }
 
 internal data class LogEntry(val time: Long, val level: String, val source: String, val message: String)

@@ -136,7 +136,7 @@ internal fun EqScreen(
         var editing by remember { mutableStateOf(false) }
         var preampDragging by remember { mutableStateOf(false) }
         Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-            Text("Preamp", style = MaterialTheme.typography.labelLarge,
+            Text(appString(R.string.preamp), style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(10.dp))
             Text(
@@ -176,13 +176,13 @@ internal fun EqScreen(
                 ?.takeIf { !integerPreamp || it % 10 == 0 }
             AlertDialog(
                 onDismissRequest = { editing = false },
-                title = { Text("Edit preamp") },
+                title = { Text(appString(R.string.edit_preamp)) },
                 text = {
                     OutlinedTextField(
                         value = input,
                         onValueChange = { input = it },
-                        label = { Text("Preamp") },
-                        suffix = { Text("dB") },
+                        label = { Text(appString(R.string.preamp)) },
+                        suffix = { Text(appString(R.string.db)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         isError = parsed == null,
@@ -199,9 +199,9 @@ internal fun EqScreen(
                     TextButton(enabled = parsed != null, onClick = {
                         parsed?.let { editor.setPreamp(it) }
                         editing = false
-                    }) { Text("Apply") }
+                    }) { Text(appString(R.string.apply)) }
                 },
-                dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
+                dismissButton = { TextButton(onClick = { editing = false }) { Text(appString(R.string.cancel)) } },
             )
         }
     }
@@ -224,7 +224,7 @@ internal fun EqScreen(
                         )
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Unfinished EQ from last session",
+                            Text(appString(R.string.unfinished_eq_from_last_session),
                                 style = MaterialTheme.typography.titleSmall)
                             Text(
                                 "${draft.bands.size} bands · preamp ${Parameter.Gain.format(draft.preampTenths)} dB",
@@ -232,8 +232,8 @@ internal fun EqScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        TextButton(onClick = { editor.restorePendingDraft() }) { Text("Restore") }
-                        TextButton(onClick = { editor.discardPendingDraft() }) { Text("Discard") }
+                        TextButton(onClick = { editor.restorePendingDraft() }) { Text(appString(R.string.restore)) }
+                        TextButton(onClick = { editor.discardPendingDraft() }) { Text(appString(R.string.discard)) }
                     }
                 }
             }
@@ -272,7 +272,7 @@ internal fun EqScreen(
                 }
                 }
             } else {
-                TextButton(onClick = { settings?.updateShowGraph(true) }) { Text("Show graph") }
+                TextButton(onClick = { settings?.updateShowGraph(true) }) { Text(appString(R.string.show_graph)) }
             }
             session?.reading?.warnings?.forEach { warning ->
                 Text(warning, color = MaterialTheme.colorScheme.error)
@@ -309,7 +309,7 @@ internal fun EqScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PreampSection(Modifier.weight(1f))
                     Spacer(Modifier.width(12.dp))
-                    Text("Flat ref", style = MaterialTheme.typography.labelLarge,
+                    Text(appString(R.string.flat_ref), style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(4.dp))
                     Switch(
@@ -377,7 +377,7 @@ internal fun EqScreen(
                         Text(if (compareHeld) "Comparing — filters off" else "Hold to compare")
                     }
                     if (dac != null && !dac.supportsRamApply) {
-                        Text("Compare needs a DAC with RAM apply.",
+                        Text(appString(R.string.compare_needs_a_dac_with_ram_apply),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -385,7 +385,7 @@ internal fun EqScreen(
                 Text("Band ${selected + 1}", style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Type", style = MaterialTheme.typography.labelLarge,
+                    Text(appString(R.string.type), style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(12.dp))
                     var typeMenu by remember { mutableStateOf(false) }
@@ -433,11 +433,11 @@ internal fun EqScreen(
                         }
                         DropdownMenu(expanded = bandMenu, onDismissRequest = { bandMenu = false }) {
                             DropdownMenuItem(
-                                text = { Text("Reset band") },
+                                text = { Text(appString(R.string.reset_band)) },
                                 onClick = { bandMenu = false; editor.resetBand(selected) },
                             )
                             DropdownMenuItem(
-                                text = { Text("Remove band") },
+                                text = { Text(appString(R.string.remove_band)) },
                                 enabled = editor.bands.size > 1,
                                 onClick = { bandMenu = false; editor.removeBand(selected) },
                             )
@@ -470,7 +470,7 @@ internal fun EqScreen(
                 onEndEdit = { editor.endTransientEdit() },
             )
             if (dac != null && !dac.perBand) {
-                Text("This DAC has no per-band enable; a disabled band is sent with 0 dB gain.",
+                Text(appString(R.string.this_dac_has_no_per_band_enable_a_disabled_band_),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -530,14 +530,14 @@ internal fun EqScreen(
         Dialog(onDismissRequest = { draftDialogDismissed = true }) {
             Surface(shape = MaterialTheme.shapes.extraLarge) {
                 Column(Modifier.padding(24.dp)) {
-                    Text("Unfinished EQ from last session", style = MaterialTheme.typography.headlineSmall)
+                    Text(appString(R.string.unfinished_eq_from_last_session), style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.height(12.dp))
                     Text("${draft.bands.size} bands · preamp ${Parameter.Gain.format(draft.preampTenths)} dB. Restore it, discard it, or decide later — it stays saved until you choose.")
                     Spacer(Modifier.height(20.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { draftDialogDismissed = true }) { Text("Later") }
-                        TextButton(onClick = { editor.discardPendingDraft() }) { Text("Discard") }
-                        TextButton(onClick = { editor.restorePendingDraft() }) { Text("Restore") }
+                        TextButton(onClick = { draftDialogDismissed = true }) { Text(appString(R.string.later)) }
+                        TextButton(onClick = { editor.discardPendingDraft() }) { Text(appString(R.string.discard)) }
+                        TextButton(onClick = { editor.restorePendingDraft() }) { Text(appString(R.string.restore)) }
                     }
                 }
             }
@@ -582,11 +582,11 @@ internal fun EqScreen(
     if (curvesDialog) {
         AlertDialog(
             onDismissRequest = { curvesDialog = false },
-            title = { Text("Graph curves") },
+            title = { Text(appString(R.string.graph_curves)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (editor.curves.isEmpty()) {
-                        Text("No curves loaded. Import a measurement or target to see it on the graph.",
+                        Text(appString(R.string.no_curves_loaded_import_a_measurement_or_target_),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     editor.curves.forEachIndexed { index, curve ->
@@ -613,15 +613,15 @@ internal fun EqScreen(
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { importKind = CurveKind.MEASUREMENT; importFile() }) {
-                            Text("Add measurement file")
+                            Text(appString(R.string.add_measurement_file))
                         }
                         OutlinedButton(onClick = { importKind = CurveKind.TARGET; importFile() }) {
-                            Text("Add target file")
+                            Text(appString(R.string.add_target_file))
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { curvesDialog = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { curvesDialog = false }) { Text(appString(R.string.close)) } },
         )
     }
 }
@@ -645,7 +645,7 @@ internal fun SaveToDacDialog(
                 )
                 if (dac.slots.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Text("Choose the bank to overwrite.", fontWeight = FontWeight.Bold)
+                    Text(appString(R.string.choose_the_bank_to_overwrite), fontWeight = FontWeight.Bold)
                     dac.slots.forEach { id ->
                         val label = if (dac.controls == "melody") when (id) {
                             160 -> "User 1"; 161 -> "User 2"; 162 -> "User 3"; else -> "Bank $id"
@@ -665,10 +665,10 @@ internal fun SaveToDacDialog(
         },
         confirmButton = {
             TextButton(enabled = dac.slots.isEmpty() || slot in dac.slots, onClick = { onConfirm(slot) }) {
-                Text("Save")
+                Text(appString(R.string.save))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(appString(R.string.cancel)) } },
     )
 }
 
@@ -677,21 +677,21 @@ private fun ImportEqDialog(onDismiss: () -> Unit, onImport: (String) -> Unit) {
     var text by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Import EQ") },
+        title = { Text(appString(R.string.import_eq)) },
         text = {
             Column {
-                Text("Paste AutoEQ-style EQ text. Importing replaces the editor EQ; Undo brings it back.")
+                Text(appString(R.string.paste_autoeq_style_eq_text_importing_replaces_th))
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = text, onValueChange = { text = it },
-                    label = { Text("EQ text") }, minLines = 4, maxLines = 8,
+                    label = { Text(appString(R.string.eq_text)) }, minLines = 4, maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
         confirmButton = {
-            TextButton(enabled = text.isNotBlank(), onClick = { onImport(text) }) { Text("Import") }
+            TextButton(enabled = text.isNotBlank(), onClick = { onImport(text) }) { Text(appString(R.string.import_action)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(appString(R.string.cancel)) } },
     )
 }

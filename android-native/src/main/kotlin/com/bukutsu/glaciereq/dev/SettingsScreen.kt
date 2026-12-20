@@ -66,7 +66,7 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = { Text(appString(R.string.settings)) },
                 navigationIcon = {
                     IconButton(
                         onClick = onClose,
@@ -91,7 +91,7 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
             ) {
                 if (settings == null) {
                     item {
-                        Text("Settings unavailable.", Modifier.padding(16.dp))
+                        Text(appString(R.string.settings_unavailable), Modifier.padding(16.dp))
                     }
                 } else {
                     item { SectionTitle("Connection") }
@@ -158,7 +158,7 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
                     }
                     item {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                            Text("Graph mode", style = MaterialTheme.typography.bodyMedium,
+                            Text(appString(R.string.graph_mode), style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(8.dp))
                             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -170,7 +170,7 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
                                     ) { Text(label) }
                                 }
                             }
-                            Text("Shape aligns curves at 1 kHz.",
+                            Text(appString(R.string.shape_aligns_curves_at_1_khz),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 4.dp))
@@ -181,7 +181,7 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
                         var themeSheet by remember { mutableStateOf(false) }
                         val current = themeOptions.firstOrNull { it.id == settings.theme }
                         ListItem(
-                            headlineContent = { Text("Theme") },
+                            headlineContent = { Text(appString(R.string.theme)) },
                             supportingContent = { Text(current?.label ?: settings.theme) },
                             colors = transparent,
                             modifier = Modifier.clickable(onClickLabel = "Theme") { themeSheet = true },
@@ -197,10 +197,32 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
                             )
                         }
                     }
+                    item {
+                        var languageSheet by remember { mutableStateOf(false) }
+                        val currentLanguage = languageOptions.firstOrNull { it.tag == settings.language }
+                        ListItem(
+                            headlineContent = { Text(appString(R.string.language)) },
+                            supportingContent = { Text(currentLanguage?.label ?: settings.language) },
+                            colors = transparent,
+                            modifier = Modifier.clickable(onClickLabel = "Language") { languageSheet = true },
+                        )
+                        if (languageSheet) {
+                            ChoiceSheet(
+                                title = "Language",
+                                options = languageOptions.map { it.label },
+                                selectedIndex = languageOptions.indexOfFirst { it.tag == settings.language },
+                                onSelect = { index ->
+                                    settings.updateLanguage(languageOptions[index].tag)
+                                    (context as? android.app.Activity)?.recreate()
+                                },
+                                onDismiss = { languageSheet = false },
+                            )
+                        }
+                    }
                     item { SectionTitle("Diagnostics") }
                     item {
                         ListItem(
-                            headlineContent = { Text("USB host mode") },
+                            headlineContent = { Text(appString(R.string.usb_host_mode)) },
                             supportingContent = {
                                 Text(if (usbManager != null) "Available" else "Not available on this device")
                             },
@@ -209,7 +231,7 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
                     }
                     item {
                         ListItem(
-                            headlineContent = { Text("Diagnostics log") },
+                            headlineContent = { Text(appString(R.string.diagnostics_log)) },
                             supportingContent = { Text("${AppStores.logs.entries.size} entries") },
                             colors = transparent,
                             modifier = Modifier.clickable(onClickLabel = "Diagnostics log") { showLog = true },
@@ -218,28 +240,28 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
                     item { SectionTitle("About") }
                     item {
                         ListItem(
-                            headlineContent = { Text("Version") },
-                            supportingContent = { Text("0.1-dev · GPL-3.0-only") },
+                            headlineContent = { Text(appString(R.string.version)) },
+                            supportingContent = { Text(appString(R.string.s_0_1_dev_gpl_3_0_only)) },
                             colors = transparent,
                         )
                     }
                     item {
                         ListItem(
-                            headlineContent = { Text("Source code") },
+                            headlineContent = { Text(appString(R.string.source_code)) },
                             colors = transparent,
                             modifier = Modifier.clickable { openUrl(context, "https://github.com/Bukutsu/glacier-eq") },
                         )
                     }
                     item {
                         ListItem(
-                            headlineContent = { Text("Supported devices") },
+                            headlineContent = { Text(appString(R.string.supported_devices)) },
                             colors = transparent,
                             modifier = Modifier.clickable { onOpenCatalog() },
                         )
                     }
                     item {
                         ListItem(
-                            headlineContent = { Text("Troubleshooting") },
+                            headlineContent = { Text(appString(R.string.troubleshooting)) },
                             colors = transparent,
                             modifier = Modifier.clickable {
                                 openUrl(context, "https://github.com/Bukutsu/glacier-eq/wiki/Troubleshooting")
@@ -248,7 +270,7 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
                     }
                     item {
                         ListItem(
-                            headlineContent = { Text("Report an issue") },
+                            headlineContent = { Text(appString(R.string.report_an_issue)) },
                             colors = transparent,
                             modifier = Modifier.clickable {
                                 openUrl(context, "https://github.com/Bukutsu/glacier-eq/issues")
@@ -259,7 +281,7 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
                         var checking by remember { mutableStateOf(false) }
                         val scope = rememberCoroutineScope()
                         ListItem(
-                            headlineContent = { Text("Check for updates") },
+                            headlineContent = { Text(appString(R.string.check_for_updates)) },
                             supportingContent = {
                                 Text(if (checking) "Checking…" else "Version 0.1-dev")
                             },
@@ -284,8 +306,8 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
                     }
                     item {
                         ListItem(
-                            headlineContent = { Text("Get latest APK") },
-                            supportingContent = { Text("Install the latest release from GitHub.") },
+                            headlineContent = { Text(appString(R.string.get_latest_apk)) },
+                            supportingContent = { Text(appString(R.string.install_the_latest_release_from_github)) },
                             colors = transparent,
                             modifier = Modifier.clickable {
                                 openUrl(context, "https://github.com/Bukutsu/glacier-eq/releases")
@@ -319,7 +341,7 @@ private fun DiagnosticsLogScreen(usb: UsbModel, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Diagnostics log") },
+                title = { Text(appString(R.string.diagnostics_log)) },
                 navigationIcon = {
                     IconButton(onClick = onBack,
                         modifier = Modifier.semantics { contentDescription = "Back" }) {
@@ -342,14 +364,14 @@ private fun DiagnosticsLogScreen(usb: UsbModel, onBack: () -> Unit) {
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(
-                                text = { Text("Copy report") },
+                                text = { Text(appString(R.string.copy_report)) },
                                 onClick = {
                                     menu = false
                                     clipboard.setText(AnnotatedString(AppStores.logs.report(usb.current?.dac?.name)))
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Clear log") },
+                                text = { Text(appString(R.string.clear_log)) },
                                 onClick = {
                                     menu = false
                                     AppStores.logs.clear()

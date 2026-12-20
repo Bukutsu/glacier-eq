@@ -1,5 +1,7 @@
 package com.bukutsu.glaciereq.dev
 
+import android.annotation.SuppressLint
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -154,7 +156,7 @@ internal fun ConfirmDialog(
                 colors = if (confirmColor == Color.Unspecified) ButtonDefaults.textButtonColors()
                 else ButtonDefaults.textButtonColors(contentColor = confirmColor)) { Text(confirmLabel) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(appString(R.string.cancel)) } },
     )
 }
 
@@ -320,6 +322,14 @@ internal fun DeviceDetailsSheet(
         }
     }
 }
+
+
+// stringResource from androidx.compose.ui:ui does not resolve on this
+// toolchain's compile classpath, so resolve through the context directly.
+@SuppressLint("LocalContextGetResourceValueCall")
+@Composable
+internal fun appString(@androidx.annotation.StringRes id: Int): String =
+    LocalContext.current.getString(id)
 
 /**
  * Frequency-response graph computed by glacier-core. Axis labels are drawn

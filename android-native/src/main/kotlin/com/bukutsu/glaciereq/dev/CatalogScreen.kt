@@ -48,7 +48,7 @@ internal fun CatalogScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Supported devices") },
+                title = { Text(appString(R.string.supported_devices)) },
                 navigationIcon = {
                     IconButton(onClick = onBack,
                         modifier = Modifier.semantics { contentDescription = "Back" }) {
@@ -82,7 +82,7 @@ internal fun CatalogScreen(onBack: () -> Unit) {
                         title = "Could not load the device list",
                         body = error,
                     ) {
-                        TextButton(onClick = { reload++ }) { Text("Retry") }
+                        TextButton(onClick = { reload++ }) { Text(appString(R.string.retry)) }
                     }
                 }
                 !loaded -> item {
@@ -95,7 +95,7 @@ internal fun CatalogScreen(onBack: () -> Unit) {
                         title = "No matching devices",
                         body = "Try another name.",
                     ) {
-                        TextButton(onClick = { query = "" }) { Text("Clear search") }
+                        TextButton(onClick = { query = "" }) { Text(appString(R.string.clear_search)) }
                     }
                 }
                 else -> items(shown, key = { it.name }) { device ->

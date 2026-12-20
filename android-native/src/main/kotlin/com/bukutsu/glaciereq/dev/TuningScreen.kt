@@ -314,7 +314,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                             expanded = true,
                             onExpandedChange = {},
                             enabled = onlineReady,
-                            placeholder = { Text("Search headphones") },
+                            placeholder = { Text(appString(R.string.search_headphones)) },
                             leadingIcon = {
                                 IconButton(onClick = { showSearch = false },
                                     modifier = Modifier.semantics { contentDescription = "Back" }) {
@@ -329,7 +329,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                                     }
                                     DropdownMenu(expanded = searchMenu, onDismissRequest = { searchMenu = false }) {
                                         DropdownMenuItem(
-                                            text = { Text("Delete downloaded database…") },
+                                            text = { Text(appString(R.string.delete_downloaded_database)) },
                                             onClick = { searchMenu = false; showClearConfirm = true },
                                         )
                                     }
@@ -387,7 +387,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                             ) {
                                 Button(onClick = { downloadDatabase() }, enabled = !onlineBusy,
                                     modifier = Modifier.heightIn(min = 48.dp)) {
-                                    Text("Download")
+                                    Text(appString(R.string.download))
                                 }
                             }
                             if (onlineBusy) {
@@ -407,7 +407,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                             FilterChip(
                                 selected = selectedOwner.isNotEmpty(),
                                 onClick = { ownerSheet = true },
-                                label = { Text("Owner: " + selectedOwner.ifEmpty { "All" }) },
+                                label = { Text(appString(R.string.owner) + selectedOwner.ifEmpty { "All" }) },
                                 trailingIcon = { Icon(Icons.Filled.ArrowDropDown, contentDescription = null) },
                             )
                         }
@@ -416,7 +416,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                 when {
                     searchPending && onlineReady -> item {
                         Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-                            Text("Searching measurements…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(appString(R.string.searching_measurements), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     debouncedQuery.isBlank() -> {
@@ -438,7 +438,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                         }
                         item {
                             ListItem(
-                                headlineContent = { Text("Import measurement file") },
+                                headlineContent = { Text(appString(R.string.import_measurement_file)) },
                                 leadingContent = { Icon(Icons.Outlined.FileOpen, contentDescription = null) },
                                 colors = transparent,
                                 modifier = Modifier.clickable {
@@ -525,14 +525,14 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                         .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text("Measurement owner", style = MaterialTheme.typography.titleMedium,
+                    Text(appString(R.string.measurement_owner), style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
                             .semantics { heading() })
                     FilterField(ownerQuery, { ownerQuery = it }, "Search owners")
                     Spacer(Modifier.height(8.dp))
                     if (options.isEmpty()) {
-                        Text("No owners match", style = MaterialTheme.typography.bodyMedium,
+                        Text(appString(R.string.no_owners_match), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp))
                     }
@@ -562,7 +562,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Tune headphones") },
+                    title = { Text(appString(R.string.tune_headphones)) },
                     navigationIcon = {
                         IconButton(onClick = onBack,
                             modifier = Modifier.semantics { contentDescription = "Back" }) {
@@ -592,7 +592,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                         )
                         Spacer(Modifier.width(12.dp))
                         if (result != null) {
-                            TextButton(onClick = { editor.tuningGenerated = null }) { Text("Discard") }
+                            TextButton(onClick = { editor.tuningGenerated = null }) { Text(appString(R.string.discard)) }
                             Spacer(Modifier.width(8.dp))
                             Button(
                                 onClick = {
@@ -601,7 +601,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                                     onUseInEditor()
                                 },
                                 modifier = Modifier.heightIn(min = 48.dp),
-                            ) { Text("Use in editor") }
+                            ) { Text(appString(R.string.use_in_editor)) }
                         } else {
                             Button(
                                 onClick = { generate() },
@@ -679,7 +679,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                                 else MaterialTheme.colorScheme.onSurface,
                             )
                         },
-                        overlineContent = { Text("Headphones") },
+                        overlineContent = { Text(appString(R.string.headphones)) },
                         leadingContent = { Icon(Icons.Outlined.Headphones, contentDescription = null) },
                         colors = transparent,
                         modifier = Modifier.clickable(onClickLabel = "Choose headphones") { showSearch = true },
@@ -692,7 +692,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                                 else MaterialTheme.colorScheme.onSurface,
                             )
                         },
-                        overlineContent = { Text("Target") },
+                        overlineContent = { Text(appString(R.string.target)) },
                         leadingContent = { Icon(Icons.Outlined.TrackChanges, contentDescription = null) },
                         colors = transparent,
                         modifier = Modifier.clickable(onClickLabel = "Choose target") { showTargetSheet = true },
@@ -700,7 +700,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                     SectionTitle("Fit")
                     Column(Modifier.padding(horizontal = 16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Filter bands", style = MaterialTheme.typography.bodyMedium,
+                            Text(appString(R.string.filter_bands), style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f))
                             Text("$bands of $maxBands", style = MaterialTheme.typography.titleMedium)
@@ -716,12 +716,12 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                             },
                         )
                         if (dac != null && bands < dac.numBands) {
-                            Text("Fewer bands than your DAC supports — the fit will be rougher.",
+                            Text(appString(R.string.fewer_bands_than_your_dac_supports_the_fit_will_),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     ListItem(
-                        headlineContent = { Text("Advanced") },
+                        headlineContent = { Text(appString(R.string.advanced)) },
                         trailingContent = {
                             Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null,
                                 modifier = Modifier.graphicsLayer(rotationZ = if (advanced) 180f else 0f))
@@ -746,17 +746,17 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                                 listOf("Fast", "Standard", "Extended"),
                                 stepChoices.indexOf(stepsIndex).coerceAtLeast(0),
                             ) { stepsIndex = stepChoices[it] }
-                            Text("More steps fit more precisely but take longer.",
+                            Text(appString(R.string.more_steps_fit_more_precisely_but_take_longer),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (dac == null) {
                                 AdaptiveChoice("Sample rate", listOf("44.1 kHz", "48 kHz", "96 kHz"), rateIndex) {
                                     rateIndex = it
                                 }
-                                Text("Must match the DSP sample rate your EQ will play at.",
+                                Text(appString(R.string.must_match_the_dsp_sample_rate_your_eq_will_play),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
                                 ListItem(
-                                    headlineContent = { Text("Sample rate") },
+                                    headlineContent = { Text(appString(R.string.sample_rate)) },
                                     supportingContent = { Text("${(dac.sampleRate / 1000).toInt()} kHz from your DAC") },
                                     colors = transparent,
                                 )
@@ -778,7 +778,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
             onDismiss = { showTargetSheet = false },
             footer = {
                 ListItem(
-                    headlineContent = { Text("Import target file") },
+                    headlineContent = { Text(appString(R.string.import_target_file)) },
                     leadingContent = { Icon(Icons.Outlined.FileOpen, contentDescription = null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable {

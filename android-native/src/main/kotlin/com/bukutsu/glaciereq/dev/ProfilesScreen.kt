@@ -175,8 +175,8 @@ internal fun ProfilesScreen(
             }
             item {
                 ListItem(
-                    headlineContent = { Text("Tune headphones") },
-                    supportingContent = { Text("Generate an EQ from a headphone measurement") },
+                    headlineContent = { Text(appString(R.string.tune_headphones)) },
+                    supportingContent = { Text(appString(R.string.generate_an_eq_from_a_headphone_measurement)) },
                     leadingContent = { Icon(Icons.Outlined.Headphones, contentDescription = null) },
                     colors = transparent,
                     modifier = Modifier.clickable { onOpenTuning() },
@@ -201,8 +201,8 @@ internal fun ProfilesScreen(
             }
             item {
                 ListItem(
-                    headlineContent = { Text("Flat") },
-                    supportingContent = { Text("Built in · all bands 0 dB") },
+                    headlineContent = { Text(appString(R.string.flat)) },
+                    supportingContent = { Text(appString(R.string.built_in_all_bands_0_db)) },
                     colors = transparent,
                     modifier = Modifier.clickable(onClickLabel = "Load into editor") {
                         loadTarget = StoredProfile("Flat", 0, bandsToJson(flatBands, 0).toString())
@@ -217,15 +217,15 @@ internal fun ProfilesScreen(
                             body = "Save the EQ in the editor, or import a file.",
                             icon = Icons.Outlined.FolderOpen,
                         ) {
-                            TextButton(onClick = { importFile() }) { Text("Import file") }
-                            TextButton(onClick = { pasteDialog = true }) { Text("Paste EQ text") }
+                            TextButton(onClick = { importFile() }) { Text(appString(R.string.import_file)) }
+                            TextButton(onClick = { pasteDialog = true }) { Text(appString(R.string.paste_eq_text)) }
                         }
                     } else {
                         EmptyState(
                             title = "No matching profiles",
                             body = "Try another name.",
                         ) {
-                            TextButton(onClick = { query = "" }) { Text("Clear search") }
+                            TextButton(onClick = { query = "" }) { Text(appString(R.string.clear_search)) }
                         }
                     }
                 }
@@ -254,12 +254,12 @@ internal fun ProfilesScreen(
                             ) {
                                 if (session != null) {
                                     DropdownMenuItem(
-                                        text = { Text("Save to DAC") },
+                                        text = { Text(appString(R.string.save_to_dac)) },
                                         onClick = { menuFor = null; saveToDacTarget = profile },
                                     )
                                     if (session.dac.supportsRamApply) {
                                         DropdownMenuItem(
-                                            text = { Text("Apply temporarily to DAC") },
+                                            text = { Text(appString(R.string.apply_temporarily_to_dac)) },
                                             onClick = {
                                                 menuFor = null
                                                 usb.applyTemporary(session, profile.json) { reading ->
@@ -274,11 +274,11 @@ internal fun ProfilesScreen(
                                     HorizontalDivider()
                                 }
                                 DropdownMenuItem(
-                                    text = { Text("Rename") },
+                                    text = { Text(appString(R.string.rename)) },
                                     onClick = { menuFor = null; renameTarget = profile },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Copy EQ text") },
+                                    text = { Text(appString(R.string.copy_eq_text)) },
                                     onClick = {
                                         menuFor = null
                                         runCatching {
@@ -291,7 +291,7 @@ internal fun ProfilesScreen(
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Export file") },
+                                    text = { Text(appString(R.string.export_file)) },
                                     onClick = {
                                         menuFor = null
                                         runCatching {
@@ -304,7 +304,7 @@ internal fun ProfilesScreen(
                                 )
                                 HorizontalDivider()
                                 DropdownMenuItem(
-                                    text = { Text("Delete") },
+                                    text = { Text(appString(R.string.delete)) },
                                     onClick = { menuFor = null; deleteTarget = profile },
                                 )
                             }
@@ -454,8 +454,8 @@ internal fun ProfileNameDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Profile name") },
-                    placeholder = { Text("For example, HD 600 vocal") },
+                    label = { Text(appString(R.string.profile_name)) },
+                    placeholder = { Text(appString(R.string.for_example_hd_600_vocal)) },
                     singleLine = true,
                     isError = invalid && name.isNotEmpty(),
                     supportingText = {
@@ -466,9 +466,9 @@ internal fun ProfileNameDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = !invalid, onClick = { onConfirm(trimmed) }) { Text("Save profile") }
+            TextButton(enabled = !invalid, onClick = { onConfirm(trimmed) }) { Text(appString(R.string.save_profile)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(appString(R.string.cancel)) } },
     )
 }
 
@@ -478,27 +478,27 @@ internal fun PasteEqDialog(onDismiss: () -> Unit, onImport: (String, String) -> 
     var name by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Paste EQ") },
+        title = { Text(appString(R.string.paste_eq)) },
         text = {
             Column {
-                Text("Paste AutoEQ-style EQ text to save it as a profile. It does not change the editor.")
+                Text(appString(R.string.paste_autoeq_style_eq_text_to_save_it_as_a_profi))
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = name, onValueChange = { name = it },
-                    label = { Text("Profile name (optional)") }, singleLine = true,
+                    label = { Text(appString(R.string.profile_name_optional)) }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = text, onValueChange = { text = it },
-                    label = { Text("EQ text") }, minLines = 4, maxLines = 8,
+                    label = { Text(appString(R.string.eq_text)) }, minLines = 4, maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
         confirmButton = {
-            TextButton(enabled = text.isNotBlank(), onClick = { onImport(text, name) }) { Text("Import") }
+            TextButton(enabled = text.isNotBlank(), onClick = { onImport(text, name) }) { Text(appString(R.string.import_action)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(appString(R.string.cancel)) } },
     )
 }

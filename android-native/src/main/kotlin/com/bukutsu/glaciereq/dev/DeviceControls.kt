@@ -203,7 +203,7 @@ internal fun DeviceControlsSection(
             "walkplay" -> {
                 val state = utility
                 if (state == null) {
-                    Text("Reading device settings…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(appString(R.string.reading_device_settings), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     val filterModes = listOf("FAST-LL", "FAST-PC", "Slow-LL", "Slow-PC", "NON-OS")
                     val filterLabels = listOf(
@@ -292,7 +292,7 @@ internal fun DeviceControlsSection(
             "dawn_pro" -> {
                 val state = dawnState
                 if (state == null) {
-                    Text("Reading settings…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(appString(R.string.reading_settings), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     fun set(op: String, value: Int) {
                         usb.dawnControl(session, JSONObject().put("op", op).put("value", value)) { dawnState = it }
@@ -338,7 +338,7 @@ private fun MelodyControls(
     )
     var renameSlot by remember { mutableStateOf<Int?>(null) }
     var resetSlot by remember { mutableStateOf<Int?>(null) }
-    Text("EQ preset", style = MaterialTheme.typography.bodyMedium,
+    Text(appString(R.string.eq_preset), style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(
         "Switches playback immediately and keeps the editor unchanged. The device cannot reliably report its current preset.",
@@ -361,7 +361,7 @@ private fun MelodyControls(
         }
     }
     SectionTitle("User banks")
-    Text("Names are stored on the DAC (1–8 letters or digits).",
+    Text(appString(R.string.names_are_stored_on_the_dac_1_8_letters_or_digit),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     for (slot in listOf(160, 161, 162)) {
         val userIndex = slot - 159
@@ -381,11 +381,11 @@ private fun MelodyControls(
                 }
                 DropdownMenu(expanded = bankMenu, onDismissRequest = { bankMenu = false }) {
                     DropdownMenuItem(
-                        text = { Text("Rename") },
+                        text = { Text(appString(R.string.rename)) },
                         onClick = { bankMenu = false; renameSlot = slot },
                     )
                     DropdownMenuItem(
-                        text = { Text("Reset to flat") },
+                        text = { Text(appString(R.string.reset_to_flat)) },
                         onClick = { bankMenu = false; resetSlot = slot },
                     )
                 }
@@ -401,17 +401,17 @@ private fun MelodyControls(
             text = {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it },
-                    label = { Text("Slot name") }, singleLine = true, isError = !valid,
-                    supportingText = { Text("1–8 letters or digits (A–Z, 0–9)") },
+                    label = { Text(appString(R.string.slot_name)) }, singleLine = true, isError = !valid,
+                    supportingText = { Text(appString(R.string.s_1_8_letters_or_digits_a_z_0_9)) },
                 )
             },
             confirmButton = {
                 TextButton(enabled = valid, onClick = {
                     onRename(slot, name)
                     renameSlot = null
-                }) { Text("Rename") }
+                }) { Text(appString(R.string.rename)) }
             },
-            dismissButton = { TextButton(onClick = { renameSlot = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { renameSlot = null }) { Text(appString(R.string.cancel)) } },
         )
     }
     resetSlot?.let { slot ->
@@ -463,7 +463,7 @@ private fun Ja11Controls(
             if (target > volume) pendingVolume = target else onSet("volume", target)
         }
     } else {
-        Text("Output volume not loaded. Use the refresh action above.",
+        Text(appString(R.string.output_volume_not_loaded_use_the_refresh_action_),
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     pendingVolume?.let { target ->
@@ -497,7 +497,7 @@ private fun CayinControls(
         listOf("Off", "Jazz", "Pop", "Rock", "Dance", "R&B", "Classical", "Hip-hop", "Custom GEQ", "Custom PEQ"),
         value("eq_mode"),
     ) { onSet("eq_mode", it) }
-    Text("Glacier's EQ is Custom PEQ; saving it selects that mode.",
+    Text(appString(R.string.glacier_s_eq_is_custom_peq_saving_it_selects_tha),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
     val volume = value("volume")
@@ -511,7 +511,7 @@ private fun CayinControls(
     }
 
     AdaptiveChoice("Amp mode", listOf("STD", "HYP"), value("work_mode")) { onSet("work_mode", it) }
-    Text("The DAC cannot report this setting, so it shows the last value set here.",
+    Text(appString(R.string.the_dac_cannot_report_this_setting_so_it_shows_t),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
     AdaptiveChoice("Output", listOf("PO (headphones)", "LO (line out)"), value("output_mode")) { index ->
@@ -559,7 +559,7 @@ private fun CayinControls(
     AdaptiveChoice("USB audio mode", listOf("UAC 1.0", "UAC 2.0"), value("uac")) { index ->
         if (index != value("uac")) pendingUac = index
     }
-    Text("UAC 1.0 is for consoles and older systems; up to 96 kHz.",
+    Text(appString(R.string.uac_1_0_is_for_consoles_and_older_systems_up_to_),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
     pendingVolume?.let { target ->

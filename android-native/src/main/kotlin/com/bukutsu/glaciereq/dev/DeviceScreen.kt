@@ -77,9 +77,9 @@ private fun DisconnectedDevices(usb: UsbModel, onOpenCatalog: () -> Unit = {}) {
                     modifier = Modifier.padding(top = 2.dp).size(24.dp))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("No DAC connected", style = MaterialTheme.typography.titleSmall,
+                    Text(appString(R.string.no_dac_connected), style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold)
-                    Text("Plug in a supported USB DAC. Glacier scans when you return to the app.",
+                    Text(appString(R.string.plug_in_a_supported_usb_dac_glacier_scans_when_y),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -102,10 +102,10 @@ private fun DisconnectedDevices(usb: UsbModel, onOpenCatalog: () -> Unit = {}) {
                 horizontalArrangement = Arrangement.End,
             ) {
                 if (anyConnect) {
-                    TextButton(onClick = { scanAttempted = true; usb.scan() }) { Text("Scan again") }
+                    TextButton(onClick = { scanAttempted = true; usb.scan() }) { Text(appString(R.string.scan_again)) }
                 } else {
                     Button(onClick = { scanAttempted = true; usb.scan() },
-                        modifier = Modifier.heightIn(min = 48.dp)) { Text("Scan again") }
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text(appString(R.string.scan_again)) }
                 }
             }
         }
@@ -126,7 +126,7 @@ private fun DisconnectedDevices(usb: UsbModel, onOpenCatalog: () -> Unit = {}) {
                 trailingContent = {
                     if (dac.hardwareEq) {
                         Button(onClick = { usb.connect(dac) },
-                            modifier = Modifier.heightIn(min = 48.dp)) { Text("Connect") }
+                            modifier = Modifier.heightIn(min = 48.dp)) { Text(appString(R.string.connect)) }
                     }
                 },
                 colors = transparent,
@@ -136,17 +136,17 @@ private fun DisconnectedDevices(usb: UsbModel, onOpenCatalog: () -> Unit = {}) {
 
     SectionTitle("Without hardware")
     ListItem(
-        headlineContent = { Text("Simulated TRN Black Pearl") },
-        supportingContent = { Text("Try reading, editing and saving. No USB commands are sent.") },
+        headlineContent = { Text(appString(R.string.simulated_trn_black_pearl)) },
+        supportingContent = { Text(appString(R.string.try_reading_editing_and_saving_no_usb_commands_a)) },
         trailingContent = {
             TextButton(onClick = { usb.connectSimulated() },
-                modifier = Modifier.heightIn(min = 48.dp)) { Text("Try demo") }
+                modifier = Modifier.heightIn(min = 48.dp)) { Text(appString(R.string.try_demo)) }
         },
         colors = transparent,
     )
 
     ListItem(
-        headlineContent = { Text("Supported devices") },
+        headlineContent = { Text(appString(R.string.supported_devices)) },
         supportingContent = {
             Text(modelCount?.let { "$it models" } ?: "Browse every supported DAC")
         },
@@ -179,7 +179,7 @@ private fun ConnectedDevice(usb: UsbModel, session: Connection) {
         },
         trailingContent = {
             TextButton(onClick = { usb.disconnect() }, enabled = !session.writing,
-                modifier = Modifier.heightIn(min = 48.dp)) { Text("Disconnect") }
+                modifier = Modifier.heightIn(min = 48.dp)) { Text(appString(R.string.disconnect)) }
         },
         colors = transparent,
     )
@@ -214,26 +214,26 @@ private fun ConnectedDevice(usb: UsbModel, session: Connection) {
     }
 
     ListItem(
-        headlineContent = { Text("Device details") },
-        supportingContent = { Text("Specifications, EQ limits, USB") },
+        headlineContent = { Text(appString(R.string.device_details)) },
+        supportingContent = { Text(appString(R.string.specifications_eq_limits_usb)) },
         colors = transparent,
         modifier = Modifier.clickable(onClickLabel = "Device details") { showDetails = true },
     )
 
     SectionTitle("Maintenance")
     ListItem(
-        headlineContent = { Text("Reset device EQ") },
+        headlineContent = { Text(appString(R.string.reset_device_eq)) },
         supportingContent = {
-            Text("Resets all EQ bands on the DAC to 0 dB" +
+            Text(appString(R.string.resets_all_eq_bands_on_the_dac_to_0_db) +
                 if (dac.slots.isNotEmpty()) " in the chosen bank" else "")
         },
         colors = transparent,
         modifier = Modifier.clickable(enabled = !session.writing) { resetEqConfirm = true },
     )
     ListItem(
-        headlineContent = { Text("Reset device controls") },
+        headlineContent = { Text(appString(R.string.reset_device_controls)) },
         supportingContent = {
-            Text("Resets filter mode, amplifier mode, gain and balance to defaults" +
+            Text(appString(R.string.resets_filter_mode_amplifier_mode_gain_and_balan) +
                 if (dac.simulated) ". Unavailable for the simulated DAC." else "")
         },
         colors = transparent,
@@ -244,10 +244,10 @@ private fun ConnectedDevice(usb: UsbModel, session: Connection) {
     )
     ListItem(
         headlineContent = {
-            Text("Factory reset", color = MaterialTheme.colorScheme.error)
+            Text(appString(R.string.factory_reset), color = MaterialTheme.colorScheme.error)
         },
         supportingContent = {
-            Text("Restores the DAC to its factory defaults. This replaces the saved EQ." +
+            Text(appString(R.string.restores_the_dac_to_its_factory_defaults_this_re) +
                 if (dac.simulated) " Unavailable for the simulated DAC." else "")
         },
         colors = transparent,
@@ -262,14 +262,14 @@ private fun ConnectedDevice(usb: UsbModel, session: Connection) {
     if (resetEqConfirm) {
         AlertDialog(
             onDismissRequest = { resetEqConfirm = false },
-            title = { Text("Reset device EQ?") },
+            title = { Text(appString(R.string.reset_device_eq_2)) },
             text = {
                 Column {
                     Text("Resets all EQ bands on ${dac.name} to 0 dB" +
                         if (dac.restart) ". The DAC restarts during the reset." else ".")
                     if (dac.slots.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
-                        Text("Bank to reset:", fontWeight = FontWeight.Bold)
+                        Text(appString(R.string.bank_to_reset), fontWeight = FontWeight.Bold)
                         dac.slots.forEach { id ->
                             val label = if (dac.controls == "melody") when (id) {
                                 160 -> "User 1"; 161 -> "User 2"; 162 -> "User 3"; else -> "Bank $id"
@@ -296,9 +296,9 @@ private fun ConnectedDevice(usb: UsbModel, session: Connection) {
                         resetEqConfirm = false
                         usb.resetEq(session, resetEqSlot)
                     },
-                ) { Text("Reset EQ") }
+                ) { Text(appString(R.string.reset_eq_2)) }
             },
-            dismissButton = { TextButton(onClick = { resetEqConfirm = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { resetEqConfirm = false }) { Text(appString(R.string.cancel)) } },
         )
     }
     if (resetControlsConfirm) {

@@ -143,14 +143,14 @@ private fun ValueDialog(parameter: Parameter, ticks: Int, limits: IntRange, onDi
                     TextButton(onClick = {
                         val text = if (input.text.startsWith("-")) input.text.drop(1) else "-${input.text}"
                         input = TextFieldValue(text, TextRange(text.length))
-                    }) { Text("Change sign") }
+                    }) { Text(appString(R.string.change_sign)) }
                 }
             }
             LaunchedEffect(focus) { focus.requestFocus() }
         },
         confirmButton = {
-            TextButton(enabled = parsed != null, onClick = { parsed?.let(apply) }) { Text("Apply") }
+            TextButton(enabled = parsed != null, onClick = { parsed?.let(apply) }) { Text(appString(R.string.apply)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(appString(R.string.cancel)) } },
     )
 }

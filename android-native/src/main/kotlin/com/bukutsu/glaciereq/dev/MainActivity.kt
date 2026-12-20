@@ -50,6 +50,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(base: android.content.Context) {
+        val language = base.getSharedPreferences("glacier", MODE_PRIVATE)
+            .getString("language", "system")
+        super.attachBaseContext(if (language.isNullOrEmpty() || language == "system") base else {
+            val locale = java.util.Locale.forLanguageTag(language)
+            val config = android.content.res.Configuration(base.resources.configuration)
+            config.setLocale(locale)
+            config.setLocales(android.os.LocaleList(locale))
+            base.createConfigurationContext(config)
+        })
+    }
+
     private val usb by viewModels<UsbModel>()
     private val editor by viewModels<EditorModel>()
 
@@ -211,11 +223,11 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             }
             if (tab == "eq") {
                 if (session == null) {
-                    if (!wideWindow) TextButton(onClick = { profileDialog = true }) { Text("Save profile") }
+                    if (!wideWindow) TextButton(onClick = { profileDialog = true }) { Text(appString(R.string.save_profile)) }
                 } else if (!wideWindow && unsaved && !session.writing) {
-                    TextButton(onClick = { saveConfirm = true }) { Text("Write to DAC") }
+                    TextButton(onClick = { saveConfirm = true }) { Text(appString(R.string.write_to_dac)) }
                 } else if (!wideWindow && session.writing) {
-                    TextButton(onClick = {}, enabled = false) { Text("Saving…") }
+                    TextButton(onClick = {}, enabled = false) { Text(appString(R.string.saving)) }
                 }
                 if (editor.canUndo) IconButton(onClick = { editor.undo() },
                     modifier = Modifier.semantics { contentDescription = "Undo" }) {
@@ -228,29 +240,29 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                     }
                     DropdownMenu(expanded = eqMenu, onDismissRequest = { eqMenu = false }) {
                         DropdownMenuItem(
-                            text = { Text("Undo") },
+                            text = { Text(appString(R.string.undo)) },
                             enabled = editor.canUndo,
                             onClick = { eqMenu = false; editor.undo() },
                         )
                         DropdownMenuItem(
-                            text = { Text("Redo") },
+                            text = { Text(appString(R.string.redo)) },
                             enabled = editor.canRedo,
                             onClick = { eqMenu = false; editor.redo() },
                         )
                         HorizontalDivider()
                         DropdownMenuItem(
-                            text = { Text("Tune headphones") },
+                            text = { Text(appString(R.string.tune_headphones)) },
                             onClick = { eqMenu = false; tuningFrom = "eq"; tab = "tuning" },
                         )
                         if (session != null) {
                             DropdownMenuItem(
-                                text = { Text("Read EQ from DAC") },
+                                text = { Text(appString(R.string.read_eq_from_dac)) },
                                 enabled = !session.writing,
                                 onClick = { eqMenu = false; usb.reread(session) },
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text("Copy EQ text") },
+                            text = { Text(appString(R.string.copy_eq_text)) },
                             onClick = {
                                 eqMenu = false
                                 clipboard.setText(AnnotatedString(editor.autoEqText()))
@@ -258,16 +270,16 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text("Save EQ file") },
+                            text = { Text(appString(R.string.save_eq_file)) },
                             onClick = { eqMenu = false; exportFile(editor.autoEqText()) },
                         )
                         DropdownMenuItem(
-                            text = { Text("Share EQ text") },
+                            text = { Text(appString(R.string.share_eq_text)) },
                             onClick = { eqMenu = false; shareText(context, editor.autoEqText(), "Glacier EQ") },
                         )
                         HorizontalDivider()
                         DropdownMenuItem(
-                            text = { Text("Reset EQ…") },
+                            text = { Text(appString(R.string.reset_eq)) },
                             onClick = { eqMenu = false; resetEqConfirm = true },
                         )
                     }
@@ -281,11 +293,11 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                     }
                     DropdownMenu(expanded = libraryMenu, onDismissRequest = { libraryMenu = false }) {
                         DropdownMenuItem(
-                            text = { Text("Import file") },
+                            text = { Text(appString(R.string.import_file)) },
                             onClick = { libraryMenu = false; importRequest++ },
                         )
                         DropdownMenuItem(
-                            text = { Text("Paste EQ text") },
+                            text = { Text(appString(R.string.paste_eq_text)) },
                             onClick = { libraryMenu = false; pasteRequest++ },
                         )
                     }
