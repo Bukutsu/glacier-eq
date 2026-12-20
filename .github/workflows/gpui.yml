@@ -33,7 +33,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/appimage-tools"
           curl -fsSL -o "$RUNNER_TEMP/appimagetool.AppImage" \
-            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+            https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
           chmod +x "$RUNNER_TEMP/appimagetool.AppImage"
           (cd "$RUNNER_TEMP/appimage-tools" && "$RUNNER_TEMP/appimagetool.AppImage" --appimage-extract >/dev/null)
           echo "$RUNNER_TEMP/appimage-tools/squashfs-root/usr/bin" >> "$GITHUB_PATH"

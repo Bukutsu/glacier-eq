@@ -1,21 +1,21 @@
 #!/usr/bin/env node
 // Builds the legacy updater feed (latest.json) that hands existing
-// desktop installs over to the GPUI build. The legacy updater only understands its own
-// platform keys and artifact shapes:
-//   linux-x86_64   -> <AppImage>.tar.gz containing the GPUI AppImage
-//   windows-x86_64 -> the GPUI NSIS setup .exe
-// Signatures must be produced with the shared minisign key after the final
-// artifact exists (the update signer or minisign).
-// Usage: make_legacy_bridge_manifest.mjs <assets-dir> <version> <tag> <owner/repo> [notes-file] [--make-tarball]
+// 0.20.0 desktop installs over to the GPUI build. Installed Tauri apps
+// poll releases/latest/download/latest.json and look up their platform
+// by the legacy keys used since v0.20.0:
+//   linux-x86_64-appimage   -> the GPUI AppImage (downloaded directly)
+//   windows-x86_64-nsis     -> the GPUI NSIS setup .exe
+// Signature values are read from the .sig sidecars produced by the
+// update signer (base64 minisign boxes, same format as v0.20.0).
+// Usage: make_legacy_bridge_manifest.mjs <assets-dir> <version> <tag> <owner/repo> [notes-file]
 
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const TARGETS = [
-  ["linux-x86_64", /Glacier-EQ-.*\.AppImage\.tar\.gz$/],
-  ["windows-x86_64", /Glacier-EQ-.*-x64-setup\.exe$/],
+  ["linux-x86_64-appimage", /Glacier-EQ-.*-x86_64\.AppImage$/],
+  ["windows-x86_64-nsis", /Glacier-EQ-.*-x64-setup\.exe$/],
 ];
 
 export function buildManifest({ signatures, version, tag, repo, notes, pubDate }) {
@@ -38,17 +38,6 @@ export function buildManifest({ signatures, version, tag, repo, notes, pubDate }
   return { version, notes, pub_date: pubDate, platforms };
 }
 
-export function createAppImageTarball(dir) {
-  const appImages = readdirSync(dir).filter((name) => /Glacier-EQ-.*\.AppImage$/.test(name));
-  if (appImages.length !== 1) {
-    throw new Error(`expected exactly one AppImage to package, found ${appImages.length}`);
-  }
-  const [appImage] = appImages;
-  const tarball = `${appImage}.tar.gz`;
-  execFileSync("tar", ["-czf", join(dir, tarball), "-C", dir, appImage]);
-  return tarball;
-}
-
 function readSignatures(dir) {
   const files = readdirSync(dir);
   return new Map(
@@ -61,30 +50,12 @@ function readSignatures(dir) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const args = process.argv.slice(2);
-  const makeTarball = args.includes("--make-tarball");
-  const [dir, version, tag, repo, notesFile] = args.filter(
-    (arg) => arg !== "--make-tarball",
-  );
+  const [dir, version, tag, repo, notesFile] = process.argv.slice(2);
   if (!dir || !version || !tag || !repo) {
     console.error(
-      "usage: make_legacy_bridge_manifest.mjs <assets-dir> <version> <tag> <owner/repo> [notes-file] [--make-tarball]",
+      "usage: make_legacy_bridge_manifest.mjs <assets-dir> <version> <tag> <owner/repo> [notes-file]",
     );
     process.exit(2);
-  }
-  if (makeTarball) {
-    const tarball = createAppImageTarball(dir);
-    console.log(`Created ${tarball}; sign it before rerunning without --make-tarball`);
-    process.exit(0);
-  }
-  const tarballName = readdirSync(dir).find((name) =>
-    /Glacier-EQ-.*\.AppImage\.tar\.gz$/.test(name),
-  );
-  if (!tarballName || !existsSync(join(dir, `${tarballName}.sig`))) {
-    console.error(
-      "missing signed AppImage tarball: run with --make-tarball, sign the tarball, then retry",
-    );
-    process.exit(1);
   }
   const manifest = buildManifest({
     signatures: readSignatures(dir),

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata for the GPUI AppImage, installed into
+     usr/share/metainfo/com.bukutsu.glaciereq.appdata.xml by
+     build-linux-appimage.sh. Restored from the pre-removal Tauri metadata
+     (desktop/com.bukutsu.glaciereq.metainfo.xml); the launchable and binary
+     below match the GPUI desktop file and executable names. -->
+<component type="desktop-application">
+  <id>com.bukutsu.glaciereq</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Glacier EQ</name>
+  <developer id="io.github.bukutsu">
+    <name>Bukutsu</name>
+  </developer>
+  <summary>Parametric EQ editor for USB DACs</summary>
+  <description>
+    <p>Edit the parametric EQ stored on your USB DAC dongle. Your settings stay on the DAC when you use it with another device.</p>
+    <p>Glacier EQ works offline and needs no account.</p>
+  </description>
+  <launchable type="desktop-id">com.bukutsu.glaciereq.desktop</launchable>
+  <keywords>
+    <keyword>EQ</keyword>
+    <keyword>Equalizer</keyword>
+    <keyword>DAC</keyword>
+    <keyword>USB</keyword>
+    <keyword>Audio</keyword>
+  </keywords>
+  <provides>
+    <binary>glacier-eq-gpui</binary>
+  </provides>
+  <url type="homepage">https://github.com/Bukutsu/glacier-eq</url>
+  <url type="bugtracker">https://github.com/Bukutsu/glacier-eq/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>EQ sliders and sound curve</caption>
+      <image type="source" width="2340" height="1485">https://raw.githubusercontent.com/Bukutsu/glacier-eq/main/assets/screenshot-main.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1" />
+</component>
