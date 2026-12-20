@@ -19,7 +19,7 @@ internal class GlacierApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         // Before the stores read their preferences: the release build upgrades
-        // the shipping Tauri app in place, and its data is imported once.
+        // the previous Android app in place, and its data is imported once.
         runCatching {
             LegacyMigration.run(
                 this,

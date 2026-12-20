@@ -4,7 +4,7 @@
 //! Glacier EQ visual tokens shared by the GPUI views.
 //!
 //! The active palette is the static table in `src/themes.rs`, mirrored from
-//! the TypeScript app's CSS custom properties and the embedded GPUI theme JSON.
+//! the previous web app's CSS custom properties and the embedded GPUI theme JSON.
 //! All custom-painted surfaces read from this palette so switching the theme
 //! updates both GPUI Kit controls and our own elements.
 

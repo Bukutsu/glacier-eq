@@ -76,7 +76,7 @@ class LegacyWebviewMigrationTest {
         assertNotNull(first)
         assertEquals("dracula", prefs.getString("theme", null))
 
-        // The transitional Tauri export lands after the native app already ran.
+        // The transitional legacy export lands after the native app already ran.
         writeHandoff()
         val second = LegacyMigration.run(context, prefs, store, AppStores.core)
 

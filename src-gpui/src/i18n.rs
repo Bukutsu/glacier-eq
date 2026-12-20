@@ -1,12 +1,13 @@
 // Copyright (c) 2026 Bukutsu
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Shared locale catalogs from the TypeScript app's `src/locales/`.
+//! Locale catalogs shipped with the GPUI app, in `src-gpui/locales/`.
 //!
-//! The JSON files are the single source of truth for UI copy in the web,
-//! Android and (now) GPUI builds. Keys use the same `namespace:path.to.key`
-//! form as the React app, and `{{name}}` placeholders/plural suffixes mirror
-//! i18next. Missing entries fall back to English, then to the key itself.
+//! The JSON files are the single source of truth for UI copy in the GPUI
+//! desktop and web builds (Android has its own string resources). Keys use
+//! the `namespace:path.to.key` form, and `{{name}}` placeholders/plural
+//! suffixes mirror the previous web app's catalogs. Missing entries fall
+//! back to English, then to the key itself.
 
 use std::sync::LazyLock;
 
@@ -31,202 +32,202 @@ static CATALOG_SOURCES: [(&str, &str, &str); 40] = [
     (
         "en",
         "shell",
-        include_str!("../../src/locales/en/shell.json"),
+        include_str!("../locales/en/shell.json"),
     ),
     (
         "en",
         "editor",
-        include_str!("../../src/locales/en/editor.json"),
+        include_str!("../locales/en/editor.json"),
     ),
     (
         "en",
         "settings",
-        include_str!("../../src/locales/en/settings.json"),
+        include_str!("../locales/en/settings.json"),
     ),
     (
         "en",
         "device",
-        include_str!("../../src/locales/en/device.json"),
+        include_str!("../locales/en/device.json"),
     ),
     (
         "en",
         "library",
-        include_str!("../../src/locales/en/library.json"),
+        include_str!("../locales/en/library.json"),
     ),
     (
         "th",
         "shell",
-        include_str!("../../src/locales/th/shell.json"),
+        include_str!("../locales/th/shell.json"),
     ),
     (
         "th",
         "editor",
-        include_str!("../../src/locales/th/editor.json"),
+        include_str!("../locales/th/editor.json"),
     ),
     (
         "th",
         "settings",
-        include_str!("../../src/locales/th/settings.json"),
+        include_str!("../locales/th/settings.json"),
     ),
     (
         "th",
         "device",
-        include_str!("../../src/locales/th/device.json"),
+        include_str!("../locales/th/device.json"),
     ),
     (
         "th",
         "library",
-        include_str!("../../src/locales/th/library.json"),
+        include_str!("../locales/th/library.json"),
     ),
     (
         "zh-CN",
         "shell",
-        include_str!("../../src/locales/zh-CN/shell.json"),
+        include_str!("../locales/zh-CN/shell.json"),
     ),
     (
         "zh-CN",
         "editor",
-        include_str!("../../src/locales/zh-CN/editor.json"),
+        include_str!("../locales/zh-CN/editor.json"),
     ),
     (
         "zh-CN",
         "settings",
-        include_str!("../../src/locales/zh-CN/settings.json"),
+        include_str!("../locales/zh-CN/settings.json"),
     ),
     (
         "zh-CN",
         "device",
-        include_str!("../../src/locales/zh-CN/device.json"),
+        include_str!("../locales/zh-CN/device.json"),
     ),
     (
         "zh-CN",
         "library",
-        include_str!("../../src/locales/zh-CN/library.json"),
+        include_str!("../locales/zh-CN/library.json"),
     ),
     (
         "es",
         "shell",
-        include_str!("../../src/locales/es/shell.json"),
+        include_str!("../locales/es/shell.json"),
     ),
     (
         "es",
         "editor",
-        include_str!("../../src/locales/es/editor.json"),
+        include_str!("../locales/es/editor.json"),
     ),
     (
         "es",
         "settings",
-        include_str!("../../src/locales/es/settings.json"),
+        include_str!("../locales/es/settings.json"),
     ),
     (
         "es",
         "device",
-        include_str!("../../src/locales/es/device.json"),
+        include_str!("../locales/es/device.json"),
     ),
     (
         "es",
         "library",
-        include_str!("../../src/locales/es/library.json"),
+        include_str!("../locales/es/library.json"),
     ),
     (
         "ja",
         "shell",
-        include_str!("../../src/locales/ja/shell.json"),
+        include_str!("../locales/ja/shell.json"),
     ),
     (
         "ja",
         "editor",
-        include_str!("../../src/locales/ja/editor.json"),
+        include_str!("../locales/ja/editor.json"),
     ),
     (
         "ja",
         "settings",
-        include_str!("../../src/locales/ja/settings.json"),
+        include_str!("../locales/ja/settings.json"),
     ),
     (
         "ja",
         "device",
-        include_str!("../../src/locales/ja/device.json"),
+        include_str!("../locales/ja/device.json"),
     ),
     (
         "ja",
         "library",
-        include_str!("../../src/locales/ja/library.json"),
+        include_str!("../locales/ja/library.json"),
     ),
     (
         "de",
         "shell",
-        include_str!("../../src/locales/de/shell.json"),
+        include_str!("../locales/de/shell.json"),
     ),
     (
         "de",
         "editor",
-        include_str!("../../src/locales/de/editor.json"),
+        include_str!("../locales/de/editor.json"),
     ),
     (
         "de",
         "settings",
-        include_str!("../../src/locales/de/settings.json"),
+        include_str!("../locales/de/settings.json"),
     ),
     (
         "de",
         "device",
-        include_str!("../../src/locales/de/device.json"),
+        include_str!("../locales/de/device.json"),
     ),
     (
         "de",
         "library",
-        include_str!("../../src/locales/de/library.json"),
+        include_str!("../locales/de/library.json"),
     ),
     (
         "fr",
         "shell",
-        include_str!("../../src/locales/fr/shell.json"),
+        include_str!("../locales/fr/shell.json"),
     ),
     (
         "fr",
         "editor",
-        include_str!("../../src/locales/fr/editor.json"),
+        include_str!("../locales/fr/editor.json"),
     ),
     (
         "fr",
         "settings",
-        include_str!("../../src/locales/fr/settings.json"),
+        include_str!("../locales/fr/settings.json"),
     ),
     (
         "fr",
         "device",
-        include_str!("../../src/locales/fr/device.json"),
+        include_str!("../locales/fr/device.json"),
     ),
     (
         "fr",
         "library",
-        include_str!("../../src/locales/fr/library.json"),
+        include_str!("../locales/fr/library.json"),
     ),
     (
         "pt-BR",
         "shell",
-        include_str!("../../src/locales/pt-BR/shell.json"),
+        include_str!("../locales/pt-BR/shell.json"),
     ),
     (
         "pt-BR",
         "editor",
-        include_str!("../../src/locales/pt-BR/editor.json"),
+        include_str!("../locales/pt-BR/editor.json"),
     ),
     (
         "pt-BR",
         "settings",
-        include_str!("../../src/locales/pt-BR/settings.json"),
+        include_str!("../locales/pt-BR/settings.json"),
     ),
     (
         "pt-BR",
         "device",
-        include_str!("../../src/locales/pt-BR/device.json"),
+        include_str!("../locales/pt-BR/device.json"),
     ),
     (
         "pt-BR",
         "library",
-        include_str!("../../src/locales/pt-BR/library.json"),
+        include_str!("../locales/pt-BR/library.json"),
     ),
 ];
 
@@ -366,7 +367,7 @@ impl Translator {
     }
 
     /// Translate `namespace:key` and substitute `{{name}}` placeholders.
-    /// `count` also selects i18next-style `_one`/`_other` plural keys.
+    /// `count` also selects `_one`/`_other` plural keys.
     pub fn text(&self, key: &str, args: &[(&str, &str)]) -> String {
         let (namespace, path) = key.split_once(':').unwrap_or(("shell", key));
 
@@ -443,7 +444,7 @@ fn interpolate(template: &str, args: &[(&str, &str)], language: &str) -> String 
     let mut text = template.to_string();
     for (name, value) in args {
         text = text.replace(&format!("{{{{{name}}}}}"), value);
-        // i18next ICU number format, e.g. {{count, number}}.
+        // ICU number format, e.g. {{count, number}}.
         let formatted = format_number(value, language).unwrap_or_else(|| value.to_string());
         text = text.replace(&format!("{{{{{name}, number}}}}"), &formatted);
         text = text.replace(&format!("{{{{{name},number}}}}"), &formatted);

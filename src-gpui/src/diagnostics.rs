@@ -86,7 +86,7 @@ fn log_path() -> Option<PathBuf> {
         .map(|dir| dir.join("diagnostics.log"))
 }
 
-/// Append one event to diagnostics.log with the Tauri backend's protocol:
+/// Append one event to diagnostics.log with the desktop backend's protocol:
 /// serialized rotation (>5 MiB to .log.1, hard truncate above 20 MiB)
 /// under the shared .diagnostics-operation.lock file lock.
 fn append_to_log_at(path: &Path, event: &Event) {
@@ -176,7 +176,7 @@ impl log::Log for CoreLogger {
 }
 
 /// Forward glacier-core log records (decoded EQ reads/writes, protocol
-/// findings) into diagnostics, matching the Tauri backend's CoreLogger.
+/// findings) into diagnostics, matching the desktop backend's CoreLogger.
 pub fn install_core_logger() {
     static LOGGER: CoreLogger = CoreLogger;
     if log::set_logger(&LOGGER).is_ok() {
@@ -185,8 +185,8 @@ pub fn install_core_logger() {
 }
 
 /// Records panics to the diagnostics log before the (abort) unwind path
-/// terminates the process, so crashes leave a trace like the Tauri
-/// backend's persisted log.
+/// terminates the process, so crashes leave a trace like the previous
+/// desktop backend's persisted log.
 pub fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         let payload = if let Some(text) = info.payload().downcast_ref::<&str>() {

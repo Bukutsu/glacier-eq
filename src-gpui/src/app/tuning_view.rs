@@ -10,47 +10,47 @@ use super::*;
 const BUILTIN_TARGET_SOURCES: [(&str, &str); 11] = [
     (
         "∆ Harman MoA 2025",
-        include_str!("../../../target_references/∆ Harman MoA 2025.txt"),
+        include_str!("../../target_references/∆ Harman MoA 2025.txt"),
     ),
     (
         "Diffuse Field",
-        include_str!("../../../target_references/Diffuse Field.txt"),
+        include_str!("../../target_references/Diffuse Field.txt"),
     ),
     (
         "Harman IE 2019",
-        include_str!("../../../target_references/Harman IE 2019.txt"),
+        include_str!("../../target_references/Harman IE 2019.txt"),
     ),
     (
         "Harman OE 2018",
-        include_str!("../../../target_references/Harman OE 2018.txt"),
+        include_str!("../../target_references/Harman OE 2018.txt"),
     ),
     (
         "HiFiEndgame",
-        include_str!("../../../target_references/HiFiEndgame.txt"),
+        include_str!("../../target_references/HiFiEndgame.txt"),
     ),
     (
         "HiFiEndgame MKII",
-        include_str!("../../../target_references/HiFiEndgame MKII.txt"),
+        include_str!("../../target_references/HiFiEndgame MKII.txt"),
     ),
     (
         "HiFiEndgame MKIII",
-        include_str!("../../../target_references/HiFiEndgame MKIII.txt"),
+        include_str!("../../target_references/HiFiEndgame MKIII.txt"),
     ),
     (
         "IEF Preference 2025",
-        include_str!("../../../target_references/IEF Preference 2025.txt"),
+        include_str!("../../target_references/IEF Preference 2025.txt"),
     ),
     (
         "PEQdB Diamond",
-        include_str!("../../../target_references/PEQdB Diamond.txt"),
+        include_str!("../../target_references/PEQdB Diamond.txt"),
     ),
     (
         "PEQdB Diamond β",
-        include_str!("../../../target_references/PEQdB Diamond β.txt"),
+        include_str!("../../target_references/PEQdB Diamond β.txt"),
     ),
     (
         "PEQdB Ultra",
-        include_str!("../../../target_references/PEQdB Ultra.txt"),
+        include_str!("../../target_references/PEQdB Ultra.txt"),
     ),
 ];
 
@@ -329,7 +329,7 @@ fn legend_item(color: Hsla, dashed: bool, label: SharedString) -> Div {
 impl GlacierApp {
     /// Resolve the immutable AutoEQ target for the connected device
     /// (capabilities + protocol), falling back to desktop caps + UNKNOWN
-    /// protocol offline. Mirrors the Tauri command's match_target_for_connected.
+    /// protocol offline. Mirrors the desktop command's match_target_for_connected.
     fn autoeq_target(
         &self,
     ) -> (
@@ -337,7 +337,7 @@ impl GlacierApp {
         &'static glacier_core::device::Protocol,
     ) {
         // Only a connected device shapes the fit; a merely enumerated
-        // selection keeps desktop defaults (Tauri match_target_for_connected).
+        // selection keeps desktop defaults (desktop match_target_for_connected).
         if self.connected {
             let identity = self.selected_real_identity().map(|identity| {
                 (

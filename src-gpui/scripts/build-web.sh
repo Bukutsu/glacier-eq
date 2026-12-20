@@ -21,7 +21,7 @@ if command -v wasm-bindgen >/dev/null 2>&1; then
   bindgen=$(command -v wasm-bindgen)
 fi
 if [ -z "$bindgen" ]; then
-  # wasm-pack (root devDependency) caches the CLI in ~/.cache/.wasm-pack.
+  # A CLI downloaded by other tooling may be cached in ~/.cache/.wasm-pack.
   bindgen=$(find "$HOME/.cache/.wasm-pack" -name wasm-bindgen -type f 2>/dev/null | head -1 || true)
 fi
 if [ -z "$bindgen" ]; then

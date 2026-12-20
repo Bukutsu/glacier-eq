@@ -5,7 +5,7 @@
 //!
 //! This crate contains the business logic for parametric EQ filtering and
 //! USB DAC device protocols. It has **zero GUI dependencies**, making it
-//! reusable from Tauri desktop/mobile apps, CLI tools, or headless services.
+//! reusable from the GPUI desktop app, CLI tools, or headless services.
 
 pub mod autoeq;
 #[cfg(target_arch = "wasm32")]

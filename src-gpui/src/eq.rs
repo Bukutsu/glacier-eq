@@ -4,7 +4,7 @@
 //! Pure EQ helpers for the GPUI desktop spike.
 //!
 //! Everything here is UI-agnostic and unit-tested. Response curves are computed
-//! by `glacier-core`'s IIR math so the graph uses the same model as the Tauri
+//! by `glacier-core`'s IIR math so the graph uses the same model as the previous
 //! app, just called natively instead of through WASM.
 
 use std::f64::consts::TAU;
@@ -143,7 +143,7 @@ pub fn filter_type_key(filter_type: FilterType) -> &'static str {
 }
 
 /// Factory centre frequency when a disabled band is added, mirroring the
-/// TypeScript `defaultBandFreq` table (10/8/5-band spreads).
+/// Default band-frequency table (10/8/5-band spreads).
 pub fn default_band_freq(index: usize, num_bands: usize) -> u16 {
     const DEFAULT_10: [u16; 10] = [31, 62, 125, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000];
     const SPREAD_5: [u16; 5] = [63, 250, 1_000, 4_000, 12_500];
@@ -681,7 +681,7 @@ mod tests {
     }
 
     #[test]
-    fn iso_snapping_matches_the_typescript_tie_break() {
+    fn iso_snapping_matches_the_reference_tie_break() {
         assert_eq!(nearest_iso(28), 25);
         assert_eq!(nearest_iso(29), 31);
         assert_eq!(nearest_iso(1_125), 1_000);

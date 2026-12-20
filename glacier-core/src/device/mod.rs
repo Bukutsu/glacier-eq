@@ -3,7 +3,7 @@
 
 //! Device abstraction: supported devices, their protocols, and discovery interfaces.
 //!
-//! UI-agnostic — usable from Tauri desktop/mobile apps, CLI tools, or headless services.
+//! UI-agnostic — usable from the GPUI desktop app, CLI tools, or headless services.
 
 pub mod android_usb;
 pub mod capabilities;

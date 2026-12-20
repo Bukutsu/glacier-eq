@@ -1,7 +1,7 @@
 # GPUI desktop packaging
 
 These scripts build standalone desktop artifacts for the `src-gpui` spike
-without touching the root Tauri workspace.
+without touching the root workspace.
 
 ## Linux AppImage
 
@@ -28,8 +28,8 @@ The script sets `GLACIER_EQ_UPDATE_KIND=nsis` only for the cargo build and
 restores the environment afterwards. The in-app updater reads the GPUI-specific
 release feed `latest-gpui.json` with platform keys
 `linux-x86_64-gpui-appimage` and `windows-x86_64-gpui-nsis`, verifies downloads
-with the same minisign key as `src-tauri/tauri.conf.json`, then installs and
-restarts. Publish that feed alongside the Tauri release feed when packaging
+with the Glacier EQ update signing key, then installs and
+restarts. Publish that feed alongside the release assets when packaging
 GPUI artifacts (`node src-gpui/scripts/make_gpui_update_manifest.mjs <assets-dir>
 <version> <tag> <owner/repo> [notes-file]` writes `latest-gpui.json` into the
 assets directory).
@@ -37,15 +37,14 @@ assets directory).
 ## Elevated HID helper (Linux, opt-in)
 
 The udev rule remains the primary way to grant USB access. For systems
-without it, setting `GLACIER_EQ_ELEVATED_HID=1` opts in to the Tauri-style
+without it, setting `GLACIER_EQ_ELEVATED_HID=1` opts in to the previous desktop app's
 elevated fallback: when direct hidapi access fails with a permission error,
 the app spawns itself via `pkexec` (`--hid-helper`) and proxies raw HID
 read/write over JSON-line IPC. Nothing runs elevated unless the variable is
 set AND direct access was denied. The helper refuses to run from a binary
 that non-root users can replace (root-owned, non-writable ancestors required),
 so it effectively needs a system-installed build, and it only opens paths
-belonging to supported DACs. This path is ported from
-`src-tauri/src/hid_helper.rs` and is not yet exercised against real hardware
+belonging to supported DACs. This path is ported from the previous desktop helper and is not yet exercised against real hardware
 in the GPUI build.
 
 ## CI
@@ -58,4 +57,4 @@ When promoting `src-gpui` into the root workspace, add jobs for:
 4. Linux build + the AppImage script above.
 5. Windows `cargo check --target x86_64-pc-windows-gnu` (or a Windows runner)
    and `build-windows.ps1`.
-6. The existing `npm run verify` and `npm run verify:rust` jobs.
+6. The root cargo verification job (fmt, clippy, tests).

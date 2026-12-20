@@ -6,6 +6,10 @@
 
 - Gear Lever and other AppImage managers can check for Glacier EQ updates again. Download the `.AppImage` to run the app. The `.zsync` file is for update tools.
 
+### Removed
+
+- The former desktop and Android shells are gone. Desktop users get the new native GPUI app for Windows and Linux, and Android users get the standalone native app. Both carry over settings, profiles and other saved data from the previous builds. The web app is unchanged.
+
 ## [0.20.0] - 2026-12-03
 
 ### Added
@@ -279,7 +283,7 @@ See [Release readiness](docs/release-readiness.md) for validation results and th
 
 - Added a minimal offline mode that hides hardware-only controls and presents the engine's limits while no DAC is connected.
 - Added an About settings section with version, system information, and project links.
-- Added external link handling through the native platform opener in Tauri.
+- Added external link handling through the native platform opener.
 
 ### Changed
 
@@ -340,7 +344,7 @@ See [Release readiness](docs/release-readiness.md) for validation results and th
 
 ### Changed
 
-- Replaced icon fonts with crisp inline Lucide SVG icons and removed the service-worker registration from Tauri builds.
+- Replaced icon fonts with crisp inline Lucide SVG icons and removed the service-worker registration from the packaged builds.
 - Added Android HID listener permissions and kept USB DAC hotplug handling available to the native plugin.
 - Refreshed mobile layouts, filter controls, diagnostics, and accessibility semantics for release use.
 
@@ -393,7 +397,7 @@ See [Release readiness](docs/release-readiness.md) for validation results and th
 ### Fixed
 
 - Fixed Linux desktop entry and icons for Wayland and KDE taskbars.
-- Fixed Linux icon resolution by using Tauri-native icon paths.
+- Fixed Linux icon resolution by using the packaged app's native icon paths.
 - Seeded modern linuxdeploy in CI to prevent bundled libwayland white screen on AppImage.
 
 ## [0.6.0] - 2026-09-06

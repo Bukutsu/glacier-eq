@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Builds the GPUI updater feed (latest-gpui.json) from signed release assets.
-// Mirrors the root Tauri manifest script but uses GPUI platform keys.
+// Mirrors the previous desktop manifest script but uses GPUI platform keys.
 // Usage: make_gpui_update_manifest.mjs <assets-dir> <version> <tag> <owner/repo> [notes-file]
 
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";

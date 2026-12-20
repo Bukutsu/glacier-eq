@@ -7,13 +7,13 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * One-time import of the shipping Tauri app's data.
+ * One-time import of the previous Android app's data.
  *
  * Release builds share its application id, so after an in-place upgrade the
  * old files are still in this app's private storage. They are only read, never
  * modified. Settings/profiles come from the app-data files; the draft, trace
- * library and curves come from the transitional Tauri export
- * (legacy-webview.json), because those lived only in WebView localStorage.
+ * library and curves come from the transitional legacy export
+ * (legacy-webview.json), because those lived only in the previous app's private storage.
  * Each source is guarded by its own marker, so an export produced after the
  * native app already ran is still picked up once.
  */
