@@ -330,6 +330,7 @@
     "searching": "Recherche…",
     "adding": "Ajout…",
     "downloadProgress": "Téléchargement… {{percent}}%",
+    "downloadingIndex": "Téléchargement de la base de mesures…",
     "clearCacheMessage": "Vider le cache de la base de mesures (~16 MB) ?",
     "loadingIndex": "Chargement de l’index de recherche…",
     "limitedMatches": "Affichage de {{shown}} résultats sur {{total}}. Affinez votre recherche pour en voir davantage.",
