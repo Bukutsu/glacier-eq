@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Bukutsu
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Desktop EQ workspace ported from the TypeScript React UI.
+//! Desktop EQ workspace.
 //!
 //! Layout, control anatomy and tokens mirror DesktopWorkspace, Header,
 //! EqEditorControls, Preamp, Bands, EqGraph and EqCurves. The web/Android

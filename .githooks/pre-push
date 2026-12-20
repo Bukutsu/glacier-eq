@@ -1,14 +1,11 @@
 #!/bin/sh
 set -eu
 
-echo "pre-push: cargo fmt"
+echo "pre-push: cargo fmt (root workspace)"
 cargo fmt --all -- --check
 
-echo "pre-push: cargo check -p glacier-core --locked"
-cargo check -p glacier-core --locked
+echo "pre-push: cargo fmt (src-gpui)"
+cargo fmt --manifest-path src-gpui/Cargo.toml -- --check
 
-echo "pre-push: npm run test:unit"
-npm run test:unit
-
-echo "pre-push: npm run build"
-npm run build
+echo "pre-push: cargo test -p glacier-core --locked"
+cargo test -p glacier-core --locked

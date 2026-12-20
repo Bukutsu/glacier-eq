@@ -1,5 +1,8 @@
 name: Deploy to GitHub Pages
 
+# Production Pages deployment of the GPUI web app (src-gpui/scripts/build-web.sh).
+# gpui-web.yml is the build proof/staging artifact; this workflow is the only
+# production Pages writer (tags and manual runs from main).
 on:
   push:
     tags:
@@ -30,19 +33,13 @@ jobs:
       - name: Configure Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d
 
-      - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: lts/*
-          cache: npm
-
       - name: Verify deployment source
         id: version
         shell: bash
         run: |
           set -euo pipefail
-          package_version="$(node -p "require('./package.json').version")"
-          version="$package_version"
+          gpui_version="$(grep '^version' src-gpui/Cargo.toml | head -1 | sed 's/.*"\(.*\)"/\1/')"
+          version="$gpui_version"
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             if [ "$GITHUB_REF" != "refs/heads/main" ]; then
               echo "Manual Pages deployments are restricted to main." >&2
@@ -53,8 +50,8 @@ jobs:
               echo "Invalid Pages release tag or unsupported prerelease suffix." >&2
               exit 1
             fi
-            if [ "${BASH_REMATCH[1]}" != "$package_version" ]; then
-              echo "Pages release tag does not match the version in package.json." >&2
+            if [ "${BASH_REMATCH[1]}" != "$gpui_version" ]; then
+              echo "Pages release tag does not match the version in src-gpui/Cargo.toml." >&2
               exit 1
             fi
             version="${GITHUB_REF_NAME#v}"
@@ -66,30 +63,43 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
-      - name: Cache WASM build outputs
+      - name: Cache Rust build outputs
         uses: swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
         with:
+          workspaces: src-gpui
           key: wasm
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Restore wasm-bindgen CLI
+        id: bindgen-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-${{ hashFiles('src-gpui/Cargo.lock') }}
 
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install wasm-bindgen CLI (matches Cargo.lock)
+        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' src-gpui/Cargo.lock | grep -m1 version | cut -d'"' -f2)
+          cargo install wasm-bindgen-cli --version "$version" --locked
 
-      - name: Build standalone web app
-        env:
-          VITE_BASE_PATH: /glacier-eq/
-          VITE_APP_VERSION: ${{ steps.version.outputs.version }}
-        run: npm run build:web
+      - name: Put cargo bin on PATH
+        run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build GPUI web app
+        run: bash src-gpui/scripts/build-web.sh
 
       - name: Verify Pages artifact
-        run: npm run verify:web
+        run: |
+          set -euo pipefail
+          test -f src-gpui/web-dist/index.html
+          test -f src-gpui/web-dist/glacier-eq-gpui_bg.wasm
+          test -f src-gpui/web-dist/glacier-eq-gpui.js
+          grep -q "web-hid.js" src-gpui/web-dist/index.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         with:
-          path: dist-web
+          path: src-gpui/web-dist
 
       - name: Deploy to GitHub Pages
         id: deployment

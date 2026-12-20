@@ -1,8 +1,8 @@
 name: GPUI web
 
-# Builds the GPUI wasm app and uploads it as an artifact for inspection.
-# This does not deploy: production Pages stays on the TypeScript web app
-# (deploy.yml) until GPUI web parity is signed off in a follow-up PR.
+# Builds the GPUI wasm app and uploads it as a staging artifact for
+# inspection. Production Pages deployment is deploy.yml (same build script,
+# tag/manual-main only); this workflow never deploys.
 on:
   workflow_dispatch:
   push:

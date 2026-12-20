@@ -10,47 +10,47 @@ use super::*;
 const BUILTIN_TARGET_SOURCES: [(&str, &str); 11] = [
     (
         "∆ Harman MoA 2025",
-        include_str!("../../../target_references/∆ Harman MoA 2025.txt"),
+        include_str!("../../target_references/∆ Harman MoA 2025.txt"),
     ),
     (
         "Diffuse Field",
-        include_str!("../../../target_references/Diffuse Field.txt"),
+        include_str!("../../target_references/Diffuse Field.txt"),
     ),
     (
         "Harman IE 2019",
-        include_str!("../../../target_references/Harman IE 2019.txt"),
+        include_str!("../../target_references/Harman IE 2019.txt"),
     ),
     (
         "Harman OE 2018",
-        include_str!("../../../target_references/Harman OE 2018.txt"),
+        include_str!("../../target_references/Harman OE 2018.txt"),
     ),
     (
         "HiFiEndgame",
-        include_str!("../../../target_references/HiFiEndgame.txt"),
+        include_str!("../../target_references/HiFiEndgame.txt"),
     ),
     (
         "HiFiEndgame MKII",
-        include_str!("../../../target_references/HiFiEndgame MKII.txt"),
+        include_str!("../../target_references/HiFiEndgame MKII.txt"),
     ),
     (
         "HiFiEndgame MKIII",
-        include_str!("../../../target_references/HiFiEndgame MKIII.txt"),
+        include_str!("../../target_references/HiFiEndgame MKIII.txt"),
     ),
     (
         "IEF Preference 2025",
-        include_str!("../../../target_references/IEF Preference 2025.txt"),
+        include_str!("../../target_references/IEF Preference 2025.txt"),
     ),
     (
         "PEQdB Diamond",
-        include_str!("../../../target_references/PEQdB Diamond.txt"),
+        include_str!("../../target_references/PEQdB Diamond.txt"),
     ),
     (
         "PEQdB Diamond β",
-        include_str!("../../../target_references/PEQdB Diamond β.txt"),
+        include_str!("../../target_references/PEQdB Diamond β.txt"),
     ),
     (
         "PEQdB Ultra",
-        include_str!("../../../target_references/PEQdB Ultra.txt"),
+        include_str!("../../target_references/PEQdB Ultra.txt"),
     ),
 ];
 

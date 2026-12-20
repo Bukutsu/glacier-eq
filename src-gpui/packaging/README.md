@@ -57,4 +57,4 @@ When promoting `src-gpui` into the root workspace, add jobs for:
 4. Linux build + the AppImage script above.
 5. Windows `cargo check --target x86_64-pc-windows-gnu` (or a Windows runner)
    and `build-windows.ps1`.
-6. The existing `npm run verify` and `npm run verify:rust` jobs.
+6. The root cargo verification job (fmt, clippy, tests).

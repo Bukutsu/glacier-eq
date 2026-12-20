@@ -18,8 +18,8 @@ it runs from CI artifacts, not from a developer machine.
 ## 2. Prepare the old app
 
 1. Open the current Glacier EQ once and let it settle, so
-   settings, profiles and the WebView values (draft, trace library, active
-   targets) are saved. The transitional build exports those WebView values
+   settings, profiles and the previous app values (draft, trace library, active
+   targets) are saved. The transitional build exports those values
    to legacy-webview.json in the app data directory on startup; older builds
    do not, so use a build that includes the legacy export if you want the
    draft/traces carried over.
@@ -43,7 +43,7 @@ Open the native app and check:
   the old app.
 - Library: profiles from the old app are listed (case-insensitive duplicates
   collapsed, unreadable entries skipped and logged).
-- Curves/traces: measurements and user targets from the WebView export are
+- Curves/traces: measurements and user targets from the legacy export are
   present; active targets are visible.
 - Draft: if the old app had unfinished edits, the restore prompt/banner
   appears with the migrated draft (do not discard it during the check).

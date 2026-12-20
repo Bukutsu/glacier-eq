@@ -13,5 +13,5 @@ Fixes #
 
 ## Checklist
 
-- [ ] `npm run verify` passes
+- [ ] Rust workspace and GPUI checks pass (cargo fmt/clippy/test; gradle tests for Android changes)
 - [ ] I reviewed my changes

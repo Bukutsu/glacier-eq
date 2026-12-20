@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Bukutsu
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! One-time import of the previous desktop build's webview localStorage into the GPUI
+//! One-time import of the previous desktop build's stored data into the GPUI
 //! file formats, so switching from the previous app keeps the user's trace
 //! library, draft, language and graph mode.
 
@@ -145,7 +145,7 @@ fn parse_json(raw: &str) -> Option<serde_json::Value> {
     serde_json::from_str(raw).ok()
 }
 
-/// A plain scalar may be stored raw or JSON-encoded (webview storage differs).
+/// A plain scalar may be stored raw or JSON-encoded (previous storage formats differ).
 fn parse_scalar(raw: &str) -> Option<String> {
     match parse_json(raw) {
         Some(serde_json::Value::String(value)) => Some(value),

@@ -6,13 +6,13 @@ Glacier EQ lets you adjust the parametric EQ on supported USB DAC dongles. Once 
 
 <img src="assets/screenshot-main.png" alt="Glacier EQ showing EQ sliders and sound curve" width="900">
 
-You don't need an account, and it works offline.
+You don't need an account. The desktop and Android apps work fully offline.
 
 ## Check your DAC
 
 Search the [device catalog](https://bukutsu.github.io/glacier-eq/#/supported-devices)
 by model, family, chip or USB ID. The status filter lets you check which
-profiles have been tested. This list comes from the web app's device registry
+profiles have been tested. This list comes from the app's device registry
 and is rebuilt with each web build.
 
 EQ support and other controls have separate listings. **Untested** profiles

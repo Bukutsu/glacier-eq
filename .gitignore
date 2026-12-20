@@ -8,12 +8,6 @@
 **/.cargo-ok
 **/Cargo.toml.orig
 **/.cargo_vcs_info.json
-# Compiled WebAssembly packages
-coverage/
-dist
-dist-ssr
-dist-e2e
-dist-web
 *.dmg
 *.msi
 *.exe
@@ -23,49 +17,30 @@ dist-web
 github-pages/
 glacier-eq-*-*/
 .DS_Store
-# Editor directories and files
 # Git worktrees
 glacier-eq/
 .idea
 *.keystore
-lerna-debug.log*
 *.local
 *.log
 logs
 # Logs
-*.njsproj
-node_modules
-npm-debug.log*
 *.ntvs*
 pkg/
 *.pkg.tar.zst
 *.pkg.tar.zst.sig
-.playwright-mcp/
-# Playwright MCP test artifacts
-playwright-report/
-pnpm-debug.log*
 .ref/
 # Rust
 *.sln
-src/glacier-eq/
 *.src.tar.gz
-src/wasm_pkg/
 *.suo
 *.sw?
 target/
-test-results/
 .vscode/*
 !.vscode/extensions.json
 .worktrees/
-yarn-debug.log*
-yarn-error.log*
-bun.lock
-bun.lockb
 .pi/
 .pi-subagents/
 
 .perf/
 
-# Local documentation
-/docs/
-tsconfig.tsbuildinfo

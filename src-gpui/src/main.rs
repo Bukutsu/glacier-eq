@@ -92,10 +92,19 @@ fn main() {
         .with_assets({
             #[cfg(target_family = "wasm")]
             {
-                let origin = web_sys::window()
-                    .and_then(|window| window.location().origin().ok())
-                    .unwrap_or_default();
-                gpui_kit::assets::AllAssets::new(origin)
+                // Icons are fetched from {origin}{base}/assets/icons/...; the
+                // base is the directory the page is served from, so the
+                // Pages subpath (/glacier-eq/) resolves correctly too.
+                let endpoint = web_sys::window().map_or_else(String::new, |window| {
+                    let origin = window.location().origin().unwrap_or_default();
+                    let pathname = window.location().pathname().unwrap_or_default();
+                    let base = match pathname.rfind('/') {
+                        Some(idx) => &pathname[..idx],
+                        None => "",
+                    };
+                    format!("{origin}{base}")
+                });
+                gpui_kit::assets::AllAssets::new(endpoint)
             }
             #[cfg(not(target_family = "wasm"))]
             {
@@ -105,7 +114,7 @@ fn main() {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx| {
             gpui_kit::init(cx);
-            // Browsers expose no system fonts; register one for the web spike.
+            // Browsers expose no system fonts; register one for the web build.
             #[cfg(target_family = "wasm")]
             cx.text_system()
                 .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(

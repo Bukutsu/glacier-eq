@@ -2,6 +2,14 @@
 
 Thanks for contributing to Glacier EQ.
 
+The tree ships three stacks built on the shared `glacier-core` Rust library:
+
+- Desktop: the GPUI app in `src-gpui/` (Linux and Windows).
+- Web: the same GPUI app compiled to WebAssembly with
+  `src-gpui/scripts/build-web.sh`, deployed to GitHub Pages.
+- Android: the standalone native Compose app in `android-native/`, using
+  the JNI bridge in `android-native/bridge/`.
+
 ## Issues
 
 - For a bug report, include reproduction steps, your device and OS, and any relevant logs.
@@ -10,23 +18,25 @@ Thanks for contributing to Glacier EQ.
 ## Pull requests
 
 1. Fork the repository and create a feature branch from `main`.
-2. Follow the setup below, then run `npm run verify` and `npm run verify:rust`
-   before pushing. CI uses these commands too, but a local pass does not check
-   every platform build or deployment step.
-3. Run `npm run build` before pushing. It builds WASM, checks TypeScript, and
-   creates the Vite production build.
-4. Keep the change focused. One clear change is easier to review.
-5. If you changed the Rust backend, run `cargo fmt` and `cargo check` first.
+2. Follow the setup below, then run the verification commands for the stack
+   you touched (root workspace, GPUI desktop/web, and/or Android) before
+   pushing. CI uses the same commands, but a local pass does not check every
+   platform build or deployment step.
+3. Keep the change focused. One clear change is easier to review.
+4. If you changed Rust code, run `cargo fmt` and the clippy/test commands
+   for that workspace first.
 
 ## Releasing
 
-Releases are tag-driven: push a `vX.Y.Z` tag and the `Release` workflow verifies
-the tag against `package.json` and `src-gpui/Cargo.toml`, runs
-`npm run verify` plus `npm run verify:rust`, builds the GPUI Linux and
-Windows desktop apps and the native Android APK, and publishes once every gate
-passes. Add a matching `## [X.Y.Z]` section to `CHANGELOG.md` first; the
-workflow extracts it for the release notes and falls back to a placeholder if
-it is missing. There is no macOS build; macOS users use the web app.
+Releases are tag-driven: push a `vX.Y.Z` tag and the `Release` workflow
+verifies the tag against `src-gpui/Cargo.toml`, runs the root and GPUI
+verification steps plus the updater signing-key check, builds the GPUI Linux
+and Windows desktop apps and the signed native Android APK, and publishes
+the release once every gate passes. The `Deploy to GitHub Pages` workflow
+deploys the GPUI web build for the same tag. Add a matching `## [X.Y.Z]`
+section to `CHANGELOG.md` first; the workflow extracts it for the release
+notes and falls back to a placeholder if it is missing. There is no macOS
+desktop build; macOS users use the web app in Chrome or Edge.
 
 Because the tag publishes, test before tagging: verify APK signing and upgrade
 from the previous signed Android release without uninstalling, using a
@@ -35,112 +45,88 @@ emulator and physical-device checks separately.
 
 Before tagging:
 - Resolve confirmed release findings and record remaining hardware/platform gaps.
-- Run the verification commands and the web build (plus the GPUI and Android builds described below).
+- Run the verification commands below for every stack the release touches.
 - Move the relevant Unreleased notes into the versioned changelog section.
 - Check the working tree after verification.
 
 Source tests, browser checks, and physical device checks are separate evidence.
-A successful dummy-DAC run does not establish USB reliability. Record the DAC,
-firmware when known, platform, and operation for physical tests.
+A successful simulated-device run does not establish USB reliability. Record
+the DAC, firmware when known, platform, and operation for physical tests.
 
 ## Development setup
 
-Install Node.js LTS (22.18+ on 22.x, or 24.11+), npm, and Rust stable. Use `npm ci` to install the locked
-JavaScript dependencies, including the project's `wasm-pack`.
+Install Rust stable, plus (only for the stacks you touch):
 
-For Linux native development and workspace Rust checks, install the packages
-used by the [release workflow](./.github/workflows/release.yml). On Debian/Ubuntu:
+- Web build: the `wasm32-unknown-unknown` Rust target and a `wasm-bindgen`
+  CLI matching `src-gpui/Cargo.lock` (`build-web.sh` tells you the exact
+  version to install).
+- Android: JDK 17 and the Android SDK/NDK packages pinned in the
+  `native-android` job of the release workflow (NDK 26.1.10909125,
+  platform android-36). Set `JAVA_HOME`, `ANDROID_HOME` and
+  `ANDROID_NDK_HOME` accordingly; `ANDROID_NDK_HOME` must point to the
+  NDK version directory, not the SDK root.
 
-```sh
+For Linux GPUI development, install the packages used by CI. On Debian/Ubuntu:
+
+`@sh
 sudo apt-get install libwayland-dev libxkbcommon-dev libudev-dev \
   libfontconfig1-dev pkg-config
-```
+`@
 
 ### Verification
 
-On a fresh clone:
+Root workspace (`glacier-core`):
 
 ```sh
-npm ci
-rustup target add wasm32-unknown-unknown
-npm run verify
-npm run verify:rust
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 ```
 
-`npm run verify` builds WASM before checking translations, TypeScript, unit
-tests, and the E2E tests, so it also works without the gitignored
-`src/wasm_pkg`. Standalone
-`npm run typecheck` needs `npm run wasm:build` first; rebuild after changing the
-Rust WASM API.
-
-For a small change, run the E2E tests against the web app:
+GPUI desktop and web:
 
 ```sh
-npm run test:e2e
+cargo test --locked --manifest-path src-gpui/Cargo.toml
+cargo clippy --all-targets --locked --manifest-path src-gpui/Cargo.toml -- -D warnings
+bash src-gpui/scripts/build-web.sh
 ```
 
-Playwright starts `npm run dev:web` and also serves a production web build
-from `dist-e2e/`, since that build uses Preact instead of React. Device specs
-run only against the dev server, where the simulated DAC exists. Run full
-verification before pushing; the E2E tests do not check types, translations, or Rust.
-
-To build and test the same artifact as [GitHub Pages](./.github/workflows/deploy.yml),
-run these commands from the repository root. You do not need the Linux GPUI
-packages for this path.
+Android:
 
 ```sh
-npm ci
-rustup target add wasm32-unknown-unknown
-npx playwright install chromium
-VITE_BASE_PATH=/glacier-eq/ npm run build:web
-npm run verify:web
+cd android-native
+./gradlew assembleDebug testDebugUnitTest
 ```
-
-`verify:web` runs the unit tests and checks the already built `dist-web/` at
-`/glacier-eq/`, including offline reload. It does not rebuild the artifact.
 
 ### Running the app
 
-- Web: `npm run dev:web` builds WASM and starts Vite at
-  `http://localhost:1420`.
-- Desktop (GPUI): `cargo run --manifest-path src-gpui/Cargo.toml` starts the
-  native desktop app. See `src-gpui/packaging/README.md` for bundles.
-- Production: `npm run build:web` builds the web app. It opens the built app
-  in Playwright's Chromium to prerender the first screen, so run
-  `npx playwright install chromium` once. For desktop bundles, see
-  `src-gpui/packaging/README.md`.
+- Desktop: `cargo run --release --manifest-path src-gpui/Cargo.toml` starts
+  the native GPUI app. See `src-gpui/packaging/README.md` for AppImage and
+  NSIS bundles.
+- Web: `bash src-gpui/scripts/build-web.sh` builds `src-gpui/web-dist/`;
+  serve that directory over HTTP (for example `python3 -m http.server`
+  inside it) and open it on localhost or another secure context, which
+  WebHID requires. Production deploys that directory to GitHub Pages under
+  `/glacier-eq/`.
+- Android: `./gradlew installDebug` from `android-native/` with a device
+  or emulator connected.
 
-`npm run bench:3g` builds the hosted web app and measures a cold and repeat
-load over simulated Fast 3G (`npm run bench:3g -- slow3g` for Slow 3G). Run it
-before and after changes to startup code, dependencies, or the service worker.
-
-The web app talks to hardware through WebHID and the `glacier-core` WASM
-module. Use the package scripts rather than bare `vite` when testing the
-web app.
-
-Development builds have a **Connect simulated DAC** button on Device
-(Settings on compact layouts). It connects without opening USB authorization.
-Use it to test the editor without hardware, then choose a model under
-**Protocol / model preview**. The simulator is not available in production
-and does not test real HID transport.
+Debug builds have a simulated DAC (the GPUI simulation view, and the Android
+simulator screens) that connects without opening USB authorization. Use it to
+test the editor without hardware. The simulator does not test real HID
+transport.
 
 ### Android
 
-Install JDK 17, Android SDK command-line tools, and the SDK/NDK packages pinned
-in the [Android release job](./.github/workflows/release.yml). Set `JAVA_HOME`,
-`ANDROID_HOME`, and `NDK_HOME` to your installations; `NDK_HOME` must point to
-the NDK version directory, not the SDK root.
-
-Build and test with `./gradlew assembleDebug testDebugUnitTest` from
-`android-native/`, with a device or emulator connected for on-device runs.
 Do not commit build outputs or signing files (`keystore.properties`, the
 keystore). Release signing comes from the `KEYSTORE_BASE64` /
-`KEYSTORE_PASSWORD` secrets in CI (see the native-android job in the release
-workflow); release builds install in place over the previous Android app.
+`KEYSTORE_PASSWORD` secrets in CI (see the `native-android` job in the
+release workflow); release builds install in place over the previous Android
+app.
 
 Before an Android release, record which checks ran on an emulator and which
 ran on a physical phone. Use a spare DAC and safe listening levels for write
-tests; emulator and dummy-device results do not verify USB transport.
+tests; emulator and simulated-device results do not verify USB transport.
 
 - Upgrade from the previous signed release without uninstalling. Check saved
   profiles, theme, target selections, and settings. A fresh install should
@@ -155,7 +141,7 @@ tests; emulator and dummy-device results do not verify USB transport.
   automatically connect to or write to a DAC.
 - Press Back with the keyboard open, then with a dialog open. Check that the
   keyboard closes first, the next Back dismisses only the top dialog, and
-  focus returns to its opener. Repeat after rotation.
+  focus returns to the opener. Repeat after rotation.
 - Swipe vertically from a slider thumb and from the space beside it. Check
   for accidental adjustments and verify that Undo reverses any change.
   Also release a drag outside its slider and cancel a gesture. One Undo should
@@ -169,28 +155,23 @@ tests; emulator and dummy-device results do not verify USB transport.
 
 ## UI changes
 
-New UI text needs translation entries in every supported locale. Run
-`npm run locales:extract` and `npm run check:locales` after updating text.
-
-Compact layout applies to narrow desktop windows too, not just phones.
-JavaScript uses `MOBILE_QUERY` in `src/lib/tabs.ts`; matching CSS queries must
-stay in sync with it. Keep viewport width/height separate from pointer type:
-a small desktop window still has a fine pointer.
+GPUI UI text lives in the JSON catalogs under `src-gpui/locales/` (8
+languages). Add new keys to every locale; the GPUI app falls back to English
+for missing entries, but shipped catalogs should be complete. Android strings
+live in `android-native/src/main/res/values*/strings.xml`.
 
 For layout changes, check:
-- 320 × 740 and 390 × 844 phone portrait sizes with a coarse pointer;
-- 844 × 390 phone landscape with a coarse pointer;
-- 720 × 500 with a fine pointer, the native window's current minimum;
-- 850px and 851px widths on either side of the compact-layout boundary;
-- 1340 × 800 desktop with a fine pointer.
+- 320 x 740 and 390 x 844 phone portrait sizes;
+- 844 x 390 phone landscape;
+- 720 x 500 desktop window (the GPUI minimum size);
+- 1340 x 800 desktop.
 
-Use the dummy DAC to check connected, disconnected, and busy states, plus
+Use the simulated DAC to check connected, disconnected, and busy states, plus
 expanded disclosures and scrolling. Automated tests do not prove that browser
-layout or native WebView rendering is correct.
+layout or native rendering is correct.
 
-When adding a theme, run both verification commands. Web settings validation
-uses the UI theme list directly, and native validation keeps its own list.
-Check that the theme survives saving and loading on both runtimes.
+When adding a theme, run the GPUI and Android verification commands. Check
+that the theme survives saving and loading on every stack.
 
 ## Device and editor regressions
 
@@ -204,13 +185,15 @@ Check that the theme survives saving and loading on both runtimes.
   offered. Restoring must never connect or write.
 - Load Default EQ, edit it, then Restore default. One confirmation should
   reload the built-in and adopt its clean baseline. Undo should recover the edit.
-- Open and close Filter response repeatedly in WebKit as well as Chromium.
-  Check both graph domains, resize, theme changes, and reduced motion.
+- Open and close Filter response repeatedly in the GPUI web build as well as
+  the desktop app. Check both graph domains, resize, theme changes, and
+  reduced motion.
 - In the CLI, use `GLACIER_TRACE=1` for HID TX/RX logs. Keep command output and
   diagnostic stderr separate, and review logs before sharing.
 
 ## Code style
 
-- TypeScript: use strict mode, type-only imports, and `unknown` at external boundaries. `npm run typecheck` checks the web app sources.
-- CSS: use sharp corners (`border-radius: 0`). Add rounded corners only when the platform requires them, such as `pointer: coarse` thumb controls.
-- Rust: follow the existing patterns in the crate being changed.
+- Rust: follow the existing patterns in the crate being changed. In
+  `src-gpui`, every scrolling region must go through the shared scroll
+  helper (`src-gpui/scripts/check-scrolling.sh` enforces this).
+- Kotlin: follow the existing patterns in `android-native`.

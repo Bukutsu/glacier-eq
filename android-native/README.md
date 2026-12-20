@@ -109,5 +109,5 @@ page size.
 - The UI text is English only; the previous app shipped seven languages.
   Localizing the native strings is still outstanding.
 - Signed in-place upgrade from the previous release without uninstalling,
-  WebView data migration, and release signing/packaging/rollback in the
+  previous-app data migration, and release signing/packaging/rollback in the
   existing release workflow (see docs/release-rehearsal.md).

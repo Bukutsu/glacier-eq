@@ -13,7 +13,7 @@ import java.io.File
  * old files are still in this app's private storage. They are only read, never
  * modified. Settings/profiles come from the app-data files; the draft, trace
  * library and curves come from the transitional legacy export
- * (legacy-webview.json), because those lived only in WebView localStorage.
+ * (legacy-webview.json), because those lived only in the previous app's private storage.
  * Each source is guarded by its own marker, so an export produced after the
  * native app already ran is still picked up once.
  */
