@@ -11,6 +11,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Headphones
@@ -57,6 +59,8 @@ internal fun ProfilesScreen(
     var profiles by remember { mutableStateOf(store.load()) }
     var query by rememberSaveable { mutableStateOf("") }
     var nameDialog by remember { mutableStateOf(false) }
+    var overwriteName by remember { mutableStateOf<String?>(null) }
+    var cardPreview by rememberSaveable { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<StoredProfile?>(null) }
     var deleteTarget by remember { mutableStateOf<StoredProfile?>(null) }
     var loadTarget by remember { mutableStateOf<StoredProfile?>(null) }
@@ -67,6 +71,13 @@ internal fun ProfilesScreen(
     val session = usb.current
 
     fun reload() { profiles = store.load() }
+
+    fun saveCurrentProfile(name: String) {
+        val saved = store.save(name, editor.toJson())
+        reload()
+        editor.markSaved(saved.name)
+        editor.updateMessage("Saved profile ${saved.name}.")
+    }
 
     val importFile = rememberImportLauncher { text, _ ->
         scope.launch(Dispatchers.IO) {
@@ -112,25 +123,51 @@ internal fun ProfilesScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         .clickable { onOpenEq() },
                 ) {
-                    Row(
-                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                editor.profileName ?: "Unsaved EQ",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold, maxLines = 1,
-                            )
-                            Text(
-                                "$cardState · ${editor.bands.size} bands · preamp ${Parameter.Gain.format(editor.preampTenths)} dB",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                            )
+                    Column {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    editor.profileName ?: "Unsaved EQ",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                )
+                                Text(
+                                    "$cardState · ${editor.bands.size} bands · preamp ${Parameter.Gain.format(editor.preampTenths)} dB",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                                )
+                            }
+                            IconButton(onClick = { cardPreview = !cardPreview },
+                                modifier = Modifier.semantics {
+                                    contentDescription = if (cardPreview) "Hide EQ preview" else "Show EQ preview"
+                                }) {
+                                Icon(if (cardPreview) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    contentDescription = null)
+                            }
+                            if (editor.profileName == null || editor.dirty) {
+                                TextButton(onClick = { nameDialog = true }) {
+                                    Text(if (editor.profileName != null) "Save changes" else "Save")
+                                }
+                            }
                         }
-                        if (editor.profileName == null || editor.dirty) {
-                            TextButton(onClick = { nameDialog = true }) {
-                                Text(if (editor.profileName != null) "Save changes" else "Save")
+                        if (cardPreview) {
+                            Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                                ResponseGraph(
+                                    bands = editor.bands,
+                                    preampTenths = editor.preampTenths,
+                                    bypassed = editor.bypassed,
+                                    graphMode = AppStores.settingsOrNull()?.graphMode ?: "shape",
+                                    curves = editor.curves.filter { it.visible },
+                                    dac = session?.dac,
+                                    selected = -1,
+                                    canvasModifier = Modifier.fillMaxWidth().height(140.dp),
+                                    interactive = false,
+                                    useCurveColors = true,
+                                    onSelectBand = {},
+                                )
                             }
                         }
                     }
@@ -290,11 +327,23 @@ internal fun ProfilesScreen(
             onDismiss = { nameDialog = false },
             onConfirm = { name ->
                 nameDialog = false
-                val saved = store.save(name, editor.toJson())
-                reload()
-                editor.markSaved(saved.name)
-                editor.updateMessage("Saved profile ${saved.name}.")
+                if (profiles.any { it.name.equals(name, ignoreCase = true) } &&
+                    !name.equals(editor.profileName, ignoreCase = true)
+                ) {
+                    overwriteName = name
+                } else {
+                    saveCurrentProfile(name)
+                }
             },
+        )
+    }
+    overwriteName?.let { name ->
+        ConfirmDialog(
+            title = "Replace existing profile?",
+            body = "\"$name\" already exists. Saving will replace it.",
+            confirmLabel = "Replace",
+            onDismiss = { overwriteName = null },
+            onConfirm = { overwriteName = null; saveCurrentProfile(name) },
         )
     }
     renameTarget?.let { target ->

@@ -34,6 +34,7 @@ internal data class Curve(
     val kind: CurveKind,
     val points: List<Pair<Double, Double>>,
     val visible: Boolean = true,
+    val colorIndex: Int = 0,
 )
 
 internal data class EditorSnapshot(val bands: List<Band>, val preampTenths: Int)
@@ -97,10 +98,10 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         }
         runCatching {
             val names = getApplication<android.app.Application>().assets.list("targets") ?: emptyArray()
-            curves = names.filter { it.endsWith(".txt") }.sorted().mapNotNull { file ->
+            curves = names.filter { it.endsWith(".txt") }.sorted().mapIndexedNotNull { index, file ->
                 runCatching {
                     val text = getApplication<android.app.Application>().assets.open("targets/$file").bufferedReader().use { it.readText() }
-                    Curve(file.removeSuffix(".txt"), CurveKind.TARGET, normalizeCurveAt1k(AppStores.core.parseCurvePoints(text)), visible = false)
+                    Curve(file.removeSuffix(".txt"), CurveKind.TARGET, normalizeCurveAt1k(AppStores.core.parseCurvePoints(text)), visible = false, colorIndex = index)
                 }.getOrNull()
             }
         }
@@ -295,7 +296,14 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().remove("draft_json").remove("draft_name").remove("working_draft_json").remove("working_draft_name").apply()
     }
 
-    fun addCurve(curve: Curve) { curves = curves + curve }
+    fun addCurve(curve: Curve) {
+        var index = curve.colorIndex
+        if (curves.any { it.colorIndex == index }) {
+            index = 0
+            while (curves.any { it.colorIndex == index }) index++
+        }
+        curves = curves + curve.copy(colorIndex = index)
+    }
 
     fun setCurveVisible(index: Int, visible: Boolean) {
         curves = curves.mapIndexed { i, curve -> if (i == index) curve.copy(visible = visible) else curve }

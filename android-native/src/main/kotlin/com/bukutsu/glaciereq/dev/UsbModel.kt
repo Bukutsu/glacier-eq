@@ -297,8 +297,8 @@ internal class UsbModel @JvmOverloads constructor(
                 if (current !== session) return@post
                 onDone(true)
                 if (session.dac.restart && !skipVerification) {
-                    disconnect("RAM verified before restart. Reconnect to check the saved EQ. " +
-                        verified.warnings.joinToString(" "))
+                    reconnectAfterRestart(session.dac, "Saved and verified on the DAC. " +
+                        "The DAC restarted; its EQ was read back.")
                 } else {
                     session.edited = verified.bands
                     session.reading = verified
@@ -459,7 +459,7 @@ internal class UsbModel @JvmOverloads constructor(
         }
         executeControl(session, command) { outcome ->
             if (outcome == "true" || session.dac.restart) {
-                disconnect("Device EQ reset to flat. The DAC restarted; reconnect to read its EQ.")
+                reconnectAfterRestart(session.dac, "Device EQ reset to flat and read back.")
             } else {
                 session.controlMessage = "Device EQ reset to flat."
                 reread(session)
@@ -500,6 +500,79 @@ internal class UsbModel @JvmOverloads constructor(
         executeControl(session, JSONObject().put("command", "set_user_eq_bank").put("slot", slot)) {
             session.controlMessage = "Reading bank $slot…"
             reread(session)
+        }
+    }
+
+    /**
+     * Reopen the DAC after a save/reset that restarted it, retrying while it
+     * re-enumerates, then read its EQ back. Runs inline on the serial worker
+     * (reusing open() would deadlock: its run block queues behind this task).
+     * Falls back to manual reconnect instructions if it never comes back.
+     */
+    private fun reconnectAfterRestart(dac: Dac, successStatus: String) {
+        val old = current
+        old?.cancelled = true
+        if (old != null && current === old) current = null
+        notice = ""
+        worker.execute {
+            runCatching { old?.hid?.closeConnection() }
+            var restored = false
+            var lastError = "device did not reappear"
+            repeat(10) { attempt ->
+                if (cleared || restored) return@repeat
+                Thread.sleep(if (attempt == 0) 1000 else 1500)
+                var hid: HidDevice? = null
+                try {
+                    val manager = checkNotNull(manager) { "USB host mode unavailable" }
+                    val expected = dac.usb ?: error("Simulated device has no USB connection")
+                    val attached = manager.deviceList[expected.deviceName]
+                        ?: error("Device has not reappeared yet")
+                    check(sameUsbDevice(expected, attached)) { "USB device changed. Scan again." }
+                    check(manager.hasPermission(attached)) {
+                        "USB permission lost. Reconnect from the Device tab."
+                    }
+                    check(attached.productName.orEmpty() == dac.product) {
+                        "USB device changed. Scan again."
+                    }
+                    val session = Connection(dac, ++nextId)
+                    main.post {
+                        if (!cleared) {
+                            current = session
+                            session.status = "Reconnecting…"
+                        }
+                    }
+                    val connection = checkNotNull(manager.openDevice(attached)) {
+                        "Cannot open USB device"
+                    }
+                    hid = HidDevice(attached, connection, session.id) {
+                        main.post { if (current === session) disconnect(session.lostMessage()) }
+                    }
+                    session.hid = hid
+                    hid.initialize().checked()
+                    hid.startReading().checked()
+                    val reading = core.transact(dac, session.port(), null, -1)
+                    main.post {
+                        if (!cleared && current === session) {
+                            session.edited = reading.bands
+                            session.reading = reading
+                            session.status = successStatus
+                        }
+                    }
+                    AppStores.log("info", "usb", "Reconnected ${dac.name} after restart")
+                    restored = true
+                } catch (e: Exception) {
+                    lastError = e.message ?: "reconnect failed"
+                    runCatching { hid?.closeConnection() }
+                    main.post { if (current?.dac === dac) current = null }
+                }
+            }
+            if (!restored && !cleared) {
+                main.post {
+                    notice = "The DAC restarted but did not reconnect ($lastError). " +
+                        "Reconnect it from the Device tab."
+                    scan()
+                }
+            }
         }
     }
 

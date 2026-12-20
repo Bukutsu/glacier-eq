@@ -338,6 +338,7 @@ internal fun ResponseGraph(
     canvasModifier: Modifier = Modifier.fillMaxWidth().height(168.dp),
     interactive: Boolean = true,
     description: String? = null,
+    useCurveColors: Boolean = false,
     onSelectBand: (Int) -> Unit,
     snapFrequency: Boolean = false,
     onBeginBandDrag: () -> Unit = {},
@@ -540,7 +541,8 @@ internal fun ResponseGraph(
                 stroke(List(points) { graphFreq(it, points) to shape[it] }, colors.primary, 3.dp.toPx())
             }
             curves.filter { it.visible }.forEach { curve ->
-                val color = if (curve.kind == CurveKind.MEASUREMENT) colors.tertiary else colors.secondary
+                val color = if (useCurveColors) palette[curve.colorIndex % palette.size]
+                    else if (curve.kind == CurveKind.MEASUREMENT) colors.tertiary else colors.secondary
                 if (curve.kind == CurveKind.MEASUREMENT) {
                     stroke(curve.points.map { it.first to it.second.toFloat() }, color, 1.5.dp.toPx(), PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
                     if (response != null && !bypassed) {

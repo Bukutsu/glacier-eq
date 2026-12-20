@@ -249,6 +249,7 @@ internal fun EqScreen(
                     bands = editor.bands,
                     preampTenths = editor.preampTenths,
                     bypassed = editor.bypassed || compareHeld,
+                    useCurveColors = true,
                     graphMode = settings?.graphMode ?: "shape",
                     curves = editor.curves,
                     dac = dac,
