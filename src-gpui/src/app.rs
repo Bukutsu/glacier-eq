@@ -5890,11 +5890,17 @@ impl GlacierApp {
         if !self.show_preamp {
             let show_label = self.t("editor:preamp.showGain");
             return card.child(
+                // Negative margins bleed the hover fill into the card
+                // padding on every side (same pattern as the Tuning
+                // Advanced toggle); the extra 8px height/padding keep
+                // the content position and card height unchanged.
                 Button::new("preamp-show")
                     .ghost()
                     .w_full()
-                    .h(px(44.))
-                    .px(px(8.))
+                    .mx(px(-8.))
+                    .my(px(-4.))
+                    .h(px(52.))
+                    .px(px(16.))
                     .rounded(px(8.))
                     .accessibility_label(show_label)
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -5933,8 +5939,10 @@ impl GlacierApp {
             Button::new("preamp-hide")
                 .ghost()
                 .w_full()
-                .h(px(36.))
-                .px(px(8.))
+                .mx(px(-8.))
+                .my(px(-4.))
+                .h(px(44.))
+                .px(px(16.))
                 .rounded(px(8.))
                 .accessibility_label(hide_label)
                 .on_click(cx.listener(|this, _, _window, cx| {
