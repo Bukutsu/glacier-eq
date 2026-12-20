@@ -70,7 +70,7 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
     private val liveApplyState = mutableStateOf(prefs.getBoolean("live_apply", false))
     private val snapIsoState = mutableStateOf(prefs.getBoolean("snap_iso", true))
     private val showGraphState = mutableStateOf(prefs.getBoolean("show_graph", true))
-    private val themeState = mutableStateOf(prefs.getString("theme", "system") ?: "system")
+    private val themeState = mutableStateOf(prefs.getString("theme", "tokyo-night") ?: "tokyo-night")
     private val graphModeState = mutableStateOf(prefs.getString("graph_mode", "shape") ?: "shape")
     private val openOnAttachState = mutableStateOf(prefs.getBoolean("open_on_attach", false))
     private val languageState = mutableStateOf(prefs.getString("language", "system") ?: "system")

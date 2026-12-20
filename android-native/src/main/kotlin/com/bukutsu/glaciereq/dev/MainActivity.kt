@@ -80,7 +80,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val settings = AppStores.settingsOrNull()
-            MaterialTheme(colorScheme = glacierScheme(settings?.theme ?: "system")) {
+            MaterialTheme(
+                colorScheme = glacierScheme(settings?.theme ?: "tokyo-night"),
+                typography = glacierTypography,
+                shapes = glacierShapes,
+            ) {
                 GlacierShell(usb, editor)
             }
         }

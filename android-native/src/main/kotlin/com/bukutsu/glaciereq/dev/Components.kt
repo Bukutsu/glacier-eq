@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Path
@@ -386,7 +387,14 @@ internal fun ResponseGraph(
     val extentState by rememberUpdatedState(extent)
     val shapeState by rememberUpdatedState(shape)
     val haptic = LocalHapticFeedback.current
-    val palette = listOf(colors.primary, Color(0xFFE8912D), Color(0xFF7BC47F), Color(0xFFB07FE8))
+    // Desktop plot palette (colors.css): light themes use the darker ink set.
+    val palette = if (colors.background.luminance() > 0.5f) listOf(
+        Color(0xFFB52E4A), Color(0xFFA85817), Color(0xFF84700C), Color(0xFF347C3D),
+        Color(0xFF16736E), Color(0xFF087E9C), Color(0xFF405CC4), Color(0xFF8543AF),
+    ) else listOf(
+        Color(0xFFEE8794), Color(0xFFEAB065), Color(0xFFD9D66F), Color(0xFF82C58C),
+        Color(0xFF4CB1AA), Color(0xFF77D4EF), Color(0xFF8498ED), Color(0xFFBB8CDE),
+    )
 
     Surface(modifier = canvasModifier, shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
         Canvas(
@@ -507,7 +515,7 @@ internal fun ResponseGraph(
             val bottom = size.height - 22.dp.toPx()
             val plotWidth = right - left
             val plotHeight = bottom - top
-            val grid = colors.onSurface.copy(alpha = 0.16f)
+            val grid = colors.outlineVariant
             fun yFor(db: Float): Float = top + plotHeight / 2 * (1f - db / extent)
             fun xFor(freq: Double): Float = left + plotWidth * (log10(freq / 20.0) / 3.0).toFloat()
             for (i in 0..4) {

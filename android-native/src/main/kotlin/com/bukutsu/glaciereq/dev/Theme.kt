@@ -6,7 +6,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 internal data class ThemeOption(val id: String, val label: String, val description: String)
 
@@ -23,55 +29,131 @@ internal val themeOptions = listOf(
     ThemeOption("catppuccin-latte", "Catppuccin Latte", "Soft light pastels"),
 )
 
-private fun palette(
-    primary: Color, onPrimary: Color, surface: Color, onSurface: Color, dark: Boolean,
-): ColorScheme {
-    fun blend(target: Color, fraction: Float) = lerp(surface, target, fraction)
-    val primaryContainer = blend(primary, 0.25f)
-    val onPrimaryContainer = lerp(onSurface, primary, 0.3f)
-    val secondaryContainer = blend(primary, 0.12f)
-    val tertiaryContainer = blend(primary, 0.18f)
-    val surfaceVariant = blend(onSurface, 0.06f)
-    val onSurfaceVariant = blend(onSurface, 0.72f)
-    val outline = blend(onSurface, 0.35f)
-    val outlineVariant = blend(onSurface, 0.18f)
-    val containerLowest = blend(onSurface, 0.02f)
-    val containerLow = blend(onSurface, 0.04f)
-    val container = blend(onSurface, 0.06f)
-    val containerHigh = blend(onSurface, 0.09f)
-    val containerHighest = blend(onSurface, 0.12f)
-    return if (dark) darkColorScheme(
-        primary = primary, onPrimary = onPrimary,
-        primaryContainer = primaryContainer, onPrimaryContainer = onPrimaryContainer,
-        secondary = blend(primary, 0.55f), onSecondary = onPrimary,
-        secondaryContainer = secondaryContainer, onSecondaryContainer = onSurface,
-        tertiary = blend(primary, 0.35f), onTertiary = onPrimary,
-        tertiaryContainer = tertiaryContainer, onTertiaryContainer = onSurface,
-        background = surface, onBackground = onSurface,
-        surface = surface, onSurface = onSurface,
-        surfaceVariant = surfaceVariant, onSurfaceVariant = onSurfaceVariant,
-        surfaceContainerLowest = containerLowest, surfaceContainerLow = containerLow,
-        surfaceContainer = container, surfaceContainerHigh = containerHigh,
-        surfaceContainerHighest = containerHighest,
-        outline = outline, outlineVariant = outlineVariant,
-        inverseSurface = onSurface, inverseOnSurface = surface,
-    ) else lightColorScheme(
-        primary = primary, onPrimary = onPrimary,
-        primaryContainer = primaryContainer, onPrimaryContainer = onPrimaryContainer,
-        secondary = blend(primary, 0.55f), onSecondary = onPrimary,
-        secondaryContainer = secondaryContainer, onSecondaryContainer = onSurface,
-        tertiary = blend(primary, 0.35f), onTertiary = onPrimary,
-        tertiaryContainer = tertiaryContainer, onTertiaryContainer = onSurface,
-        background = surface, onBackground = onSurface,
-        surface = surface, onSurface = onSurface,
-        surfaceVariant = surfaceVariant, onSurfaceVariant = onSurfaceVariant,
-        surfaceContainerLowest = containerLowest, surfaceContainerLow = containerLow,
-        surfaceContainer = container, surfaceContainerHigh = containerHigh,
-        surfaceContainerHighest = containerHighest,
-        outline = outline, outlineVariant = outlineVariant,
-        inverseSurface = onSurface, inverseOnSurface = surface,
+/**
+ * Desktop design tokens (src/styles/colors.css + base.css), mapped onto
+ * Material roles: background/foreground are the desktop background/text,
+ * card/popover/accent/sidebar become the container ramp, muted is the
+ * on-surface-variant text color, border is the outline.
+ */
+private data class DesktopTheme(
+    val primary: Color,
+    val onPrimary: Color,
+    val background: Color,
+    val foreground: Color,
+    val card: Color,
+    val popover: Color,
+    val muted: Color,
+    val border: Color,
+    val accent: Color,
+    val sidebar: Color,
+    val error: Color,
+    val tertiary: Color,
+    val dark: Boolean,
+)
+
+private fun desktopPalette(t: DesktopTheme): ColorScheme {
+    val primaryContainer = lerp(t.primary, t.card, 0.30f)
+    val onTertiary = if (t.tertiary.luminance() > 0.4f) t.background else Color.White
+    val builder: ColorScheme = if (t.dark) darkColorScheme() else lightColorScheme()
+    return builder.copy(
+        primary = t.primary,
+        onPrimary = t.onPrimary,
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = t.foreground,
+        secondary = lerp(t.foreground, t.background, 0.72f),
+        onSecondary = t.background,
+        secondaryContainer = t.accent,
+        onSecondaryContainer = t.foreground,
+        tertiary = t.tertiary,
+        onTertiary = onTertiary,
+        tertiaryContainer = lerp(t.tertiary, t.card, 0.72f),
+        onTertiaryContainer = t.foreground,
+        error = t.error,
+        onError = Color.White,
+        errorContainer = lerp(t.error, t.card, 0.75f),
+        onErrorContainer = t.foreground,
+        background = t.background,
+        onBackground = t.foreground,
+        surface = t.background,
+        onSurface = t.foreground,
+        surfaceVariant = t.accent,
+        onSurfaceVariant = t.muted,
+        surfaceContainerLowest = t.sidebar,
+        surfaceContainerLow = t.card,
+        surfaceContainer = t.card,
+        surfaceContainerHigh = t.popover,
+        surfaceContainerHighest = t.accent,
+        outline = t.border,
+        outlineVariant = lerp(t.border, t.background, 0.35f),
+        inverseSurface = t.popover,
+        inverseOnSurface = t.foreground,
+        inversePrimary = t.primary,
     )
 }
+
+private val tokyoNight = DesktopTheme(
+    primary = Color(0xFF5370B5), onPrimary = Color.White,
+    background = Color(0xFF20212B), foreground = Color(0xFFC4C8DA),
+    card = Color(0xFF1E1F27), popover = Color(0xFF262832), muted = Color(0xFF989CAD),
+    border = Color(0xFF30323D), accent = Color(0xFF2C2E3B), sidebar = Color(0xFF1D1E26),
+    error = Color(0xFFFF6467), tertiary = Color(0xFFA6BDCF), dark = true,
+)
+
+private val tokyoNightStorm = DesktopTheme(
+    primary = Color(0xFF5370B5), onPrimary = Color.White,
+    background = Color(0xFF282B35), foreground = Color(0xFFCCD0E0),
+    card = Color(0xFF252832), popover = Color(0xFF2E323E), muted = Color(0xFFA7ACBE),
+    border = Color(0xFF393E4C), accent = Color(0xFF353A48), sidebar = Color(0xFF23262F),
+    error = Color(0xFFFF7070), tertiary = Color(0xFFA6BDCF), dark = true,
+)
+
+private val tokyoNightDay = DesktopTheme(
+    primary = Color(0xFF426CB3), onPrimary = Color.White,
+    background = Color(0xFFDFE1E9), foreground = Color(0xFF343B59),
+    card = Color(0xFFF8F9FB), popover = Color(0xFFF7F8FA), muted = Color(0xFF565F89),
+    border = Color(0xFFD6D7E0), accent = Color(0xFFCCD1E1), sidebar = Color(0xFFD0D4E0),
+    error = Color(0xFFC10007), tertiary = Color(0xFF087E9C), dark = false,
+)
+
+private val nord = DesktopTheme(
+    primary = Color(0xFF42576B), onPrimary = Color(0xFFECEFF4),
+    background = Color(0xFF2E3440), foreground = Color(0xFFECEFF4),
+    card = Color(0xFF3B4252), popover = Color(0xFF434C5E), muted = Color(0xFFAEB9D0),
+    border = Color(0xFF4C566A), accent = Color(0xFF434C5E), sidebar = Color(0xFF242933),
+    error = Color(0xFFBF616A), tertiary = Color(0xFF88C0D0), dark = true,
+)
+
+private val dracula = DesktopTheme(
+    primary = Color(0xFF574E70), onPrimary = Color(0xFFF8F8F2),
+    background = Color(0xFF191A21), foreground = Color(0xFFF8F8F2),
+    card = Color(0xFF282A36), popover = Color(0xFF343746), muted = Color(0xFF9AA7C8),
+    border = Color(0xFF44475A), accent = Color(0xFF343746), sidebar = Color(0xFF21222C),
+    error = Color(0xFFFF5555), tertiary = Color(0xFF8BE9FD), dark = true,
+)
+
+private val gruvboxDark = DesktopTheme(
+    primary = Color(0xFF4D5844), onPrimary = Color(0xFFFBF1C7),
+    background = Color(0xFF282828), foreground = Color(0xFFEBDBB2),
+    card = Color(0xFF3C3836), popover = Color(0xFF32302F), muted = Color(0xFFB8AD96),
+    border = Color(0xFF504945), accent = Color(0xFF32302F), sidebar = Color(0xFF1D2021),
+    error = Color(0xFFFB4934), tertiary = Color(0xFF8EC07C), dark = true,
+)
+
+private val catppuccinMocha = DesktopTheme(
+    primary = Color(0xFF5E526F), onPrimary = Color(0xFFEAE5F2),
+    background = Color(0xFF1E1E2E), foreground = Color(0xFFCDD6F4),
+    card = Color(0xFF313244), popover = Color(0xFF45475A), muted = Color(0xFFA0A8C0),
+    border = Color(0xFF585B70), accent = Color(0xFF45475A), sidebar = Color(0xFF181825),
+    error = Color(0xFFF38BA8), tertiary = Color(0xFF89DCEB), dark = true,
+)
+
+private val catppuccinLatte = DesktopTheme(
+    primary = Color(0xFF665A7A), onPrimary = Color.White,
+    background = Color(0xFFE6E9EF), foreground = Color(0xFF4C4F69),
+    card = Color(0xFFEFF1F5), popover = Color(0xFFEFF1F5), muted = Color(0xFF4E516B),
+    border = Color(0xFFCCD0DA), accent = Color(0xFFC2C6D0), sidebar = Color(0xFFDCE0E8),
+    error = Color(0xFFB91C1C), tertiary = Color(0xFF01567A), dark = false,
+)
 
 @Composable
 internal fun glacierScheme(theme: String): ColorScheme {
@@ -81,23 +163,45 @@ internal fun glacierScheme(theme: String): ColorScheme {
             val context = LocalContext.current
             if (Build.VERSION.SDK_INT >= 31) {
                 if (systemDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            } else glacierFallback(systemDark)
+            } else desktopPalette(if (systemDark) tokyoNight else tokyoNightDay)
         }
-        "auto" -> glacierFallback(systemDark)
-        "tokyo-night" -> palette(Color(0xFF7AA2F7), Color(0xFF15161E), Color(0xFF1A1B26), Color(0xFFC0CAF5), true)
-        "tokyo-night-storm" -> palette(Color(0xFF7AA2F7), Color(0xFF10121C), Color(0xFF24283B), Color(0xFFC0CAF5), true)
-        "tokyo-night-day" -> palette(Color(0xFF34548A), Color.White, Color(0xFFE1E2E7), Color(0xFF343B58), false)
-        "nord" -> palette(Color(0xFF88C0D0), Color(0xFF2E3440), Color(0xFF2E3440), Color(0xFFECEFF4), true)
-        "dracula" -> palette(Color(0xFFFF79C6), Color(0xFF282A36), Color(0xFF282A36), Color(0xFFF8F8F2), true)
-        "gruvbox-dark" -> palette(Color(0xFFFABD2F), Color(0xFF282828), Color(0xFF282828), Color(0xFFEBDBB2), true)
-        "catppuccin-mocha" -> palette(Color(0xFF89B4FA), Color(0xFF1E1E2E), Color(0xFF1E1E2E), Color(0xFFCDD6F4), true)
-        "catppuccin-latte" -> palette(Color(0xFF1E66F5), Color.White, Color(0xFFEFF1F5), Color(0xFF4C4F69), false)
-        else -> glacierFallback(systemDark)
+        "auto" -> desktopPalette(if (systemDark) tokyoNight else tokyoNightDay)
+        "tokyo-night" -> desktopPalette(tokyoNight)
+        "tokyo-night-storm" -> desktopPalette(tokyoNightStorm)
+        "tokyo-night-day" -> desktopPalette(tokyoNightDay)
+        "nord" -> desktopPalette(nord)
+        "dracula" -> desktopPalette(dracula)
+        "gruvbox-dark" -> desktopPalette(gruvboxDark)
+        "catppuccin-mocha" -> desktopPalette(catppuccinMocha)
+        "catppuccin-latte" -> desktopPalette(catppuccinLatte)
+        else -> desktopPalette(if (systemDark) tokyoNight else tokyoNightDay)
     }
 }
 
-private fun glacierFallback(dark: Boolean): ColorScheme = if (dark) palette(
-    Color(0xFF75D7E9), Color(0xFF003640), Color(0xFF0B2029), Color(0xFFE2F3F7), true,
-) else palette(
-    Color(0xFF00667A), Color.White, Color(0xFFF2F8FA), Color(0xFF102C36), false,
+/**
+ * Desktop type scale (base.css): title 22, subtitle 18, body 16, label 13,
+ * small 12, caption 11. Sans is the platform UI font on both (Roboto on
+ * Android, system sans on desktop); numeric/mono surfaces use Monospace.
+ */
+internal val glacierTypography = Typography(
+    headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 22.sp, lineHeight = 28.sp),
+    headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 22.sp, lineHeight = 28.sp),
+    headlineSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 22.sp, lineHeight = 28.sp),
+    titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 22.sp, lineHeight = 28.sp),
+    titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 18.sp, lineHeight = 24.sp),
+    labelLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif, fontSize = 13.sp, lineHeight = 16.sp,
+        fontWeight = FontWeight.Medium,
+    ),
+    labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.sp, lineHeight = 16.sp),
+    labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 11.sp, lineHeight = 16.sp),
+)
+
+/** Desktop radii: controls 6dp, cards 10dp (tokens.css). */
+internal val glacierShapes = Shapes(
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
 )
