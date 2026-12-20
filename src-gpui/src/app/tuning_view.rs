@@ -697,6 +697,7 @@ impl GlacierApp {
                         this.slider_gesture = None;
                         this.sync_controls_to_active(window, cx);
                         this.sync_preamp_controls(window, cx);
+                        this.apply_auto_preamp();
                         this.recompute(cx);
                         let message = if warning_count > 0 {
                             let count = warning_count.to_string();

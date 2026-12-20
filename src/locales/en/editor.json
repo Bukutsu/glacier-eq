@@ -28,7 +28,10 @@
   },
   "preamp": {
     "title": "Preamp",
-    "gain": "Preamp gain"
+    "gain": "Preamp gain",
+    "auto": "Auto",
+    "showGain": "Show preamp gain",
+    "hideGain": "Hide preamp gain"
   },
   "debug": {
     "warning": "Auto-discard EQ warning",

@@ -262,6 +262,22 @@ fn headless_inner(cx: &mut TestAppContext) {
     legend_above_plot(&mut vcx);
     assert_plot_painted(&mut vcx, &entity, "eq graph");
 
+    // Preamp slider starts hidden (auto mode); toggle expands it.
+    let collapsed = vcx.update(|window, app| {
+        window.render_frame(app);
+        window.try_find_by_label("Show preamp gain").is_some()
+    });
+    assert!(collapsed, "preamp slider should start hidden");
+    click_label(&mut vcx, "Show preamp gain");
+    draw(&mut vcx);
+    let expanded = vcx.update(|window, app| {
+        window.render_frame(app);
+        window.try_find_by_label("Preamp gain").is_some()
+    });
+    assert!(expanded, "preamp slider should appear after toggling");
+    click_label(&mut vcx, "Hide preamp gain");
+    draw(&mut vcx);
+
     // Persisted traces load at startup; toggling visibility writes back.
     click_label(&mut vcx, "Curves");
     draw(&mut vcx);

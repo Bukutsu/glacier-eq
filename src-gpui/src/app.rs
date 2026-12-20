@@ -395,6 +395,7 @@ pub struct GlacierApp {
     settings_section: SettingsSection,
     settings: AppSettings,
     show_graph: bool,
+    show_preamp: bool,
     udev_status: settings::UdevStatus,
     udev_note: Option<String>,
     sim_devices: Vec<SimDevice>,
@@ -1065,6 +1066,7 @@ impl GlacierApp {
             settings_section: SettingsSection::General,
             settings,
             show_graph: true,
+            show_preamp: false,
             udev_status: settings::udev_status(),
             udev_note: None,
             sim_devices,
@@ -2959,6 +2961,7 @@ impl GlacierApp {
                 slider.set_value(freq_to_slider(freq), window, cx);
             });
         }
+        self.apply_auto_preamp();
         self.recompute(cx);
         cx.notify();
     }
@@ -2986,6 +2989,7 @@ impl GlacierApp {
                 slider.set_value(gain as f32, window, cx);
             });
         }
+        self.apply_auto_preamp();
         self.recompute(cx);
         cx.notify();
     }
@@ -3014,8 +3018,36 @@ impl GlacierApp {
                 slider.set_value(q_position, window, cx);
             });
         }
+        self.apply_auto_preamp();
         self.recompute(cx);
         cx.notify();
+    }
+
+    /// Auto preamp (slider hidden): set global gain to the negative of
+    /// the filters-only peak, clamped/snapped by the active caps.
+    /// Called from band-mutation sites only, so wholesale loads, pulls,
+    /// undo/redo and draft restores keep their stored preamp.
+    fn apply_auto_preamp(&mut self) {
+        if self.show_preamp {
+            return;
+        }
+        let mut probe = self.peq.clone();
+        probe.global_gain = 0.0;
+        let level = self.settings.graph_view_mode() == "level";
+        let sample_rate = self.active_caps().dsp_sample_rate;
+        let model = self.active_response_model();
+        let Ok(curve) = compute_response_curve(&probe, level, sample_rate, model) else {
+            return;
+        };
+        let Some(peak) = curve.iter().map(|point| point.1).reduce(f32::max) else {
+            return;
+        };
+        if !peak.is_finite() {
+            return;
+        }
+        let mut target = self.peq.clone();
+        target.global_gain = -f64::from(peak);
+        self.peq.global_gain = self.normalize_active_peq(&target).global_gain;
     }
 
     fn set_preamp_gain(
@@ -3232,6 +3264,7 @@ impl GlacierApp {
         }
         self.push_undo_snapshot();
         self.peq.filters[self.active_band].filter_type = kind;
+        self.apply_auto_preamp();
         self.recompute(cx);
         cx.notify();
     }
@@ -3265,6 +3298,7 @@ impl GlacierApp {
         self.input_edit = None;
         self.slider_gesture = None;
         self.sync_controls_to_active(window, cx);
+        self.apply_auto_preamp();
         self.recompute(cx);
         cx.notify();
     }
@@ -3288,6 +3322,7 @@ impl GlacierApp {
         self.input_edit = None;
         self.slider_gesture = None;
         self.sync_controls_to_active(window, cx);
+        self.apply_auto_preamp();
         self.recompute(cx);
         cx.notify();
     }
@@ -3402,6 +3437,7 @@ impl GlacierApp {
         // sees an active drag and defers the file write until release.
         self.drag = Some(gesture);
         self.sync_controls_to_active(window, cx);
+        self.apply_auto_preamp();
         self.recompute(cx);
         cx.notify();
     }
@@ -3461,6 +3497,7 @@ impl GlacierApp {
         self.last_wheel = Some((index, now));
         self.peq.filters[index] = next;
         self.sync_controls_to_active(window, cx);
+        self.apply_auto_preamp();
         self.recompute(cx);
         cx.notify();
     }
@@ -5100,6 +5137,67 @@ impl GlacierApp {
         let muted = design::muted();
         let foreground = design::text();
 
+        if !self.show_preamp {
+            let value_text = if self.active_caps().integer_preamp {
+                format!("{:+.0} dB", self.peq.global_gain)
+            } else {
+                format!("{:+.1} dB", self.peq.global_gain)
+            };
+            return v_flex()
+                .w_full()
+                .min_h(px(56.))
+                .flex_shrink_0()
+                .py(px(8.))
+                .px(px(16.))
+                .flex_row()
+                .items_center()
+                .gap(px(12.))
+                .rounded(px(10.))
+                .border_1()
+                .border_color(design::border())
+                .bg(design::card())
+                .child(
+                    div()
+                        .text_size(px(TYPE_LABEL))
+                        .font_semibold()
+                        .text_color(foreground)
+                        .child(self.t("editor:preamp.title")),
+                )
+                .child(
+                    div()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_size(px(TYPE_LABEL))
+                        .text_color(foreground)
+                        .child(value_text),
+                )
+                .child(
+                    div()
+                        .text_size(px(TYPE_SMALL))
+                        .text_color(muted)
+                        .child(self.t("editor:preamp.auto")),
+                )
+                .child(div().flex_1())
+                .child(
+                    Button::new("preamp-show")
+                        .ghost()
+                        .h(px(28.))
+                        .w(px(28.))
+                        .p(px(0.))
+                        .rounded(px(6.))
+                        .accessibility_label(self.t("editor:preamp.showGain"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.show_preamp = true;
+                            this.sync_preamp_controls(window, cx);
+                            cx.notify();
+                        }))
+                        .child(
+                            Icon::new(AssetIcon::ChevronDown)
+                                .with_size(px(16.))
+                                .text_color(muted),
+                        ),
+                );
+        }
+
         v_flex()
             .w_full()
             .min_h(px(56.))
@@ -5157,6 +5255,27 @@ impl GlacierApp {
                     cx,
                 )
                 .flex_1(),
+            )
+            .child(
+                Button::new("preamp-hide")
+                    .ghost()
+                    .h(px(28.))
+                    .w(px(28.))
+                    .p(px(0.))
+                    .rounded(px(6.))
+                    .flex_shrink_0()
+                    .accessibility_label(self.t("editor:preamp.hideGain"))
+                    .on_click(cx.listener(|this, _, _window, cx| {
+                        this.show_preamp = false;
+                        this.apply_auto_preamp();
+                        this.recompute(cx);
+                        cx.notify();
+                    }))
+                    .child(
+                        Icon::new(AssetIcon::ChevronUp)
+                            .with_size(px(16.))
+                            .text_color(muted),
+                    ),
             )
     }
 
