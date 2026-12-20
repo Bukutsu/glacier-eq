@@ -47,6 +47,31 @@ class OnlineSearchTest {
         assertEquals(listOf("AutoEq", "SquigLink"), blankOwners)
     }
 
+    @Test fun ownerIsSearchableByQuery() {
+        val devices = listOf(
+            device("Sennheiser", "HD 600", "SquigLink"),
+            device("Beyerdynamic", "DT 990 PRO", "AutoEq"),
+        )
+        // A query matching only the owner still finds the measurement.
+        val (byOwner, totalByOwner, owners) = findOnlineMeasurements(devices, "autoeq")
+        assertEquals(1, totalByOwner)
+        assertEquals(listOf("DT 990 PRO"), byOwner.map { it.name })
+        assertEquals(listOf("AutoEq"), owners)
+
+        // Tokens split across name and owner match via the combined string.
+        val (both, totalBoth, _) = findOnlineMeasurements(devices, "sennheiser squiglink")
+        assertEquals(1, totalBoth)
+        assertEquals(listOf("HD 600"), both.map { it.name })
+
+        // The owners list is built before the owner filter narrows results.
+        val (filtered, totalFiltered, allOwners) =
+            findOnlineMeasurements(devices, "sennheiser", "SquigLink")
+        assertEquals(1, totalFiltered)
+        assertEquals(listOf("SquigLink"), allOwners)
+        val (_, _, ownersForAutoEq) = findOnlineMeasurements(devices, "autoeq", "SquigLink")
+        assertEquals(listOf("AutoEq"), ownersForAutoEq)
+    }
+
     @Test fun rankingIdenticalCopiesShareRank() {
         val frequencies = listOf(20.0, 100.0, 500.0, 1000.0, 4000.0, 8000.0, 16000.0)
         val flat = List(7) { 0.0 }

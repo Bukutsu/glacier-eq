@@ -11,6 +11,7 @@ import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.platform.LocalConfiguration
@@ -297,7 +298,7 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
 
     if (showSearch) {
         var searchMenu by remember { mutableStateOf(false) }
-        var ownerMenu by remember { mutableStateOf(false) }
+        var ownerSheet by remember { mutableStateOf(false) }
         val focusRequester = remember { FocusRequester() }
         LaunchedEffect(onlineReady) { if (onlineReady) focusRequester.requestFocus() }
         val searchPending = onlineQuery.trim().lowercase() != debouncedQuery.trim().lowercase()
@@ -403,26 +404,12 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                 if (onlineReady && owners.isNotEmpty()) {
                     item {
                         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                            Box {
-                                FilterChip(
-                                    selected = selectedOwner.isNotEmpty(),
-                                    onClick = { ownerMenu = true },
-                                    label = { Text("Owner: " + selectedOwner.ifEmpty { "All" }) },
-                                    trailingIcon = { Icon(Icons.Filled.ArrowDropDown, contentDescription = null) },
-                                )
-                                DropdownMenu(expanded = ownerMenu, onDismissRequest = { ownerMenu = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text("All owners") },
-                                        onClick = { selectedOwner = ""; ownerMenu = false },
-                                    )
-                                    owners.forEach { owner ->
-                                        DropdownMenuItem(
-                                            text = { Text(owner) },
-                                            onClick = { selectedOwner = owner; ownerMenu = false },
-                                        )
-                                    }
-                                }
-                            }
+                            FilterChip(
+                                selected = selectedOwner.isNotEmpty(),
+                                onClick = { ownerSheet = true },
+                                label = { Text("Owner: " + selectedOwner.ifEmpty { "All" }) },
+                                trailingIcon = { Icon(Icons.Filled.ArrowDropDown, contentDescription = null) },
+                            )
                         }
                     }
                 }
@@ -486,8 +473,9 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                                 headlineContent = { Text(device.displayName, maxLines = 1) },
                                 supportingContent = {
                                     Text(buildAnnotatedString {
-                                        append(device.source + " · ")
+                                        append("Measurement owner: " + device.source)
                                         device.quality?.let { quality ->
+                                            append(" · ")
                                             withStyle(SpanStyle(
                                                 color = when {
                                                     quality.confident && quality.agreement > UNUSUAL_AGREEMENT_DB ->
@@ -500,12 +488,12 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                                             )) {
                                                 append("${pickLabel(quality)}#${quality.rank} of ${quality.of}")
                                             }
-                                            append(" · ")
                                         }
                                         device.price?.let { price ->
+                                            append(" · ")
                                             append(if (price == price.toInt().toDouble()) "$${price.toInt()}" else "$$price")
                                         }
-                                    }, maxLines = 1)
+                                    }, maxLines = 2)
                                 },
                                 trailingContent = {
                                     when {
@@ -519,6 +507,50 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                                     enabled = !added && addingId == null,
                                     onClickLabel = "Add measurement",
                                 ) { addOnline(device) { showSearch = false } },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (ownerSheet) {
+            var ownerQuery by remember { mutableStateOf("") }
+            val options = (listOf("") + owners).filter { value ->
+                val label = value.ifEmpty { "All owners" }
+                label.contains(ownerQuery, ignoreCase = true)
+            }
+            ModalBottomSheet(onDismissRequest = { ownerSheet = false }) {
+                Column(
+                    Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("Measurement owner", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                            .semantics { heading() })
+                    FilterField(ownerQuery, { ownerQuery = it }, "Search owners")
+                    Spacer(Modifier.height(8.dp))
+                    if (options.isEmpty()) {
+                        Text("No owners match", style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp))
+                    }
+                    Column(Modifier.selectableGroup()) {
+                        options.forEach { value ->
+                            val label = value.ifEmpty { "All owners" }
+                            ListItem(
+                                headlineContent = { Text(label) },
+                                trailingContent = {
+                                    RadioButton(selected = selectedOwner == value, onClick = null)
+                                },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                modifier = Modifier.selectable(
+                                    selected = selectedOwner == value, role = Role.RadioButton,
+                                ) {
+                                    selectedOwner = value
+                                    ownerSheet = false
+                                },
                             )
                         }
                     }
