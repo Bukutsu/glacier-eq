@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings = AppStores.settingsOrNull()
             MaterialTheme(
-                colorScheme = glacierScheme(settings?.theme ?: "tokyo-night"),
+                colorScheme = glacierScheme(settings?.theme ?: "system"),
                 typography = glacierTypography,
                 shapes = glacierShapes,
             ) {

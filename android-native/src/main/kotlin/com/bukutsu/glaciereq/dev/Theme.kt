@@ -18,7 +18,7 @@ internal data class ThemeOption(val id: String, val label: String, val descripti
 
 internal val themeOptions = listOf(
     ThemeOption("system", "System (Material You)", "Colors from your wallpaper and system theme"),
-    ThemeOption("auto", "Auto (system theme)", "Glacier colors that follow light or dark mode"),
+    ThemeOption("auto", "Auto (Tokyo Night)", "Tokyo Night that follows light or dark mode"),
     ThemeOption("tokyo-night", "Tokyo Night", "Dark blue, bright accents"),
     ThemeOption("tokyo-night-storm", "Tokyo Night Storm", "Deeper stormy night blues"),
     ThemeOption("tokyo-night-day", "Tokyo Night Day", "Light counterpart to Tokyo Night"),
