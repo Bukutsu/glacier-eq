@@ -114,7 +114,7 @@ internal fun shareText(context: Context, text: String, title: String) {
 @Composable
 internal fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp)
             .semantics { heading() })
 }
@@ -556,7 +556,7 @@ internal fun ResponseGraph(
             drawContext.canvas.nativeCanvas.save()
             drawContext.canvas.nativeCanvas.clipRect(left, top, right, bottom)
             if (response != null && !bypassed) {
-                stroke(List(points) { graphFreq(it, points) to shape[it] }, colors.primary, 3.dp.toPx())
+                stroke(List(points) { graphFreq(it, points) to shape[it] }, colors.primaryContainer, 3.dp.toPx())
             }
             curves.filter { it.visible }.forEach { curve ->
                 val color = if (useCurveColors) palette[curve.colorIndex % palette.size]
@@ -618,7 +618,7 @@ internal fun BandPicker(bands: List<Band>, selected: Int, onSelect: (Int) -> Uni
             val colors = MaterialTheme.colorScheme
             Surface(
                 shape = if (active) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.large,
-                color = if (active) colors.primary else colors.surfaceContainer,
+                color = if (active) colors.primaryContainer else colors.surfaceContainer,
             ) {
                 Box(
                     Modifier.widthIn(min = 76.dp).heightIn(min = 56.dp)

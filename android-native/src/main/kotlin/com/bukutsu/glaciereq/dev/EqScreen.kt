@@ -146,7 +146,7 @@ internal fun EqScreen(
                 Text(
                     (if (preampDragging) Parameter.Gain.format((preampRange.first + preampSlider * (preampRange.last - preampRange.first)).toInt()) else Parameter.Gain.format(editor.preampTenths)) + " dB",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.minimumInteractiveComponentSize()
                         .clickable(role = Role.Button, onClickLabel = "Enter exact value") { editing = true }
                         .semantics { contentDescription = "Preamp value" }

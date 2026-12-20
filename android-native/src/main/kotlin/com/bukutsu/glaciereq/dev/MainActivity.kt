@@ -417,6 +417,13 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                         NavigationRailItem(
                             selected = selected,
                             onClick = { selectMain(destination.id) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onSurface,
+                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                            ),
                             icon = {
                                 Icon(
                                     if (selected) destination.filled else destination.outlined,
@@ -449,6 +456,13 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                             NavigationBarItem(
                                 selected = tab == destination.id,
                                 onClick = { selectMain(destination.id) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onSurface,
+                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                ),
                                 icon = {
                                     Icon(
                                         if (tab == destination.id) destination.filled else destination.outlined,

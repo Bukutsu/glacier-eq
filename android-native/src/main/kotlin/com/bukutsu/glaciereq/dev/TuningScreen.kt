@@ -491,7 +491,7 @@ internal fun TuningScreen(
                                                     quality.confident && quality.agreement > UNUSUAL_AGREEMENT_DB ->
                                                         MaterialTheme.colorScheme.tertiary
                                                     quality.confident && quality.rank <= 3 ->
-                                                        MaterialTheme.colorScheme.primary
+                                                        MaterialTheme.colorScheme.onSurface
                                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                                 },
                                                 fontWeight = FontWeight.Medium,
@@ -668,7 +668,7 @@ internal fun TuningScreen(
                             verticalAlignment = Alignment.CenterVertically) {
                             LegendSwatch("Measured", MaterialTheme.colorScheme.tertiary, dashed = true, dotted = false)
                             if (editor.tuningGenerated != null) LegendSwatch("Predicted", MaterialTheme.colorScheme.tertiary, dashed = false, dotted = false)
-                            if (editor.tuningGenerated != null) LegendSwatch("EQ", MaterialTheme.colorScheme.primary, dashed = false, dotted = false)
+                            if (editor.tuningGenerated != null) LegendSwatch("EQ", MaterialTheme.colorScheme.primaryContainer, dashed = false, dotted = false)
                             LegendSwatch("Target", MaterialTheme.colorScheme.secondary, dashed = false, dotted = true)
                         }
                         editor.tuningGenerated?.warnings?.forEach { warning ->
