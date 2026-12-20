@@ -262,6 +262,23 @@ fn headless_inner(cx: &mut TestAppContext) {
     legend_above_plot(&mut vcx);
     assert_plot_painted(&mut vcx, &entity, "eq graph");
 
+    // Header toolbar stays pinned to the far right of the header row
+    // (24px page padding): appending non-absolute siblings to the
+    // justify_between row would split the free space and drift it left.
+    let connect_right = vcx.update(|window, app| {
+        window.render_frame(app);
+        window
+            .try_find("connect-dac")
+            .map(|snapshot| snapshot.bounds())
+    });
+    if let Some(bounds) = connect_right {
+        // 1400 window - 192 sidebar - 24 page padding = 1184 content edge.
+        assert!(
+            bounds.right() > px(1160.),
+            "toolbar should sit at the far right, got {bounds:?}"
+        );
+    }
+
     // Preamp slider starts hidden (auto mode); toggle expands it.
     let collapsed = vcx.update(|window, app| {
         window.render_frame(app);

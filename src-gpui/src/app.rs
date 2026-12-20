@@ -5403,8 +5403,7 @@ impl GlacierApp {
             );
         }
 
-        h_flex()
-            .relative()
+        let header_row = h_flex()
             .w_full()
             .h(px(76.))
             .flex_shrink_0()
@@ -5473,7 +5472,11 @@ impl GlacierApp {
                             .child(self.render_draft_chip(cx)),
                     ),
             )
-            .child(toolbar)
+            .child(toolbar);
+        v_flex()
+            .relative()
+            .w_full()
+            .child(header_row)
             .child(self.header_progress_bar())
     }
 
