@@ -499,6 +499,9 @@ pub struct GlacierApp {
     toast_seq: u64,
     diagnostics_open: bool,
     diag_filter: DiagFilter,
+    diag_follow: bool,
+    diag_log_scroll: ScrollHandle,
+    diag_seen_events: usize,
     diag_search_input: Entity<InputState>,
     draft_recovery: draft::DraftRecovery,
     draft_popover_open: bool,
@@ -1175,6 +1178,9 @@ impl GlacierApp {
             toast_seq: 0,
             diagnostics_open: false,
             diag_filter: DiagFilter::All,
+            diag_follow: true,
+            diag_log_scroll: ScrollHandle::new(),
+            diag_seen_events: 0,
             diag_search_input,
             draft_recovery,
             draft_popover_open: false,
@@ -2022,9 +2028,11 @@ impl GlacierApp {
         SharedString::from(self.translator.text(key, args))
     }
 
-    fn persist_settings(&mut self) -> bool {
+    fn persist_settings(&mut self, cx: &mut Context<Self>) -> bool {
         if let Err(error) = self.settings.save() {
             eprintln!("glacier-eq-gpui: failed to save settings: {error}");
+            let message = self.tr_args("settings:persistence.saveFailed", &[("error", &error)]);
+            self.show_toast(message, ToastKind::Error, cx);
             false
         } else {
             true
@@ -2061,7 +2069,7 @@ impl GlacierApp {
             SettingToggle::DebugAutoDiscard => self.debug_auto_discard = checked,
         }
         if toggle != SettingToggle::ShowGraph && toggle != SettingToggle::DebugAutoDiscard {
-            self.persist_settings();
+            self.persist_settings(cx);
         }
         cx.notify();
     }
@@ -2076,7 +2084,7 @@ impl GlacierApp {
             return;
         }
         self.settings.language = Some(self.translator.preference().to_string());
-        self.persist_settings();
+        self.persist_settings(cx);
         self.rebuild_localized_selects(window, cx);
         cx.notify();
     }
@@ -2174,7 +2182,7 @@ impl GlacierApp {
             return;
         }
         self.settings.theme = normalized.to_string();
-        self.persist_settings();
+        self.persist_settings(cx);
         {
             let app: &mut App = cx.borrow_mut();
             theme::apply(normalized, window.appearance(), app);
@@ -2187,7 +2195,7 @@ impl GlacierApp {
             return;
         }
         self.settings.graph_view_mode = Some(mode.to_string());
-        self.persist_settings();
+        self.persist_settings(cx);
         self.recompute(cx);
         cx.notify();
     }
@@ -2289,7 +2297,7 @@ impl GlacierApp {
         self.settings
             .extra
             .insert(KEY.to_string(), serde_json::json!(saves + 1));
-        if !self.persist_settings() {
+        if !self.persist_settings(cx) {
             match previous {
                 Some(value) => {
                     self.settings.extra.insert(KEY.to_string(), value);
@@ -5574,7 +5582,7 @@ impl GlacierApp {
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.show_preamp = true;
                             this.settings.show_preamp = Some(true);
-                            this.persist_settings();
+                            this.persist_settings(cx);
                             this.sync_preamp_controls(window, cx);
                             cx.notify();
                         }))
@@ -5656,7 +5664,7 @@ impl GlacierApp {
                     .on_click(cx.listener(|this, _, _window, cx| {
                         this.show_preamp = false;
                         this.settings.show_preamp = Some(false);
-                        this.persist_settings();
+                        this.persist_settings(cx);
                         this.apply_auto_preamp();
                         this.recompute(cx);
                         cx.notify();
@@ -6566,6 +6574,13 @@ impl Render for GlacierApp {
         self.compact = compact;
         self.window_width = window.viewport_size().width;
         self.sync_modal_focus(window, cx);
+        if self.diagnostics_open && self.diag_follow {
+            let count = crate::diagnostics::snapshot().len();
+            if count != self.diag_seen_events {
+                self.diag_seen_events = count;
+                self.diag_log_scroll.scroll_to_bottom();
+            }
+        }
         let main = match self.active_tab {
             ActiveTab::Settings => self.render_settings_main(cx),
             ActiveTab::Profiles => self.render_profiles_main(cx),

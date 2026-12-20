@@ -220,17 +220,64 @@ impl GlacierApp {
         } else {
             (muted, self.t("device:deviceView.offline"))
         };
-        let description = if connected {
-            if selected.is_some_and(|device| !device.hardware_eq) {
-                self.t("device:deviceView.noEqDescription")
-            } else if self.is_simulated_selected() {
-                self.t("device:deviceView.simulationDescription")
+        let description = if let Some(record) = selected {
+            if !record.hardware_eq {
+                self.t("device:deviceView.noHardwareEq")
             } else {
-                self.t("device:deviceView.connectedDescription")
+                let rate = record.capabilities.dsp_sample_rate;
+                let khz = if (rate % 1000.0).abs() < 0.5 {
+                    format!("{}", (rate / 1000.0) as i64)
+                } else {
+                    format!("{:.1}", rate / 1000.0)
+                };
+                self.tr_args(
+                    "device:deviceView.bandSummary",
+                    &[
+                        ("count", &record.capabilities.num_bands.to_string()),
+                        ("rate", &khz),
+                    ],
+                )
             }
+        } else if connected {
+            self.t("device:deviceView.connectedDescription")
         } else {
             self.t("device:deviceView.offlineDescription")
         };
+        let controls_summary = selected.and_then(|record| match record.controls {
+            Some(glacier_core::device::Controls::Ja11) => {
+                Some(self.t("device:deviceView.microphoneUsbAudioVolume"))
+            }
+            Some(glacier_core::device::Controls::Cayin) => {
+                Some(self.t("device:deviceView.cayinSummary"))
+            }
+            Some(glacier_core::device::Controls::Melody) => {
+                Some(self.t("device:deviceView.eqPresetSummary"))
+            }
+            Some(glacier_core::device::Controls::DawnPro) => {
+                Some(self.t("device:deviceView.volumeGainFilterLed"))
+            }
+            _ if record.utility.supported => {
+                let key = if record.utility.high_gain_mode {
+                    "device:deviceView.highGainSummary"
+                } else {
+                    "device:deviceView.lowGainSummary"
+                };
+                Some(self.tr_args(key, &[("mode", &record.utility.filter_mode)]))
+            }
+            _ => None,
+        });
+        let controls_line = controls_summary.map_or_else(
+            || div().into_any_element(),
+            |summary| {
+                div()
+                    .max_w(px(360.))
+                    .text_size(px(TYPE_SMALL))
+                    .line_height(relative(1.5))
+                    .text_color(muted)
+                    .child(summary)
+                    .into_any_element()
+            },
+        );
         let badge = h_flex()
             .items_center()
             .gap(px(6.))
@@ -384,7 +431,8 @@ impl GlacierApp {
                             .line_height(relative(1.5))
                             .text_color(muted)
                             .child(description),
-                    ),
+                    )
+                    .child(controls_line),
             )
             .child(actions)
     }

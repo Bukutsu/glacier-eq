@@ -211,7 +211,14 @@ impl GlacierApp {
             .child(severity_group)
             .child(search_box);
 
-        let mut log_scroll = design::v_scroll("diagnostics-log").flex_1().min_h(px(0.));
+        let mut log_scroll = div()
+            .id("diagnostics-log")
+            .flex_1()
+            .min_h(px(0.))
+            .flex()
+            .flex_col()
+            .overflow_y_scroll()
+            .track_scroll(&self.diag_log_scroll);
         if filtered.is_empty() {
             let empty_text = if events.is_empty() {
                 self.t("editor:diagnostics.empty")
@@ -278,6 +285,7 @@ impl GlacierApp {
 
         let log_box = v_flex()
             .id("diagnostics-log-box")
+            .relative()
             .role(Role::Log)
             .aria_label(self.t("editor:diagnostics.log"))
             .flex_1()
@@ -289,7 +297,8 @@ impl GlacierApp {
             .border_1()
             .border_color(design::border())
             .bg(design::card())
-            .child(log_scroll);
+            .child(log_scroll)
+            .vertical_scrollbar(&self.diag_log_scroll);
 
         let count_label = self.tr_args(
             "editor:diagnostics.eventCount",
@@ -310,6 +319,50 @@ impl GlacierApp {
                 h_flex()
                     .items_center()
                     .gap(px(8.))
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .child(
+                                Switch::new("diag-follow")
+                                    .with_size(Size::Small)
+                                    .checked(self.diag_follow)
+                                    .accessibility_label(self.t("editor:diagnostics.follow"))
+                                    .on_click(cx.listener(|this, next, _, _| {
+                                        this.diag_follow = *next;
+                                        if this.diag_follow {
+                                            this.diag_seen_events =
+                                                crate::diagnostics::snapshot().len();
+                                            this.diag_log_scroll.scroll_to_bottom();
+                                        }
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_SMALL))
+                                    .text_color(muted)
+                                    .child(self.t("editor:diagnostics.follow")),
+                            ),
+                    )
+                    .child(
+                        Button::new("diagnostics-jump")
+                            .ghost()
+                            .h(px(36.))
+                            .px(px(8.))
+                            .rounded(px(6.))
+                            .accessibility_label(self.t("editor:diagnostics.jumpLatest"))
+                            .tooltip(self.t("editor:diagnostics.jumpLatest"))
+                            .on_click(cx.listener(|this, _, _, _| {
+                                this.diag_follow = true;
+                                this.diag_seen_events = crate::diagnostics::snapshot().len();
+                                this.diag_log_scroll.scroll_to_bottom();
+                            }))
+                            .child(
+                                Icon::new(AssetIcon::ArrowDownToLine)
+                                    .with_size(px(16.))
+                                    .text_color(muted),
+                            ),
+                    )
                     .child(
                         Button::new("diagnostics-copy")
                             .secondary()
