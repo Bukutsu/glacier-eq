@@ -1,14 +1,19 @@
 # Changelog
 
-## [Unreleased]
+## [0.21.0] - 2026-12-20
 
-### Fixed
+### Added
 
 - Gear Lever and other AppImage managers can check for Glacier EQ updates again. Download the `.AppImage` to run the app. The `.zsync` file is for update tools.
 
+### Changed
+
+- The desktop app is now the native GPUI build for Windows and Linux, and the web app is the GPUI web build. Installing 0.21.0 over 0.20.0 keeps your settings, profiles, draft, measurement cache and trace library: the desktop builds share the same data directory, and the updater hands existing installs over in place.
+- Android gets the standalone native app in place of the previous APK, signed with the same certificate so it updates in place. Settings and profiles carry over; editor drafts, measurement traces and custom targets from the old webview storage do not.
+
 ### Removed
 
-- The former desktop and Android shells are gone. Desktop users get the new native GPUI app for Windows and Linux, and Android users get the standalone native app. Both carry over settings, profiles and other saved data from the previous builds. The web app is unchanged.
+- The former desktop and Android shells are gone.
 
 ## [0.20.0] - 2026-12-03
 
