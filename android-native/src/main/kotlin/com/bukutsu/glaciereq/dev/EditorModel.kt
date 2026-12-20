@@ -122,6 +122,16 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
                 )
             }.filter { it.points.size >= 2 && it.name !in builtinCurveNames }
             curves = curves + restored
+            // Built-in target visibility is not persisted with user curves;
+            // the legacy import hands its active built-ins over exactly once.
+            val legacyActive = runCatching {
+                val names = org.json.JSONArray(prefs.getString("legacy_active_target_names", "[]") ?: "[]")
+                (0 until names.length()).map { names.optString(it) }.filter { it.isNotBlank() }.toSet()
+            }.getOrDefault(emptySet())
+            if (legacyActive.isNotEmpty()) {
+                curves = curves.map { if (it.name in legacyActive) it.copy(visible = true) else it }
+                prefs.edit().remove("legacy_active_target_names").apply()
+            }
         }
     }
 
