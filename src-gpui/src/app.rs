@@ -4960,6 +4960,7 @@ impl GlacierApp {
                 );
                 Button::new("sidebar-device")
                     .ghost()
+                    .mt_auto()
                     .w_full()
                     .h_auto()
                     .justify_start()
@@ -5136,21 +5137,23 @@ impl GlacierApp {
             if hardware_eq {
                 let read_label = self.t("shell:header.read");
                 let write_label = self.t("shell:header.write");
-                toolbar = toolbar
-                    .child(
-                        Button::new("device-read")
-                            .secondary()
-                            .h(px(36.))
-                            .px(px(12.))
-                            .rounded(px(6.))
-                            .disabled(recovery_busy || hardware_busy)
-                            .accessibility_label(read_label.clone())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.request_sim_pull_from_header(window, cx);
-                            }))
-                            .child(read_label),
-                    )
-                    .child(
+                let hide_write = self.live_apply_active_scope().is_some()
+                    && self.selected_real_device_index().is_some();
+                toolbar = toolbar.child(
+                    Button::new("device-read")
+                        .secondary()
+                        .h(px(36.))
+                        .px(px(12.))
+                        .rounded(px(6.))
+                        .disabled(recovery_busy || hardware_busy)
+                        .accessibility_label(read_label.clone())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.request_sim_pull_from_header(window, cx);
+                        }))
+                        .child(read_label),
+                );
+                if !hide_write {
+                    toolbar = toolbar.child(
                         Button::new("device-write")
                             .primary()
                             .h(px(36.))
@@ -5163,6 +5166,7 @@ impl GlacierApp {
                             }))
                             .child(write_label),
                     );
+                }
             }
             let disconnect_label = self.t("shell:actions.disconnect");
             toolbar = toolbar.child(

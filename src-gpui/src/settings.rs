@@ -72,7 +72,7 @@ impl Default for AppSettings {
         Self {
             auto_pull_on_connect: true,
             skip_push_verification: false,
-            live_apply: false,
+            live_apply: true,
             theme: default_theme(),
             snap_to_iso_frequencies: true,
             floating_graph_preview: true,
@@ -275,10 +275,21 @@ pub fn udev_status() -> UdevStatus {
 
 fn load_settings_from_path(path: &Path) -> AppSettings {
     match read_settings_recovering(path) {
-        Ok((loaded, recovery)) => {
+        Ok((mut loaded, recovery)) => {
             if let Some(notice) = recovery {
                 eprintln!("glacier-eq-gpui: {notice}");
                 crate::diagnostics::record(crate::diagnostics::Level::Warn, "storage", notice);
+            }
+            // One-time migration: live apply became the default. Existing
+            // installs whose file carries the old explicit false from
+            // never touching the toggle are flipped once; later explicit
+            // choices are respected.
+            if !loaded.extra.contains_key("live_apply_default_v2") {
+                loaded.live_apply = true;
+                loaded
+                    .extra
+                    .insert("live_apply_default_v2".to_string(), JsonValue::Bool(true));
+                let _ = loaded.save();
             }
             loaded
         }
@@ -692,7 +703,7 @@ mod tests {
         let settings = AppSettings::default();
         assert!(settings.auto_pull_on_connect);
         assert!(!settings.skip_push_verification);
-        assert!(!settings.live_apply);
+        assert!(settings.live_apply); // GPUI default-on (migrated); Tauri default is off
         assert_eq!(settings.theme, "tokyo-night");
         assert!(settings.snap_to_iso_frequencies);
         assert!(settings.floating_graph_preview);
@@ -759,14 +770,14 @@ mod tests {
         )
         .unwrap();
         let loaded = load_settings_from_path(&path);
-        assert!(!loaded.live_apply);
+        assert!(loaded.live_apply); // malformed recovers to the new default-on
         assert_eq!(loaded.theme, "nord");
         assert_eq!(loaded.language_preference(), "de");
         assert!(loaded.extra.contains_key("tauriOnlyFutureKey"));
         let saved: JsonValue = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(saved["theme"], "nord");
         assert_eq!(saved["language"], "de");
-        assert_eq!(saved["live_apply"], false);
+        assert_eq!(saved["live_apply"], true);
         assert_eq!(saved["tauriOnlyFutureKey"]["a"], 1);
         let _ = fs::remove_dir_all(&directory);
     }

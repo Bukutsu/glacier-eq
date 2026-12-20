@@ -34,7 +34,7 @@ impl GlacierApp {
     }
 
     /// Returns `(is_melody_preview, melody_bank)` when live apply is active.
-    fn live_apply_active_scope(&self) -> Option<(bool, Option<u8>)> {
+    pub(super) fn live_apply_active_scope(&self) -> Option<(bool, Option<u8>)> {
         if !self.connected || self.draft_pending() {
             return None;
         }
