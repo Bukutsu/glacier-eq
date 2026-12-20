@@ -459,19 +459,12 @@ impl GlacierApp {
         } = &self.update_state
         {
             card = card.child(
-                div()
-                    .w_full()
-                    .h(px(4.))
-                    .mb(px(14.))
-                    .rounded_full()
-                    .bg(design::surface_soft())
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .h_full()
-                            .w(relative(progress.clamp(0.001, 1.0)))
-                            .bg(design::ring()),
-                    ),
+                div().w_full().mb(px(14.)).child(
+                    gpui_kit::component::progress::Progress::new("update-download-bar")
+                        .with_size(Size::Size(px(4.)))
+                        .value(progress.clamp(0.0, 1.0) * 100.0)
+                        .color(design::ring()),
+                ),
             );
         }
         if let updater::UpdateState::Available = self.update_state
