@@ -25,6 +25,11 @@ jobs:
     # Same runner image as the release gpui-linux job so both share one
     # rust cache namespace safely (host build scripts are glibc-bound).
     runs-on: ubuntu-22.04
+    env:
+      # Same DT_RELR avoidance as the release gpui-linux job (see
+      # release.yml): this runner's glibc 2.35 cannot execute binaries
+      # linked with RELR relocations.
+      RUSTFLAGS: "-C link-arg=-Wl,-z,norelr"
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
