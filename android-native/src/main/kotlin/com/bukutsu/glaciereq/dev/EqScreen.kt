@@ -76,6 +76,7 @@ internal fun EqScreen(
     var resetConfirm by remember { mutableStateOf(false) }
     var importDialog by remember { mutableStateOf(false) }
     var curvesDialog by remember { mutableStateOf(false) }
+    var incomingReading by remember { mutableStateOf<Reading?>(null) }
     var compareHeld by remember { mutableStateOf(false) }
     var bandMenu by remember { mutableStateOf(false) }
     val exportFile = rememberExportLauncher()
@@ -98,8 +99,11 @@ internal fun EqScreen(
     LaunchedEffect(session?.reading) {
         val reading = session?.reading ?: return@LaunchedEffect
         if (editor.lastEqReading !== reading) {
-            editor.lastEqReading = reading
-            editor.loadReading(reading)
+            // A device EQ must never silently replace unsaved edits.
+            if (editor.dirty) incomingReading = reading else {
+                editor.lastEqReading = reading
+                editor.loadReading(reading)
+            }
         }
     }
     LaunchedEffect(editor.bands, editor.preampTenths, settings?.liveApply, session?.id) {
@@ -662,6 +666,22 @@ internal fun EqScreen(
                         }.onFailure { editor.updateMessage("Could not import EQ: ${it.message}") }
                     }
                 }
+            },
+        )
+    }
+    incomingReading?.let { reading ->
+        ConfirmDialog(
+            title = "Use the DAC's EQ?",
+            body = "The DAC sent a new EQ while you have unsaved edits. Using it replaces them; keeping them leaves the editor as it is.",
+            confirmLabel = "Use DAC EQ",
+            onDismiss = {
+                incomingReading = null
+                editor.lastEqReading = reading
+            },
+            onConfirm = {
+                incomingReading = null
+                editor.lastEqReading = reading
+                editor.loadReading(reading)
             },
         )
     }
