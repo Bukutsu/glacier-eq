@@ -9,6 +9,12 @@ flight, and Tauri remains the shipping desktop/Android shell until each one
 is merged and proven (see Gates). Deleting Tauri code before its
 replacement is proven would leave a platform with no working build.
 
+End state required by the final PR: not just no Tauri code, but **zero
+Tauri mentions on any live user- or GitHub-facing surface** — see the
+final-scrub section before the verification checklist. That scrub runs
+at cutover in the final PR, not now: until the replacements ship, the
+current docs must keep describing the app that actually exists.
+
 ## Snapshot
 
 - Base: `origin/main` @ `96dda59` ("docs: make the README screenshot
@@ -262,9 +268,11 @@ Tauri…").
   `npm run tauri -- dev`", "other modes use Tauri IPC", Android
   `android:doctor/dev/apk` flow, dual-runtime theme checks.
 - `CHANGELOG.md` — 3 historical mentions (native opener, service-worker
-  removal from "Tauri builds", Tauri-native icon paths). **Do not rewrite
-  history**; these stay and are allowlisted in the grep audit. Add one new
-  entry for the removal itself.
+  removal from "Tauri builds", Tauri-native icon paths). Decision:
+  reword those three lines in the final PR to drop the framework name
+  while keeping each entry true (same version, date and meaning; see
+  the final-scrub section) — no allowlist, and no invented history.
+  Add one new entry for the removal itself.
 - `README.md` — no `tauri` string today; update the download/macOS lines
   to describe the GPUI/native apps once they ship.
 
@@ -287,7 +295,8 @@ Tauri…").
 - Also untouched in spirit: `udev/69-glacier-eq.rules`, `desktop/` entry
   files, `assets/`, `public/` (PWA icons/manifest), `tests/`, `e2e/`
   (except `titlebar.spec.ts`), `scripts/` offline/prerender/locale
-  tooling, `LICENSE`, and the `CHANGELOG.md` history.
+  tooling, `LICENSE`, and the `CHANGELOG.md` entries
+  (the three framework-name mentions are reworded per the final scrub).
 
 ## Ordered deletion steps for the final removal PR
 
@@ -307,7 +316,9 @@ safety gate.
    already carry their own), and confirm the udev-rules digest logic has a
    home in the GPUI Linux build (from `src-tauri/build.rs`).
 2. **Fix `.gitignore`.** Remove the Tauri/plugin entries (section 8) and
-   add the `/docs/` exception so this checklist is tracked normally.
+   add the `/docs/` exception so this checklist is tracked normally
+   until step 13 deletes it; the exception is then moot and may be dropped
+   or left as a harmless no-op.
 3. **Frontend decoupling.** Delete `src/lib/backend/tauri.ts` and
    `src/lib/titlebar.ts`; point `glacier-eq/backend` (Vite alias +
    `tsconfig.json`) at `web.ts` unconditionally; delete
@@ -353,11 +364,130 @@ safety gate.
     Tauri Linux-deps step, Tauri crates from rust-cache workspaces, and
     the `src-tauri` version reads). Retire the `TAURI_SIGNING_*` secrets
     after the final Tauri release.
-13. **Docs.** Update `CONTRIBUTING.md`, `README.md`, and the
-    `desktop/*.xml` comment (section 8); add the `CHANGELOG.md` removal
-    entry; keep this file (it is the audit trail) — optionally move/rename
-    it to past-tense in the same PR, but do not delete it in the removal PR
-    so the grep audit below has its one allowlisted document.
+13. **Docs + final scrub.** Update `CONTRIBUTING.md`, `README.md`, and
+    the `desktop/*.xml` comment (section 8); add the `CHANGELOG.md`
+    removal entry; then execute the final-scrub section below in full
+    (in-repo surfaces, GitHub repo metadata, zero-mention verification).
+    **Delete this file last in the same PR** (`git rm docs/TAURI_REMOVAL.md`)
+    so the finished tree — filenames included — has no Tauri mention and
+    the grep audit needs no allowlist.
+
+## Final scrub — zero Tauri mentions on any live surface
+
+Requirement: after the replacements merge and Tauri is removed, **no
+user- or GitHub-facing document or surface mentions Tauri anymore** —
+not in prose, not in UI copy, not in filenames, not in repo metadata.
+This scrub is executed in the final removal PR (steps 12–13), at cutover.
+It is **not** done now: until Gates A–C ship, the live docs must keep
+describing the app that actually exists, and must not describe unshipped
+replacements as if they were current.
+
+### In-repo documents and filenames
+
+Counts are at `origin/main` (`96dda59`); disposition is for the final PR.
+
+- `README.md` — 0 mentions today. The cutover rewrite of its
+  download/macOS lines must stay at 0.
+- `CONTRIBUTING.md` — 5 mentions. Rewritten at cutover (step 13) to
+  describe the shipped web/GPUI/native-Android flows; ends at 0.
+- `CHANGELOG.md` — 3 mentions (lines 278, 339, 392). **Decision:**
+  reword those three lines in place to drop the framework name while
+  keeping every entry true — same version, date and meaning, no
+  invented history, no entries deleted wholesale. Concretely:
+  "through the native platform opener in Tauri" loses its final
+  qualifier; "removed the service-worker registration from Tauri
+  builds" becomes "…from the packaged builds"; "using Tauri-native
+  icon paths" becomes "using the packaged app's native icon paths".
+  Where a clause can only stay true by naming the old shell,
+  generalise it ("the previous desktop shell") or drop the clause.
+  The published GitHub release notes generated from those old entries
+  are historical artifacts and out of scope (below); the in-repo
+  changelog copy is what ships in the repo and must grep clean.
+- `docs/` — this checklist is deleted last in the final PR (step 13),
+  so the finished repo has zero mentions there too. Any replacement
+  docs added under `docs/` by Gates A–C must also ship clean.
+- `android-native/README.md` — does not exist on `main` (Gate B branch).
+  It must be created clean and verified on that branch (below).
+- `src-gpui/` user-facing docs and comments — same: Gate C branch
+  ships them clean; verified on the branch and again after merge.
+- `.github/` surfaces that survive the cutover — `release.yml` (47
+  mentions in its Tauri form), `deploy.yml` (6) and `test-build.yml` (1)
+  are deleted or rewritten with the cutover jobs (step 12); anything
+  surviving must end at 0. The PR/issue templates
+  (`.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/*`) and
+  `FUNDING.yml` are verified clean at `origin/main` — re-grep after.
+- Package/plugin READMEs — `tauri-plugin-hid/README.md` (13 mentions)
+  is **deleted with the plugin** (step 9), not scrubbed; the material-you
+  plugin has no README. At `origin/main` the only READMEs are the root
+  one and the hid plugin one.
+- Filenames — every tracked path containing the name dies or is renamed:
+  `src-tauri/` (incl. `tauri.conf.json`), `tauri-plugin-hid/`,
+  `tauri-plugin-material-you/`, `src/lib/backend/tauri.ts`, and this
+  file (`docs/TAURI_REMOVAL.md`, deleted in step 13).
+
+### UI-facing surfaces (shipped apps)
+
+- Locales — all 8 files `src/locales/*/settings.json` line 104 label the
+  desktop platform, user-visible in Settings > About > Platform
+  (`settings:about.desktop`, rendered in `SettingsView.tsx`): en
+  "Desktop (Tauri)", de/es/fr/ja/pt-BR/th/zh-CN equivalents. Rename in
+  **every** locale to a platform-native term — en: "Desktop app" — with
+  each other locale translating that term idiomatically; then run
+  `locales:extract`/`check:locales`. The neighbouring "Android
+  (USB HID)" and "Web (WebHID)" labels are already native terms.
+- Branching that disappears — the `isTauri()` branches in
+  `SettingsView` (update card, platform picker), `DeviceChooser` help,
+  `FileImportButton`, titlebar wiring, updater and theme sync are
+  deleted with the backend in steps 3–5; no surviving branch may fall
+  back to wording that names the old shell.
+- Surviving user-visible copy — help text, dialogs, error/diagnostic
+  strings, About page, onboarding/first-run and boot notices must use
+  native terms only: "Desktop app", "Android app", "Web", "packaged app".
+  Search string literals in `src/` (incl. diagnostics messages) as
+  well as locale files; the full-repo grep is the backstop, not the
+  only check.
+- Replacement UIs on their own branches — `src-gpui/` and
+  `android-native/` do not exist on `main`, so they are verified
+  where they live, before their PRs merge: grep each branch tree for
+  window titles, launcher labels (`android:label`/string resources),
+  Settings/About strings and notifications. Commands (run on the
+  replacement branch, or against the ref):
+  `git grep -in tauri -- src-gpui` and
+  `git grep -in tauri -- android-native` must both print nothing.
+  After merge, the full-repo grep on `main` covers them again.
+
+### GitHub-side surfaces (outside git)
+
+Verified at prep time: repo description is already neutral ("Free EQ
+software for EPZ TP35 Pro, TRN Black Pearl, Moondrop, FiiO, Truthear
+KEYX, and other USB DAC dongles"), homepage is empty, and topics are
+`android audio dac equalizer hid parametric-eq react rust tauri usb-dac`
+— the `tauri` topic is the one to remove. Exact commands for the
+final PR (run once, at cutover):
+
+    gh repo view Bukutsu/glacier-eq --json description,homepageUrl,repositoryTopics
+
+    gh repo edit Bukutsu/glacier-eq --remove-topic tauri
+
+    gh repo edit Bukutsu/glacier-eq --homepage https://bukutsu.github.io/glacier-eq/
+
+Only if the description has drifted from neutral, reset it explicitly:
+
+    gh repo edit Bukutsu/glacier-eq --description "Free EQ software for EPZ TP35 Pro, TRN Black Pearl, Moondrop, FiiO, Truthear KEYX, and other USB DAC dongles"
+
+Then re-run the `gh repo view` command and confirm: no `tauri` topic,
+homepage set to the Pages URL, description unchanged and neutral.
+Release-note, PR and issue templates live in-repo under `.github/`
+(covered above) — GitHub keeps no second copy of them to scrub.
+
+### Out of scope — historical artifacts
+
+Explicitly **not** scrubbed, and not a failure of the audit: merged PR
+titles/bodies (including PR #51 and this prep PR), commit messages
+and git history, published GitHub release notes and old tags, closed
+issues, forks/mirrors, and search-engine caches. History is not
+rewritten. The zero-mention rule applies to the live repo tree and
+the live GitHub repo metadata only.
 
 ## Final verification checklist
 
@@ -365,16 +495,32 @@ All must pass on the removal PR branch before merge.
 
 ### No-Tauri grep audit
 
-Allowlisted: this file (`docs/TAURI_REMOVAL.md`) and historical
-`CHANGELOG.md` entries only. Git history itself is history, not a trace.
+No allowlist. Run this **after** step 13 deletes this file, so the
+audit covers the doc and the changelog too. Historical artifacts
+outside the repo (git history, merged PR bodies, published release
+notes) are out of scope — see the final-scrub section.
 
-- [ ] `git grep -i -n tauri -- . :!docs/TAURI_REMOVAL.md :!CHANGELOG.md`
-      prints nothing.
-- [ ] `git grep -E -n '__TAURI|TAURI_|@tauri-apps|src-tauri|tauri-plugin|data-tauri|isTauri|native-titlebar' -- . :!docs/TAURI_REMOVAL.md :!CHANGELOG.md`
+- [ ] `git grep -in tauri -- '*.md' '.github'` prints nothing.
+- [ ] `git grep -in tauri` (whole tracked tree) prints nothing.
+- [ ] `git grep -E -n '__TAURI|TAURI_|@tauri-apps|src-tauri|tauri-plugin|data-tauri|isTauri|native-titlebar'`
       prints nothing.
 - [ ] `git ls-files | grep -i tauri` prints nothing (no Tauri-named
       paths, including regenerated lockfile package names).
 - [ ] `grep -i tauri Cargo.lock package-lock.json` prints nothing.
+- [ ] Locales/UI: About > Platform shows the renamed native label
+      (en "Desktop app") in all 8 locales; string-literal search over
+      `src/` finds no surviving user-visible copy naming the old shell
+      (help text, dialogs, diagnostics, About, onboarding, boot notices).
+- [ ] Replacement branches: `git grep -in tauri -- src-gpui` and
+      `git grep -in tauri -- android-native` print nothing on their
+      own branches (window titles, launcher labels, Settings/About
+      strings), re-confirmed on `main` after merge.
+- [ ] Actual UIs checked before merge: web (Pages build), GPUI desktop
+      and Android app opened and eyeballed — Settings/About, device help,
+      dialogs and error states show native terms only.
+- [ ] GitHub metadata: `gh repo view Bukutsu/glacier-eq --json description,homepageUrl,repositoryTopics`
+      shows no `tauri` topic, homepage set to the Pages URL, and a
+      neutral description.
 
 ### Clean builds with no Tauri tooling installed
 
