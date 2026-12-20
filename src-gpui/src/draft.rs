@@ -84,13 +84,14 @@ pub fn load() -> (DraftRecovery, String) {
             return (DraftRecovery::None, "null".to_string());
         }
     };
-    #[cfg(target_family = "wasm")]
-    let raw = match crate::platform_fs::read(&path) {
-        Ok(bytes) if bytes.len() <= 65_536 => match String::from_utf8(bytes) {
+    let raw = match crate::platform_fs::read_bounded(&path, 65_536) {
+        Ok(bytes) => match String::from_utf8(bytes) {
             Ok(raw) => raw,
             Err(_) => return (DraftRecovery::Invalid, "null".to_string()),
         },
-        Ok(_) => return (DraftRecovery::Invalid, "null".to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+            return (DraftRecovery::Invalid, "null".to_string());
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return (DraftRecovery::None, "null".to_string());
         }
@@ -101,40 +102,6 @@ pub fn load() -> (DraftRecovery, String) {
                 format!("Failed to read editor draft: {error}"),
             );
             return (DraftRecovery::Invalid, "null".to_string());
-        }
-    };
-    #[cfg(not(target_family = "wasm"))]
-    let raw = {
-        use std::io::Read as _;
-        let file = match std::fs::File::open(&path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return (DraftRecovery::None, "null".to_string());
-            }
-            Err(error) => {
-                crate::diagnostics::record(
-                    crate::diagnostics::Level::Error,
-                    "draft",
-                    format!("Failed to read editor draft: {error}"),
-                );
-                return (DraftRecovery::Invalid, "null".to_string());
-            }
-        };
-        let mut bytes = Vec::new();
-        if file.take(65_537).read_to_end(&mut bytes).is_err() {
-            crate::diagnostics::record(
-                crate::diagnostics::Level::Error,
-                "draft",
-                "Failed to read editor draft".to_string(),
-            );
-            return (DraftRecovery::Invalid, "null".to_string());
-        }
-        if bytes.len() > 65_536 {
-            return (DraftRecovery::Invalid, "null".to_string());
-        }
-        match String::from_utf8(bytes) {
-            Ok(raw) => raw,
-            Err(_) => return (DraftRecovery::Invalid, "null".to_string()),
         }
     };
     if raw == "null" || raw.trim().is_empty() {
@@ -151,34 +118,20 @@ pub fn load() -> (DraftRecovery, String) {
 
 pub fn write_value(value: &str) -> Result<(), String> {
     let path = draft_path()?;
-    #[cfg(target_family = "wasm")]
-    {
-        if value == "null" {
-            return match crate::platform_fs::remove(&path) {
-                Ok(()) => Ok(()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(error) => Err(format!("Failed to clear editor draft: {error}")),
-            };
-        }
-        return crate::platform_fs::write(&path, value.as_bytes())
-            .map_err(|error| format!("Failed to save editor draft: {error}"));
-    }
     #[cfg(not(target_family = "wasm"))]
-    {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("Failed to create data dir: {error}"))?;
     }
     if value == "null" {
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("Failed to clear editor draft: {error}")),
-        }
-        return Ok(());
+        return match crate::platform_fs::remove(&path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("Failed to clear editor draft: {error}")),
+        };
     }
-    crate::fsutil::atomic_write(&path, value.as_bytes())
-    }
+    crate::platform_fs::write(&path, value.as_bytes())
+        .map_err(|error| format!("Failed to save editor draft: {error}"))
 }
 
 #[cfg(test)]

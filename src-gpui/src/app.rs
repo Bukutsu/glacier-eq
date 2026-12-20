@@ -20,12 +20,12 @@ mod trace_modal_view;
 mod tuning_view;
 mod update_view;
 
+use crate::clock::{Duration, Instant};
 use std::borrow::BorrowMut as _;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
-use crate::clock::{Duration, Instant};
 
 use glacier_core::eq::iir_math::EqResponseModel;
 use glacier_core::profiles::StoredProfile;

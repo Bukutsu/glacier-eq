@@ -3,10 +3,10 @@
 
 //! In-process diagnostic event log for the GPUI spike.
 
+use crate::clock::{SystemTime, UNIX_EPOCH};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
-use crate::clock::{SystemTime, UNIX_EPOCH};
 
 use crate::i18n::Translator;
 

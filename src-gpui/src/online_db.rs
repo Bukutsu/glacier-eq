@@ -433,20 +433,21 @@ impl OnlineDatabase {
 
     pub fn load_cached() -> Result<Option<Self>, String> {
         let path = cache_path()?;
+        if !crate::platform_fs::exists(&path) {
+            return Ok(None);
+        }
         #[cfg(target_family = "wasm")]
         {
-            if !crate::platform_fs::exists(&path) {
-                return Ok(None);
-            }
-            let bytes = crate::platform_fs::read(&path)
-                .map_err(|error| format!("Could not read database cache: {error}"))?;
-            if bytes.len() as u64 > MAX_DATABASE_BYTES {
-                return Err("Online database cache is too large".to_string());
-            }
+            let bytes = match crate::platform_fs::read_bounded(&path, MAX_DATABASE_BYTES as usize) {
+                Ok(bytes) => bytes,
+                Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                    return Err("Online database cache is too large".to_string());
+                }
+                Err(error) => {
+                    return Err(format!("Could not read database cache: {error}"));
+                }
+            };
             return Self::from_reader(std::io::Cursor::new(bytes)).map(Some);
-        }
-        if !path.is_file() {
-            return Ok(None);
         }
         let metadata = fs::metadata(&path)
             .map_err(|error| format!("Could not read database cache: {error}"))?;
@@ -459,23 +460,12 @@ impl OnlineDatabase {
     }
 
     pub fn is_downloaded() -> bool {
-        #[cfg(target_family = "wasm")]
-        return cache_path().is_ok_and(|path| crate::platform_fs::exists(&path));
-        #[cfg(not(target_family = "wasm"))]
-        cache_path().is_ok_and(|path| path.is_file())
+        cache_path().is_ok_and(|path| crate::platform_fs::exists(&path))
     }
 
     pub fn clear_cache() -> Result<(), String> {
         let path = cache_path()?;
-        #[cfg(target_family = "wasm")]
-        {
-            return match crate::platform_fs::remove(&path) {
-                Ok(()) => Ok(()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(error) => Err(format!("Could not delete database cache: {error}")),
-            };
-        }
-        match fs::remove_file(&path) {
+        match crate::platform_fs::remove(&path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(format!("Could not delete database cache: {error}")),
@@ -704,9 +694,7 @@ fn download_database_blocking(progress: &DownloadProgress) -> Result<OnlineDatab
     Ok(database)
 }
 
-pub async fn download_database(
-    progress: &DownloadProgress,
-) -> Result<OnlineDatabase, String> {
+pub async fn download_database(progress: &DownloadProgress) -> Result<OnlineDatabase, String> {
     #[cfg(target_family = "wasm")]
     {
         download_database_web(progress).await
@@ -718,13 +706,13 @@ pub async fn download_database(
 }
 
 #[cfg(target_family = "wasm")]
-async fn download_database_web(
-    progress: &DownloadProgress,
-) -> Result<OnlineDatabase, String> {
+async fn download_database_web(progress: &DownloadProgress) -> Result<OnlineDatabase, String> {
     let object = crate::hardware::web_hid::object()?;
-    let promise: js_sys::Promise = wasm_bindgen::JsCast::dyn_into(
-        crate::hardware::web_hid::call(&object, "fetchText", &[DATABASE_URL.into()])?,
-    )
+    let promise: js_sys::Promise = wasm_bindgen::JsCast::dyn_into(crate::hardware::web_hid::call(
+        &object,
+        "fetchText",
+        &[DATABASE_URL.into()],
+    )?)
     .map_err(|_| "Database fetch did not return a promise".to_string())?;
     let value = wasm_bindgen_futures::JsFuture::from(promise)
         .await
@@ -749,7 +737,9 @@ async fn download_database_web(
             format!("Online database cache write failed: {error}"),
         );
     }
-    progress.received.store(bytes.len() as u64, Ordering::Relaxed);
+    progress
+        .received
+        .store(bytes.len() as u64, Ordering::Relaxed);
     Ok(database)
 }
 

@@ -191,7 +191,8 @@ pub fn data_dir() -> Result<PathBuf, String> {
     return Ok(PathBuf::from("/glacier-eq-web"));
     #[cfg(not(target_family = "wasm"))]
     {
-        let dir = if let Some(home) = std::env::var_os("GLACIER_EQ_HOME").filter(|v| !v.is_empty()) {
+        let dir = if let Some(home) = std::env::var_os("GLACIER_EQ_HOME").filter(|v| !v.is_empty())
+        {
             PathBuf::from(home)
         } else {
             default_data_dir()?

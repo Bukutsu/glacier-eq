@@ -31,13 +31,13 @@ fn main() {
     };
     application.run(|cx| {
         gpui_kit::init(cx);
-            // Browsers expose no system fonts; register one for the web spike.
-            #[cfg(target_family = "wasm")]
-            cx.text_system()
-                .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
-                    "../../assets/fonts/DejaVuSans.ttf"
-                ))])
-                .expect("font registration");
+        // Browsers expose no system fonts; register one for the web spike.
+        #[cfg(target_family = "wasm")]
+        cx.text_system()
+            .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
+                "../../assets/fonts/DejaVuSans.ttf"
+            ))])
+            .expect("font registration");
         gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
             cx.new(|_| Hello)
         })

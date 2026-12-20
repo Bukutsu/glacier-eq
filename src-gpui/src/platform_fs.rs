@@ -1,5 +1,6 @@
 //! File access for persisted app data. Desktop uses the filesystem; the wasm
-//! build keeps the same paths as keys in browser localStorage.
+//! build keeps the same paths as keys in browser localStorage. Callers use
+//! this API on both targets instead of branching on the platform.
 
 use std::io;
 use std::path::Path;
@@ -12,42 +13,18 @@ fn key(path: &Path) -> String {
     )
 }
 
-#[cfg(target_family = "wasm")]
-pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-    match crate::web_storage::read(&key(path)) {
-        Ok(Some(value)) => Ok(value.into_bytes()),
-        Ok(None) => Err(io::Error::new(io::ErrorKind::NotFound, "not found")),
-        Err(error) => Err(io::Error::other(error)),
-    }
-}
-
-#[cfg(target_family = "wasm")]
-pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    crate::web_storage::write(&key(path), &String::from_utf8_lossy(bytes))
-        .map_err(io::Error::other)
-}
-
-#[cfg(target_family = "wasm")]
-pub fn remove(path: &Path) -> io::Result<()> {
-    crate::web_storage::remove(&key(path)).map_err(io::Error::other)
-}
-
-#[cfg(target_family = "wasm")]
-pub fn exists(path: &Path) -> bool {
-    matches!(crate::web_storage::read(&key(path)), Ok(Some(_)))
-}
-
-#[cfg(not(target_family = "wasm"))]
-pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-    std::fs::read(path)
-}
-
-/// Read at most `max` bytes; larger files fail with InvalidData instead of
+/// Read at most max bytes; larger files fail with InvalidData instead of
 /// being allocated whole. Shared by desktop and web callers.
 pub fn read_bounded(path: &Path, max: usize) -> io::Result<Vec<u8>> {
     #[cfg(target_family = "wasm")]
     {
-        let bytes = read(path)?;
+        let value = crate::web_storage::read(&key(path)).map_err(io::Error::other)?;
+        let bytes = match value {
+            Some(value) => value.into_bytes(),
+            None => {
+                return Err(io::Error::new(io::ErrorKind::NotFound, "not found"));
+            }
+        };
         if bytes.len() > max {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "file too large"));
         }
@@ -66,17 +43,36 @@ pub fn read_bounded(path: &Path, max: usize) -> io::Result<Vec<u8>> {
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    std::fs::write(path, bytes)
+    #[cfg(target_family = "wasm")]
+    {
+        crate::web_storage::write(&key(path), &String::from_utf8_lossy(bytes))
+            .map_err(io::Error::other)
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        crate::fsutil::atomic_write(path, bytes).map_err(io::Error::other)
+    }
 }
 
-#[cfg(not(target_family = "wasm"))]
 pub fn remove(path: &Path) -> io::Result<()> {
-    std::fs::remove_file(path)
+    #[cfg(target_family = "wasm")]
+    {
+        crate::web_storage::remove(&key(path)).map_err(io::Error::other)
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        std::fs::remove_file(path)
+    }
 }
 
-#[cfg(not(target_family = "wasm"))]
 pub fn exists(path: &Path) -> bool {
-    path.is_file()
+    #[cfg(target_family = "wasm")]
+    {
+        matches!(crate::web_storage::read(&key(path)), Ok(Some(_)))
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        path.is_file()
+    }
 }

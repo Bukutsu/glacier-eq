@@ -18,6 +18,8 @@ mod graph;
 mod hardware;
 #[cfg(test)]
 mod headless_tests;
+#[cfg(target_os = "linux")]
+mod hid_helper;
 mod i18n;
 mod platform_fs;
 // Reads the Tauri webview's SQLite localStorage: desktop only.
@@ -40,6 +42,13 @@ use gpui_kit::*;
 const APP_ID: &str = "com.bukutsu.glaciereq";
 
 fn main() {
+    // Privileged helper mode: same binary, no UI, no diagnostics file log.
+    // Intercepted before anything else can write into the user data dir
+    // as root.
+    #[cfg(target_os = "linux")]
+    if std::env::args().nth(1).as_deref() == Some("--hid-helper") {
+        crate::hid_helper::run_helper();
+    }
     #[cfg(target_family = "wasm")]
     gpui_kit::platform::web_init();
     diagnostics::install_panic_hook();
@@ -81,16 +90,18 @@ fn main() {
     };
     application
         .with_assets({
-                #[cfg(target_family = "wasm")]
-                {
-                    let origin = web_sys::window()
-                        .and_then(|window| window.location().origin().ok())
-                        .unwrap_or_default();
-                    gpui_kit::assets::AllAssets::new(origin)
-                }
-                #[cfg(not(target_family = "wasm"))]
-                { gpui_kit::assets::AllAssets }
-            })
+            #[cfg(target_family = "wasm")]
+            {
+                let origin = web_sys::window()
+                    .and_then(|window| window.location().origin().ok())
+                    .unwrap_or_default();
+                gpui_kit::assets::AllAssets::new(origin)
+            }
+            #[cfg(not(target_family = "wasm"))]
+            {
+                gpui_kit::assets::AllAssets
+            }
+        })
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx| {
             gpui_kit::init(cx);

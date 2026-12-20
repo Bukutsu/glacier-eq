@@ -259,9 +259,7 @@ impl GlacierApp {
         let identity_for_done = identity.clone();
         let _ = self.spawn_hardware_task(
             cx,
-            move || async move {
-                crate::hardware::dawn_state(&identity).await
-            },
+            move || async move { crate::hardware::dawn_state(&identity).await },
             move |this, result, window, cx| {
                 if !this.is_current_real(&identity_for_done, generation) {
                     return;
@@ -538,9 +536,7 @@ impl GlacierApp {
         let identity_for_done = identity.clone();
         let _ = self.spawn_hardware_task(
             cx,
-            move || async move {
-                crate::hardware::ja11_read_all(&identity).await
-            },
+            move || async move { crate::hardware::ja11_read_all(&identity).await },
             move |this, result, window, cx| {
                 if !this.is_current_real(&identity_for_done, generation) {
                     return;
@@ -906,9 +902,7 @@ impl GlacierApp {
         let identity_for_done = identity.clone();
         let _ = self.spawn_hardware_task(
             cx,
-            move || async move {
-                crate::hardware::cayin_read_all(&identity).await
-            },
+            move || async move { crate::hardware::cayin_read_all(&identity).await },
             move |this, result, window, cx| {
                 if !this.is_current_real(&identity_for_done, generation) {
                     return;

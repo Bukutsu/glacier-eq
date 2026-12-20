@@ -703,18 +703,19 @@ impl GlacierApp {
             let generation = self.connection_generation;
             let identity_for_done = identity.clone();
             let name_for_done = name.clone();
-            let started = self.spawn_hardware_task(
-                cx,
-                move || async move {
-                    crate::hardware::set_melody_name(&identity, slot, &name).await
-                },
-                move |this, result, window, cx| {
-                    if !this.is_current_real(&identity_for_done, generation) {
-                        return;
-                    }
-                    this.finish_melody_rename(slot, name_for_done.clone(), result, window, cx);
-                },
-            );
+            let started =
+                self.spawn_hardware_task(
+                    cx,
+                    move || async move {
+                        crate::hardware::set_melody_name(&identity, slot, &name).await
+                    },
+                    move |this, result, window, cx| {
+                        if !this.is_current_real(&identity_for_done, generation) {
+                            return;
+                        }
+                        this.finish_melody_rename(slot, name_for_done.clone(), result, window, cx);
+                    },
+                );
             if !started {
                 self.melody_ui.rename_busy = false;
             }

@@ -188,7 +188,9 @@ impl GlacierApp {
             let bypassed_write = bypassed.clone();
             let started = self.spawn_hardware_task(
                 cx,
-                move || async move { crate::hardware::live_apply(&identity, bypassed_write, melody_slot).await },
+                move || async move {
+                    crate::hardware::live_apply(&identity, bypassed_write, melody_slot).await
+                },
                 move |this, result, window, cx| {
                     if !this.is_current_real(&identity_done, generation) {
                         return;
@@ -264,7 +266,9 @@ impl GlacierApp {
                 scope.and_then(|(is_melody, bank)| if is_melody { bank } else { None });
             let started = self.spawn_hardware_task(
                 cx,
-                move || async move { crate::hardware::live_apply(&identity, restore, melody_slot).await },
+                move || async move {
+                    crate::hardware::live_apply(&identity, restore, melody_slot).await
+                },
                 move |this, result, _window, cx| {
                     if !this.is_current_real(&identity_done, generation) {
                         return;
@@ -327,28 +331,29 @@ impl GlacierApp {
             let connection_generation = self.connection_generation;
             let identity_for_done = identity.clone();
             let melody_slot = if is_melody { bank } else { None };
-            let started = self.spawn_hardware_task(
-                cx,
-                move || async move {
-                    crate::hardware::live_apply(&identity, peq, melody_slot).await
-                },
-                move |this, result, window, cx| {
-                    if !this.is_current_real(&identity_for_done, connection_generation) {
-                        this.live_apply_running = false;
-                        return;
-                    }
-                    this.finish_live_apply(
-                        result,
-                        generation,
-                        unsaved,
-                        auto_save,
-                        scope,
-                        sent_snapshot,
-                        Some(window),
-                        cx,
-                    );
-                },
-            );
+            let started =
+                self.spawn_hardware_task(
+                    cx,
+                    move || async move {
+                        crate::hardware::live_apply(&identity, peq, melody_slot).await
+                    },
+                    move |this, result, window, cx| {
+                        if !this.is_current_real(&identity_for_done, connection_generation) {
+                            this.live_apply_running = false;
+                            return;
+                        }
+                        this.finish_live_apply(
+                            result,
+                            generation,
+                            unsaved,
+                            auto_save,
+                            scope,
+                            sent_snapshot,
+                            Some(window),
+                            cx,
+                        );
+                    },
+                );
             if !started {
                 self.live_apply_running = false;
                 self.schedule_live_apply_delay(250, cx);
@@ -535,7 +540,8 @@ impl GlacierApp {
                     None,
                     fiio_slot,
                     Some(op_progress.clone()),
-                ).await
+                )
+                .await
             },
             move |this, result, window, cx| {
                 this.end_op_progress(&op_progress_done, cx);

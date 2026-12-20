@@ -1050,10 +1050,13 @@ impl GlacierApp {
             window,
             cx,
             move || async move {
-                crate::hardware::probe(&identity).await.map_err(RealConnectFailure::Probe)?;
+                crate::hardware::probe(&identity)
+                    .await
+                    .map_err(RealConnectFailure::Probe)?;
                 let raw = if hardware_eq && auto_pull {
                     Some(
-                        crate::hardware::read_eq(&identity, Some(op_progress.clone())).await
+                        crate::hardware::read_eq(&identity, Some(op_progress.clone()))
+                            .await
                             .map_err(RealConnectFailure::Read)?,
                     )
                 } else {
@@ -1474,7 +1477,9 @@ impl GlacierApp {
             self.run_hardware_task(
                 window,
                 cx,
-                move || async move { crate::hardware::read_eq(&identity, Some(op_progress.clone())).await },
+                move || async move {
+                    crate::hardware::read_eq(&identity, Some(op_progress.clone())).await
+                },
                 move |this, result, window, cx| {
                     this.end_op_progress(&op_progress_done, cx);
                     if !this.is_current_real(&identity_done, generation) {
@@ -1682,7 +1687,8 @@ impl GlacierApp {
                         melody_slot,
                         fiio_slot,
                         Some(op_progress.clone()),
-                    ).await
+                    )
+                    .await
                 },
                 move |this, result, window, cx| {
                     this.end_op_progress(&op_progress_done, cx);
@@ -2155,7 +2161,8 @@ impl GlacierApp {
                 window,
                 cx,
                 move || async move {
-                    let restarts = crate::hardware::reset_eq(&identity, melody_slot, fiio_slot).await?;
+                    let restarts =
+                        crate::hardware::reset_eq(&identity, melody_slot, fiio_slot).await?;
                     if restarts {
                         return Ok::<ResetEqOutcome, String>(ResetEqOutcome {
                             restarts: true,

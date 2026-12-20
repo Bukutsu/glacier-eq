@@ -34,6 +34,20 @@ GPUI artifacts (`node src-gpui/scripts/make_gpui_update_manifest.mjs <assets-dir
 <version> <tag> <owner/repo> [notes-file]` writes `latest-gpui.json` into the
 assets directory).
 
+## Elevated HID helper (Linux, opt-in)
+
+The udev rule remains the primary way to grant USB access. For systems
+without it, setting `GLACIER_EQ_ELEVATED_HID=1` opts in to the Tauri-style
+elevated fallback: when direct hidapi access fails with a permission error,
+the app spawns itself via `pkexec` (`--hid-helper`) and proxies raw HID
+read/write over JSON-line IPC. Nothing runs elevated unless the variable is
+set AND direct access was denied. The helper refuses to run from a binary
+that non-root users can replace (root-owned, non-writable ancestors required),
+so it effectively needs a system-installed build, and it only opens paths
+belonging to supported DACs. This path is ported from
+`src-tauri/src/hid_helper.rs` and is not yet exercised against real hardware
+in the GPUI build.
+
 ## CI
 
 When promoting `src-gpui` into the root workspace, add jobs for:

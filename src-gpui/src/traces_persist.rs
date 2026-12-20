@@ -7,9 +7,9 @@
 //! and a collection size limit for new additions. GPUI stores one JSON
 //! file (traces.json) in the shared app data directory, written atomically.
 
+use crate::clock::{SystemTime, UNIX_EPOCH};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use crate::clock::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

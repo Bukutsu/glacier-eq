@@ -140,7 +140,10 @@ impl WebProfileStore {
         let Some(index) = self.position(&entries, from) else {
             return Err(format!("Profile not found: {from}"));
         };
-        if self.position(&entries, &to).is_some_and(|other| other != index) {
+        if self
+            .position(&entries, &to)
+            .is_some_and(|other| other != index)
+        {
             return Err(format!("A profile named \"{to}\" already exists"));
         }
         entries[index].name = to;
@@ -1544,7 +1547,7 @@ impl GlacierApp {
             self.run_hardware_task(
                 window,
                 cx,
-move || async move { crate::hardware::apply_ram(&identity, data_for_task).await },
+                move || async move { crate::hardware::apply_ram(&identity, data_for_task).await },
                 move |this, result, window, cx| {
                     if !this.is_current_real(&identity_done, generation) {
                         return;
