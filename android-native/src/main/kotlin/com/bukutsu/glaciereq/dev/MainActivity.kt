@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -97,6 +98,11 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     var tab by rememberSaveable { mutableStateOf("eq") }
     var lastMainTab by rememberSaveable { mutableStateOf("eq") }
     var tuningFrom by rememberSaveable { mutableStateOf("library") }
+    var catalogFrom by rememberSaveable { mutableStateOf("device") }
+    var importRequest by rememberSaveable { mutableIntStateOfCompat(0) }
+    var pasteRequest by rememberSaveable { mutableIntStateOfCompat(0) }
+    var libraryMenu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     var resetCounter by rememberSaveable { mutableIntStateOfCompat(0) }
     var eqMenu by remember { mutableStateOf(false) }
     var resetEqConfirm by remember { mutableStateOf(false) }
@@ -124,6 +130,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
         when (tab) {
             "settings" -> tab = lastMainTab
             "tuning" -> tab = tuningFrom
+            "catalog" -> tab = catalogFrom
             else -> selectMain("eq")
         }
     }
@@ -171,7 +178,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                 Text(
                     when (tab) {
                         "library" -> "Library"
-                        "device" -> "Device"
+                        "device" -> session?.dac?.name ?: "Device"
                         else -> editor.profileName ?: "Equalizer"
                     },
                     style = MaterialTheme.typography.titleMedium,
@@ -179,7 +186,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                     maxLines = 1,
                 )
                 Text(
-                    if (tab == "device" && session == null) "Scan for a DAC" else statusLine,
+                    if (tab == "device" && session == null) "Not connected" else statusLine,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -237,10 +244,32 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                             text = { Text("Save EQ file") },
                             onClick = { eqMenu = false; exportFile(editor.toJson()) },
                         )
+                        DropdownMenuItem(
+                            text = { Text("Share EQ text") },
+                            onClick = { eqMenu = false; shareText(context, editor.toJson(), "Glacier EQ") },
+                        )
                         HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text("Reset EQ…") },
                             onClick = { eqMenu = false; resetEqConfirm = true },
+                        )
+                    }
+                }
+            }
+            if (tab == "library") {
+                Box {
+                    IconButton(onClick = { libraryMenu = true },
+                        modifier = Modifier.semantics { contentDescription = "Library actions" }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = null)
+                    }
+                    DropdownMenu(expanded = libraryMenu, onDismissRequest = { libraryMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Import file") },
+                            onClick = { libraryMenu = false; importRequest++ },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Paste EQ text") },
+                            onClick = { libraryMenu = false; pasteRequest++ },
                         )
                     }
                 }
@@ -278,8 +307,13 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                         onOpenTuning = { tuningFrom = "library"; tab = "tuning" },
                         bottomInset = bottomInset,
                         resetCounter = resetCounter,
+                        importRequest = importRequest,
+                        pasteRequest = pasteRequest,
                     )
-                    "device" -> DeviceScreen(usb, bottomInset = bottomInset, resetCounter = resetCounter)
+                    "device" -> DeviceScreen(
+                        usb, bottomInset = bottomInset, resetCounter = resetCounter,
+                        onOpenCatalog = { catalogFrom = "device"; tab = "catalog" },
+                    )
                     else -> EqScreen(
                         usb = usb,
                         editor = editor,
@@ -297,7 +331,10 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                 usb = usb,
                 onOpenDeviceTab = { selectMain("device") },
                 onClose = { tab = lastMainTab },
+                onOpenCatalog = { catalogFrom = "settings"; tab = "catalog" },
             )
+        } else if (tab == "catalog") {
+            CatalogScreen(onBack = { tab = catalogFrom })
         } else if (tab == "tuning") {
             stateHolder.SaveableStateProvider("tuning") {
                 TuningScreen(
@@ -348,7 +385,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                         )
                     }
                 }
-                Column(Modifier.weight(1f).statusBarsPadding()) {
+                Column(Modifier.weight(1f).statusBarsPadding().navigationBarsPadding()) {
                     Header()
                     Box(Modifier.weight(1f)) { TabContent(0.dp) }
                     SnackbarHost(snackbar)

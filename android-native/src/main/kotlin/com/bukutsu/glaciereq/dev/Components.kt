@@ -21,6 +21,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.geometry.Offset
@@ -103,8 +110,10 @@ internal fun shareText(context: Context, text: String, title: String) {
 
 @Composable
 internal fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+    Text(text, style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp)
+            .semantics { heading() })
 }
 
 @Composable
@@ -112,19 +121,13 @@ internal fun SettingSwitchRow(
     title: String, description: String, checked: Boolean, enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, enabled = enabled, onValueChange = onChange)
-            .padding(vertical = 6.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(description, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
-    }
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = { Text(description) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
+        modifier = Modifier.toggleable(
+            value = checked, role = Role.Switch, enabled = enabled, onValueChange = onChange),
+    )
 }
 
 @Composable
@@ -138,26 +141,146 @@ internal fun InfoRow(label: String, value: String) {
 }
 
 @Composable
-internal fun ChipRow(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEachIndexed { index, label ->
-            FilterChip(selected = index == selected, onClick = { onSelect(index) }, label = { Text(label) })
-        }
-    }
-}
-
-@Composable
 internal fun ConfirmDialog(
     title: String, body: String, confirmLabel: String, onDismiss: () -> Unit, onConfirm: () -> Unit,
+    confirmColor: Color = Color.Unspecified,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(body) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(confirmLabel) } },
+        confirmButton = {
+            TextButton(onClick = onConfirm,
+                colors = if (confirmColor == Color.Unspecified) ButtonDefaults.textButtonColors()
+                else ButtonDefaults.textButtonColors(contentColor = confirmColor)) { Text(confirmLabel) }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+
+@Composable
+internal fun FilterField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = { Text(placeholder) },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        trailingIcon = {
+            if (value.isNotEmpty()) {
+                IconButton(onClick = { onValueChange("") },
+                    modifier = Modifier.semantics { contentDescription = "Clear search" }) {
+                    Icon(Icons.Filled.Close, contentDescription = null)
+                }
+            }
+        },
+        singleLine = true,
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+internal fun EmptyState(
+    title: String,
+    body: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(48.dp))
+        }
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(body, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions() }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ChoiceSheet(
+    title: String,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit,
+    descriptions: List<String?>? = null,
+    footer: (@Composable () -> Unit)? = null,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp).semantics { heading() })
+            options.forEachIndexed { index, label ->
+                ListItem(
+                    headlineContent = { Text(label) },
+                    supportingContent = descriptions?.getOrNull(index)?.let { { Text(it) } },
+                    trailingContent = { RadioButton(selected = index == selectedIndex, onClick = null) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.selectable(
+                        selected = index == selectedIndex, role = Role.RadioButton,
+                        onClick = { onSelect(index); onDismiss() },
+                    ),
+                )
+            }
+            footer?.invoke()
+        }
+    }
+}
+
+/**
+ * Short choice controls as a segmented button row; longer option sets as a
+ * selection row that opens a choice sheet. Used by every device control.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AdaptiveChoice(
+    label: String,
+    options: List<String>,
+    selectedIndex: Int,
+    enabled: Boolean = true,
+    onSelect: (Int) -> Unit,
+) {
+    if (options.size <= 3) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                options.forEachIndexed { index, option ->
+                    SegmentedButton(
+                        selected = index == selectedIndex,
+                        onClick = { onSelect(index) },
+                        enabled = enabled,
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                    ) { Text(option) }
+                }
+            }
+        }
+    } else {
+        var sheet by remember { mutableStateOf(false) }
+        ListItem(
+            headlineContent = { Text(label) },
+            supportingContent = { Text(options.getOrElse(selectedIndex) { "" }) },
+            trailingContent = { Icon(Icons.Filled.ArrowDropDown, contentDescription = null) },
+            modifier = Modifier.clickable(enabled = enabled) { sheet = true },
+        )
+        if (sheet) {
+            ChoiceSheet(label, options, selectedIndex, { onSelect(it) }, { sheet = false })
+        }
+    }
 }
 
 private fun graphFreq(index: Int, points: Int): Double = 20.0 * 1000.0.pow(index.toDouble() / (points - 1))
@@ -169,6 +292,33 @@ private fun interpolateResponse(values: FloatArray, freq: Double): Float {
     val high = minOf(low + 1, values.size - 1)
     val fraction = (x - low).coerceIn(0.0, 1.0).toFloat()
     return values[low] * (1 - fraction) + values[high] * fraction
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DeviceDetailsSheet(
+    title: String,
+    sections: List<Pair<String, List<Pair<String, String>>>>,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState())
+                .padding(vertical = 8.dp).padding(bottom = 24.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    .semantics { heading() })
+            sections.forEach { (name, rows) ->
+                SectionTitle(name)
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    rows.forEach { (label, value) -> InfoRow(label, value) }
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -187,6 +337,7 @@ internal fun ResponseGraph(
     selected: Int,
     canvasModifier: Modifier = Modifier.fillMaxWidth().height(168.dp),
     interactive: Boolean = true,
+    description: String? = null,
     onSelectBand: (Int) -> Unit,
     snapFrequency: Boolean = false,
     onBeginBandDrag: () -> Unit = {},
@@ -230,9 +381,9 @@ internal fun ResponseGraph(
         Canvas(
             Modifier.fillMaxSize().padding(16.dp)
                 .clearAndSetSemantics {
-                    contentDescription = "Frequency response graph. ${bands.size} bands, preamp " +
+                    contentDescription = description ?: ("Frequency response graph. ${bands.size} bands, preamp " +
                         "${Parameter.Gain.format(preampTenths)} dB${if (bypassed) ", bypassed" else ""}. " +
-                        (if (interactive) "Drag a band point to move it. Precise values are in the band controls below the graph." else "Read-only preview.")
+                        (if (interactive) "Drag a band point to move it. Precise values are in the band controls below the graph." else "Read-only preview."))
                 }
                 .then(if (interactive) Modifier.pointerInput(Unit) {
                     detectTapGestures { offset ->

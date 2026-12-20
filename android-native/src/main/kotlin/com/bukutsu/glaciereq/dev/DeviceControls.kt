@@ -30,8 +30,9 @@ private fun PresetSlider(
     val shownText = valueText(if (dragging) local else value)
     Column(Modifier.padding(vertical = 4.dp)) {
         Row {
-            Text(label, Modifier.weight(1f))
-            Text(shownText)
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(shownText, style = MaterialTheme.typography.titleMedium)
         }
         Slider(
             value = local,
@@ -49,7 +50,11 @@ private fun PresetSlider(
 }
 
 @Composable
-internal fun DeviceControlsSection(usb: UsbModel, session: Connection) {
+internal fun DeviceControlsSection(
+    usb: UsbModel, session: Connection,
+    refreshSignal: Int = 0,
+    onFirmware: (String) -> Unit = {},
+) {
     val dac = session.dac
     var utility by remember(session.id) { mutableStateOf<JSONObject?>(null) }
     var firmware by remember(session.id) { mutableStateOf("") }
@@ -67,6 +72,7 @@ internal fun DeviceControlsSection(usb: UsbModel, session: Connection) {
         }
         usb.executeControl(session, JSONObject().put("command", "get_firmware_version")) { outcome ->
             firmware = outcomeString(outcome)
+            onFirmware(firmware)
         }
     }
 
@@ -83,6 +89,7 @@ internal fun DeviceControlsSection(usb: UsbModel, session: Connection) {
         }
         usb.executeControl(session, JSONObject().put("command", "get_firmware_version")) { outcome ->
             firmware = outcomeString(outcome)
+            onFirmware(firmware)
         }
     }
 
@@ -132,16 +139,9 @@ internal fun DeviceControlsSection(usb: UsbModel, session: Connection) {
     }
 
     LaunchedEffect(session.id) { refresh() }
+    LaunchedEffect(refreshSignal) { if (refreshSignal > 0) refresh() }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text("Changes apply immediately.", Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { refresh() }, enabled = !loading) {
-                Text(if (loading) "Reading…" else "Refresh settings")
-            }
-        }
-        if (firmware.isNotEmpty()) InfoRow("Firmware", firmware)
 
         when (dac.controls) {
             "walkplay" -> {
@@ -154,22 +154,19 @@ internal fun DeviceControlsSection(usb: UsbModel, session: Connection) {
                         "Fast roll-off, low latency", "Fast roll-off, phase compensated",
                         "Slow roll-off, low latency", "Slow roll-off, phase compensated", "Non-oversampling",
                     )
-                    Text("Reconstruction filter", style = MaterialTheme.typography.labelLarge)
-                    ChipRow(filterLabels, filterModes.indexOf(state.optString("filter_mode")).coerceAtLeast(0)) { index ->
+                    AdaptiveChoice("Reconstruction filter", filterLabels, filterModes.indexOf(state.optString("filter_mode")).coerceAtLeast(0)) { index ->
                         usb.executeControl(
                             session,
                             JSONObject().put("command", "set_dac_filter_mode").put("mode", filterModes[index]),
                         ) { outcome -> runCatching { utility = JSONObject(outcome) } }
                     }
-                    Text("Amplifier", style = MaterialTheme.typography.labelLarge)
-                    ChipRow(listOf("Class H", "Class AB"), if (state.optBoolean("amp_mode_class_ab")) 1 else 0) { index ->
+                    AdaptiveChoice("Amplifier", listOf("Class H", "Class AB"), if (state.optBoolean("amp_mode_class_ab")) 1 else 0) { index ->
                         usb.executeControl(
                             session,
                             JSONObject().put("command", "set_dac_work_mode").put("isClassAb", index == 1),
                         ) { outcome -> runCatching { utility = JSONObject(outcome) } }
                     }
-                    Text("Gain", style = MaterialTheme.typography.labelLarge)
-                    ChipRow(listOf("Low", "High"), if (state.optBoolean("high_gain_mode")) 1 else 0) { index ->
+                    AdaptiveChoice("Gain", listOf("Low", "High"), if (state.optBoolean("high_gain_mode")) 1 else 0) { index ->
                         usb.executeControl(
                             session,
                             JSONObject().put("command", "set_dac_output_gain").put("isHighGain", index == 1),
@@ -243,18 +240,16 @@ internal fun DeviceControlsSection(usb: UsbModel, session: Connection) {
                     fun set(op: String, value: Int) {
                         usb.dawnControl(session, JSONObject().put("op", op).put("value", value)) { dawnState = it }
                     }
-                    Text("Reconstruction filter", style = MaterialTheme.typography.labelLarge)
-                    ChipRow(
+                    AdaptiveChoice(
+                        "Reconstruction filter",
                         listOf("Fast, low latency", "Fast, phase compensated", "Slow, low latency",
                             "Slow, phase compensated", "Non-oversampling"),
                         state.optInt("filter"),
                     ) { set("filter", it) }
-                    Text("Gain", style = MaterialTheme.typography.labelLarge)
-                    ChipRow(listOf("Low", "High"), if (state.optBoolean("high_gain")) 1 else 0) { index ->
+                    AdaptiveChoice("Gain", listOf("Low", "High"), if (state.optBoolean("high_gain")) 1 else 0) { index ->
                         set("gain", index)
                     }
-                    Text("Indicator LED", style = MaterialTheme.typography.labelLarge)
-                    ChipRow(listOf("On", "Temporarily off", "Off"), state.optInt("led")) { set("led", it) }
+                    AdaptiveChoice("Indicator LED", listOf("On", "Temporarily off", "Off"), state.optInt("led")) { set("led", it) }
                     val step = state.optInt("volume_step")
                     PresetSlider(
                         label = "DAC volume",
@@ -285,7 +280,8 @@ private fun MelodyControls(
     )
     var renameSlot by remember { mutableStateOf<Int?>(null) }
     var resetSlot by remember { mutableStateOf<Int?>(null) }
-    Text("EQ preset", style = MaterialTheme.typography.labelLarge)
+    Text("EQ preset", style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(
         "Switches playback immediately and keeps the editor unchanged. The device cannot reliably report its current preset.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -320,7 +316,9 @@ private fun MelodyControls(
             var bankMenu by remember(slot) { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { bankMenu = true },
-                    modifier = Modifier.semantics { contentDescription = "Bank actions" }) {
+                    modifier = Modifier.semantics {
+                        contentDescription = "Actions for User " + (slot - 159)
+                    }) {
                     Icon(Icons.Filled.MoreVert, contentDescription = null)
                 }
                 DropdownMenu(expanded = bankMenu, onDismissRequest = { bankMenu = false }) {
@@ -407,7 +405,7 @@ private fun Ja11Controls(
             if (target > volume) pendingVolume = target else onSet("volume", target)
         }
     } else {
-        Text("Output volume not loaded. Tap Refresh settings.",
+        Text("Output volume not loaded. Use the refresh action above.",
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     pendingVolume?.let { target ->
@@ -435,8 +433,9 @@ private fun CayinControls(
 
     fun value(control: String, fallback: Int = 0) = values[control] ?: fallback
 
-    Text("EQ mode", style = MaterialTheme.typography.labelLarge)
-    ChipRow(
+    SectionTitle("Sound")
+    AdaptiveChoice(
+        "EQ mode",
         listOf("Off", "Jazz", "Pop", "Rock", "Dance", "R&B", "Classical", "Hip-hop", "Custom GEQ", "Custom PEQ"),
         value("eq_mode"),
     ) { onSet("eq_mode", it) }
@@ -453,18 +452,15 @@ private fun CayinControls(
         if (target > volume) pendingVolume = target else onSet("volume", target)
     }
 
-    Text("Amp mode", style = MaterialTheme.typography.labelLarge)
+    AdaptiveChoice("Amp mode", listOf("STD", "HYP"), value("work_mode")) { onSet("work_mode", it) }
     Text("The DAC cannot report this setting, so it shows the last value set here.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    ChipRow(listOf("STD", "HYP"), value("work_mode")) { onSet("work_mode", it) }
 
-    Text("Output", style = MaterialTheme.typography.labelLarge)
-    ChipRow(listOf("PO (headphones)", "LO (line out)"), value("output_mode")) { index ->
+    AdaptiveChoice("Output", listOf("PO (headphones)", "LO (line out)"), value("output_mode")) { index ->
         if (index == 1) pendingOutput = true else onSet("output_mode", 0)
     }
 
-    Text("Gain", style = MaterialTheme.typography.labelLarge)
-    ChipRow(listOf("Low", "High"), value("gain")) { onSet("gain", it) }
+    AdaptiveChoice("Gain", listOf("Low", "High"), value("gain")) { onSet("gain", it) }
 
     val balance = value("balance")
     PresetSlider(
@@ -478,13 +474,14 @@ private fun CayinControls(
         enabled = values.containsKey("balance"),
     ) { onSet("balance", it.toInt()) }
 
-    Text("DAC filter", style = MaterialTheme.typography.labelLarge)
-    ChipRow(
+    AdaptiveChoice(
+        "DAC filter",
         listOf("Minimum phase", "Linear apodizing fast", "Linear fast", "Linear fast low ripple",
             "Linear slow", "Minimum fast", "Minimum slow", "Minimum low dispersion"),
         value("filter"),
     ) { onSet("filter", it) }
 
+    SectionTitle("Display")
     val brightness = value("brightness", 1)
     PresetSlider(
         label = "Screen brightness",
@@ -492,22 +489,20 @@ private fun CayinControls(
         valueText = { v -> v.toInt().toString() }, enabled = values.containsKey("brightness"),
     ) { onSet("brightness", it.toInt()) }
 
-    Text("Screen timeout", style = MaterialTheme.typography.labelLarge)
-    ChipRow(listOf("10 s", "20 s", "30 s", "40 s", "50 s", "60 s", "Never"), value("auto_off")) {
+    AdaptiveChoice("Screen timeout", listOf("10 s", "20 s", "30 s", "40 s", "50 s", "60 s", "Never"), value("auto_off")) {
         onSet("auto_off", it)
     }
 
-    Text("Screen theme", style = MaterialTheme.typography.labelLarge)
-    ChipRow(listOf("Theme 1", "Theme 2"), if (value("theme") == 2) 1 else 0) { index ->
+    AdaptiveChoice("Screen theme", listOf("Theme 1", "Theme 2"), if (value("theme") == 2) 1 else 0) { index ->
         onSet("theme", if (index == 1) 2 else 0)
     }
 
-    Text("USB audio mode", style = MaterialTheme.typography.labelLarge)
-    Text("UAC 1.0 is for consoles and older systems; up to 96 kHz.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    ChipRow(listOf("UAC 1.0", "UAC 2.0"), value("uac")) { index ->
+    SectionTitle("Connection")
+    AdaptiveChoice("USB audio mode", listOf("UAC 1.0", "UAC 2.0"), value("uac")) { index ->
         if (index != value("uac")) pendingUac = index
     }
+    Text("UAC 1.0 is for consoles and older systems; up to 96 kHz.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
     pendingVolume?.let { target ->
         ConfirmDialog(

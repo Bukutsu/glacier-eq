@@ -1,6 +1,17 @@
 package com.bukutsu.glaciereq.dev
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.TrackChanges
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.PathEffect
@@ -10,6 +21,7 @@ import androidx.compose.foundation.Canvas
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -33,7 +45,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -280,199 +295,200 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
 
     BackHandler(enabled = showSearch) { showSearch = false }
 
-    Box(Modifier.fillMaxSize()) {
-
     if (showSearch) {
-        Column(Modifier.fillMaxSize()) {
-            TopAppBar(
-                title = { Text("Search measurements") },
-                navigationIcon = {
-                    IconButton(onClick = { showSearch = false }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-            Column(
-                Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text("On this device", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                measurements.forEach { curve ->
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .clickable { measurementName = curve.name; showSearch = false },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(curve.name, Modifier.weight(1f))
-                        if (curve.name == measurementName) Icon(Icons.Filled.Check, contentDescription = null)
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .clickable { importKind = CurveKind.MEASUREMENT; importFile() },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Import measurement file…", Modifier.weight(1f))
-                    Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                HorizontalDivider()
-            Text(
-                "Search headphone measurements from the Squig-Rank database. " +
-                    "Downloads once (about 16 MB), then available offline.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (onlineMessage.isNotEmpty()) {
-                Text(onlineMessage, style = MaterialTheme.typography.bodySmall)
-            }
-            if (!onlineReady) {
-                Button(onClick = { downloadDatabase() }, enabled = !onlineBusy,
-                    modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Download measurement database")
-                }
-            }
-            if (onlineBusy) {
-                val percent = downloadPercent
-                if (percent != null) {
-                    LinearProgressIndicator(progress = { percent }, modifier = Modifier.fillMaxWidth())
-                } else {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-            }
-            if (onlineReady) {
-                OutlinedTextField(
-                    value = onlineQuery,
-                    onValueChange = { onlineQuery = it },
-                    label = { Text("Search measurements") },
-                    placeholder = { Text("For example, HD 600") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (owners.isNotEmpty()) {
-                    var ownerExpanded by remember { mutableStateOf(false) }
-                    ExposedDropdownMenuBox(expanded = ownerExpanded, onExpandedChange = { ownerExpanded = it }) {
-                        OutlinedTextField(
-                            value = selectedOwner.ifEmpty { "All owners" },
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Measurement owner") },
-                            trailingIcon = {
-                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = ownerExpanded)
+        var searchMenu by remember { mutableStateOf(false) }
+        var ownerMenu by remember { mutableStateOf(false) }
+        val focusRequester = remember { FocusRequester() }
+        LaunchedEffect(onlineReady) { if (onlineReady) focusRequester.requestFocus() }
+        val searchPending = onlineQuery.trim().lowercase() != debouncedQuery.trim().lowercase()
+        val transparent = ListItemDefaults.colors(containerColor = Color.Transparent)
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        SearchBarDefaults.InputField(
+                            query = onlineQuery,
+                            onQueryChange = { onlineQuery = it },
+                            onSearch = {},
+                            expanded = true,
+                            onExpandedChange = {},
+                            enabled = onlineReady,
+                            placeholder = { Text("Search headphones") },
+                            leadingIcon = {
+                                IconButton(onClick = { showSearch = false },
+                                    modifier = Modifier.semantics { contentDescription = "Back" }) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                                }
                             },
-                            modifier = Modifier.fillMaxWidth()
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                .semantics { contentDescription = "Measurement owner picker" },
-                            singleLine = true,
+                            trailingIcon = {
+                                Box {
+                                    IconButton(onClick = { searchMenu = true },
+                                        modifier = Modifier.semantics { contentDescription = "Search actions" }) {
+                                        Icon(Icons.Filled.MoreVert, contentDescription = null)
+                                    }
+                                    DropdownMenu(expanded = searchMenu, onDismissRequest = { searchMenu = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text("Delete downloaded database…") },
+                                            onClick = { searchMenu = false; showClearConfirm = true },
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.focusRequester(focusRequester),
                         )
-                        ExposedDropdownMenu(
-                            expanded = ownerExpanded,
-                            onDismissRequest = { ownerExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("All owners") },
-                                onClick = { selectedOwner = ""; ownerExpanded = false },
+                    },
+                )
+            },
+        ) { padding ->
+            LazyColumn(
+                Modifier.padding(padding).fillMaxSize().imePadding(),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                item {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text(
+                            "Search headphone measurements from the Squig-Rank database. " +
+                                "Downloads once (about 16 MB), then available offline.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (onlineMessage.isNotEmpty()) {
+                            Text(onlineMessage, style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 4.dp))
+                        }
+                        if (onlineReady) {
+                            Text(
+                                when {
+                                    loadingIndex -> "Loading the search index…"
+                                    searchPending -> "Searching…"
+                                    debouncedQuery.isBlank() -> "Search by brand or model name"
+                                    searchTotal == 0 -> "No matching measurements"
+                                    searchTotal > ONLINE_RESULT_LIMIT ->
+                                        "Showing $ONLINE_RESULT_LIMIT of $searchTotal matches. Narrow your search to see more."
+                                    searchTotal == 1 -> "1 measurement found."
+                                    else -> "$searchTotal measurements found."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp)
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
                             )
-                            owners.forEach { owner ->
-                                DropdownMenuItem(
-                                    text = { Text(owner) },
-                                    onClick = { selectedOwner = owner; ownerExpanded = false },
-                                )
+                        }
+                    }
+                }
+                if (!onlineReady) {
+                    item {
+                        Column(Modifier.padding(horizontal = 16.dp)) {
+                            EmptyState(
+                                title = "Download measurement database",
+                                body = "About 16 MB, once. Works offline afterwards.",
+                                icon = Icons.Outlined.CloudDownload,
+                            ) {
+                                Button(onClick = { downloadDatabase() }, enabled = !onlineBusy,
+                                    modifier = Modifier.heightIn(min = 48.dp)) {
+                                    Text("Download")
+                                }
+                            }
+                            if (onlineBusy) {
+                                val percent = downloadPercent
+                                if (percent != null) {
+                                    LinearProgressIndicator(progress = { percent }, modifier = Modifier.fillMaxWidth())
+                                } else {
+                                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                                }
                             }
                         }
                     }
                 }
-                val searchPending = onlineQuery.trim().lowercase() != debouncedQuery.trim().lowercase()
-                Text(
-                    when {
-                        loadingIndex -> "Loading the search index…"
-                        searchPending -> "Searching…"
-                        debouncedQuery.isBlank() -> "Search by brand or model name"
-                        searchTotal == 0 -> "No matching measurements"
-                        searchTotal > ONLINE_RESULT_LIMIT ->
-                            "Showing $ONLINE_RESULT_LIMIT of $searchTotal matches. Narrow your search to see more."
-                        searchTotal == 1 -> "1 measurement found."
-                        else -> "$searchTotal measurements found."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-                when {
-                    loadingIndex -> {
-                        // The status line above already announces index loading.
+                if (onlineReady && owners.isNotEmpty()) {
+                    item {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                            Box {
+                                FilterChip(
+                                    selected = selectedOwner.isNotEmpty(),
+                                    onClick = { ownerMenu = true },
+                                    label = { Text("Owner: " + selectedOwner.ifEmpty { "All" }) },
+                                    trailingIcon = { Icon(Icons.Filled.ArrowDropDown, contentDescription = null) },
+                                )
+                                DropdownMenu(expanded = ownerMenu, onDismissRequest = { ownerMenu = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("All owners") },
+                                        onClick = { selectedOwner = ""; ownerMenu = false },
+                                    )
+                                    owners.forEach { owner ->
+                                        DropdownMenuItem(
+                                            text = { Text(owner) },
+                                            onClick = { selectedOwner = owner; ownerMenu = false },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
-                    searchPending -> {
-                        Box(
-                            Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                "Searching measurements…",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                }
+                when {
+                    searchPending && onlineReady -> item {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                            Text("Searching measurements…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     debouncedQuery.isBlank() -> {
-                        Column(
-                            Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Icon(
-                                Icons.Filled.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(32.dp),
+                        item { SectionTitle("On this device") }
+                        items(measurements, key = { it.name }) { curve ->
+                            ListItem(
+                                headlineContent = { Text(curve.name) },
+                                trailingContent = {
+                                    if (curve.name == measurementName) {
+                                        Icon(Icons.Filled.Check, contentDescription = null)
+                                    }
+                                },
+                                colors = transparent,
+                                modifier = Modifier.selectable(
+                                    selected = curve.name == measurementName, role = Role.RadioButton,
+                                    onClick = { measurementName = curve.name; showSearch = false },
+                                ),
                             )
-                            Spacer(Modifier.height(8.dp))
-                            Text("Search headphone measurements",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Search the measurements in the offline database.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        item {
+                            ListItem(
+                                headlineContent = { Text("Import measurement file") },
+                                leadingContent = { Icon(Icons.Outlined.FileOpen, contentDescription = null) },
+                                colors = transparent,
+                                modifier = Modifier.clickable {
+                                    importKind = CurveKind.MEASUREMENT; importFile()
+                                },
+                            )
                         }
                     }
-                    searchResults.isEmpty() -> {
-                        Column(
-                            Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text("No measurements found",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Try a shorter name or check the spelling.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                    !onlineReady -> { /* the download prompt above covers this state */ }
+                    searchResults.isEmpty() -> item {
+                        EmptyState(
+                            title = "No matching measurements",
+                            body = "Try a shorter name or check the spelling.",
+                        )
                     }
                     else -> {
                         if (searchResults.any { it.quality != null }) {
-                            Text(
-                                "Measurements of the same headphones are ranked by how closely they " +
-                                    "agree with the others and how clean they are. Pick the top one.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 8.dp),
-                            )
+                            item {
+                                Text(
+                                    "Measurements of the same headphones are ranked by how closely they " +
+                                        "agree with the others and how clean they are. Pick the top one.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                )
+                            }
                         }
-                        searchResults.forEach { device ->
+                        items(searchResults, key = { it.id }) { device ->
                             val added = device.id in editor.onlineAddedIds
                             val adding = addingId == device.id
-                            Row(
-                                Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(device.displayName, style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Text("Measurement owner: ${device.source}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            ListItem(
+                                headlineContent = { Text(device.displayName, maxLines = 1) },
+                                supportingContent = {
+                                    Text(buildAnnotatedString {
+                                        append(device.source + " · ")
                                         device.quality?.let { quality ->
-                                            Text(
-                                                "${pickLabel(quality)}#${quality.rank} of ${quality.of}",
-                                                style = MaterialTheme.typography.bodySmall,
+                                            withStyle(SpanStyle(
                                                 color = when {
                                                     quality.confident && quality.agreement > UNUSUAL_AGREEMENT_DB ->
                                                         MaterialTheme.colorScheme.tertiary
@@ -481,284 +497,285 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
                                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                                 },
                                                 fontWeight = FontWeight.Medium,
-                                            )
+                                            )) {
+                                                append("${pickLabel(quality)}#${quality.rank} of ${quality.of}")
+                                            }
+                                            append(" · ")
                                         }
                                         device.price?.let { price ->
-                                            Text(
-                                                if (price == price.toInt().toDouble()) "$${price.toInt()}" else "$$price",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                                            append(if (price == price.toInt().toDouble()) "$${price.toInt()}" else "$$price")
                                         }
+                                    }, maxLines = 1)
+                                },
+                                trailingContent = {
+                                    when {
+                                        adding -> CircularProgressIndicator(
+                                            Modifier.size(20.dp), strokeWidth = 2.dp)
+                                        added -> Icon(Icons.Filled.Check, contentDescription = "Added")
                                     }
-                                }
-                                Button(
-                                    onClick = { addOnline(device) { showSearch = false } },
+                                },
+                                colors = transparent,
+                                modifier = Modifier.clickable(
                                     enabled = !added && addingId == null,
-                                    modifier = Modifier.heightIn(min = 48.dp).semantics {
-                                        contentDescription = if (added) "Added ${device.displayName}"
-                                        else "Add measurement ${device.displayName}"
-                                    },
-                                ) {
-                                    Icon(
-                                        when {
-                                            added -> Icons.Filled.Check
-                                            adding -> Icons.Filled.HourglassEmpty
-                                            else -> Icons.Filled.Add
-                                        },
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (added) "Added" else if (adding) "Adding…" else "Add")
-                                }
-                            }
-                            HorizontalDivider()
+                                    onClickLabel = "Add measurement",
+                                ) { addOnline(device) { showSearch = false } },
+                            )
                         }
                     }
                 }
-            }
-            if (showClearConfirm) {
-                ConfirmDialog(
-                    title = "Clear cached database?",
-                    body = "Clear the cached measurement database (~16 MB)? Added curves are retained.",
-                    confirmLabel = "Clear cache",
-                    onDismiss = { showClearConfirm = false },
-                    onConfirm = {
-                        showClearConfirm = false
-                        File(context.filesDir, "curves.json").delete()
-                        editor.onlineDevices = emptyList()
-                        editor.onlineDatabaseJson = null
-                        editor.onlineFrequencies = emptyList()
-                        searchResults = emptyList()
-                        searchTotal = 0
-                        owners = emptyList()
-                        selectedOwner = ""
-                        onlineReady = false
-                        onlineMessage = "Database cache cleared. Download it again to search."
-                    },
-                )
-            }
             }
         }
     } else {
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text("Tune headphones") },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        val transparent = ListItemDefaults.colors(containerColor = Color.Transparent)
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("Tune headphones") },
+                    navigationIcon = {
+                        IconButton(onClick = onBack,
+                            modifier = Modifier.semantics { contentDescription = "Back" }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                        }
+                    },
+                )
+            },
+            bottomBar = {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 3.dp) {
+                    Row(
+                        Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val result = editor.tuningGenerated
+                        Text(
+                            when {
+                                result != null ->
+                                    "${result.bands.size} bands · preamp ${Parameter.Gain.format(result.preampTenths)} dB · preview only"
+                                measurement == null -> "Add headphones to continue."
+                                target == null -> "Add a target to continue."
+                                else -> "Generates an EQ fitted to your DAC."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        if (result != null) {
+                            TextButton(onClick = { editor.tuningGenerated = null }) { Text("Discard") }
+                            Spacer(Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    editor.loadReading(result)
+                                    editor.updateMessage("Generated EQ loaded into the editor.")
+                                    onUseInEditor()
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text("Use in editor") }
+                        } else {
+                            Button(
+                                onClick = { generate() },
+                                enabled = measurement != null && target != null && !editor.tuningGenerating,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                if (editor.tuningGenerating) {
+                                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Text(if (editor.tuningGenerating) "Generating…" else "Generate EQ")
+                            }
+                        }
+                    }
                 }
             },
-        )
-        Box(Modifier.fillMaxWidth().height(if (LocalConfiguration.current.screenHeightDp < 500) 140.dp else 220.dp).padding(horizontal = 16.dp)) {
-            ResponseGraph(
-                bands = editor.tuningGenerated?.bands ?: emptyList(),
-                preampTenths = editor.tuningGenerated?.preampTenths ?: 0,
-                bypassed = editor.tuningGenerated == null,
-                graphMode = "shape",
-                curves = listOfNotNull(measurement?.copy(visible = true), target?.copy(visible = true)),
-                dac = dac,
-                selected = -1,
-                canvasModifier = Modifier.fillMaxSize(),
-                interactive = false,
-                onSelectBand = {},
-                snapFrequency = false,
-                onBeginBandDrag = {},
-                onBandDragLive = { _, _ -> },
-                onEndBandDrag = {},
-            )
-            if (measurement == null) {
-                Text(
-                    "Choose a measurement to see its frequency response.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
-                )
-            }
-        }
-        if (measurement != null) {
-            Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LegendSwatch("Measured", MaterialTheme.colorScheme.tertiary, dashed = true, dotted = false)
-                if (editor.tuningGenerated != null) LegendSwatch("Predicted", MaterialTheme.colorScheme.tertiary, dashed = false, dotted = false)
-                if (editor.tuningGenerated != null) LegendSwatch("EQ", MaterialTheme.colorScheme.primary, dashed = false, dotted = false)
-                LegendSwatch("Target", MaterialTheme.colorScheme.secondary, dashed = false, dotted = true)
-            }
-        }
-        Column(
-            Modifier.weight(1f).verticalScroll(tuningScroll)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("Your headphones", style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                    .clickable { showSearch = true }
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(measurement?.name ?: "Search measurements", Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium)
-                Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Text("Target", style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                    .clickable { showTargetSheet = true }
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(target?.name ?: "Choose target", Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium)
-                Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            Text("Fit options", style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Filter bands", Modifier.weight(1f))
-                Text("$bands of $maxBands", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Slider(
-                value = bands.toFloat(),
-                onValueChange = { bands = it.toInt().coerceIn(1, maxBands) },
-                valueRange = 1f..maxBands.toFloat(),
-                steps = if (maxBands > 2) maxBands - 2 else 0,
-                modifier = Modifier.fillMaxWidth().semantics {
-                    contentDescription = "Filter bands"
-                    stateDescription = "$bands of $maxBands"
-                },
-            )
-            if (dac != null && bands < dac.numBands) {
-                Text("Fewer bands than your DAC supports — the fit will be rougher.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-
-            Row(
-                Modifier.fillMaxWidth().clickable { advanced = !advanced }.padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Advanced settings", Modifier.weight(1f))
-                Icon(
-                    Icons.Filled.KeyboardArrowDown,
-                    contentDescription = if (advanced) "Hide advanced settings" else "Show advanced settings",
-                    modifier = Modifier.graphicsLayer(rotationZ = if (advanced) 180f else 0f),
-                )
-            }
-            if (advanced) {
-                Text("Treble smoothing", style = MaterialTheme.typography.labelLarge)
-                ChipRow(listOf("In-ear", "Over-ear", "Off"), smoothIndex) { smoothIndex = it }
-                Text("Optimizer steps", style = MaterialTheme.typography.labelLarge)
-                ChipRow(listOf("500", "1000", "2000", "3000", "5000"), stepsIndex) { stepsIndex = it }
-                Text(stepsLabels[stepsIndex], color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    "More steps fit more precisely but take longer.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (dac == null) {
-                    Text("Sample rate", style = MaterialTheme.typography.labelLarge)
-                    ChipRow(listOf("44.1 kHz", "48 kHz", "96 kHz"), rateIndex) { rateIndex = it }
-                    Text("Must match the DSP sample rate your EQ will play at.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    Row {
-                        Text("Sample rate: ", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("${(dac.sampleRate / 1000).toInt()} kHz (from your DAC)")
+            snackbarHost = { SnackbarHost(tuningSnackbar) },
+        ) { padding ->
+            Column(Modifier.padding(padding).fillMaxSize()) {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .height(if (LocalConfiguration.current.screenHeightDp < 500) 140.dp else 220.dp)
+                        .padding(horizontal = 16.dp),
+                ) {
+                    ResponseGraph(
+                        bands = editor.tuningGenerated?.bands ?: emptyList(),
+                        preampTenths = editor.tuningGenerated?.preampTenths ?: 0,
+                        bypassed = editor.tuningGenerated == null,
+                        graphMode = "shape",
+                        curves = listOfNotNull(measurement?.copy(visible = true), target?.copy(visible = true)),
+                        dac = dac,
+                        selected = -1,
+                        canvasModifier = Modifier.fillMaxSize(),
+                        interactive = false,
+                        description = "Measured ${measurement?.name ?: "none"}, target ${target?.name ?: "none"}" +
+                            if (editor.tuningGenerated != null) ", predicted EQ" else "",
+                        onSelectBand = {},
+                        snapFrequency = false,
+                        onBeginBandDrag = {},
+                        onBandDragLive = { _, _ -> },
+                        onEndBandDrag = {},
+                    )
+                    if (measurement == null) {
+                        Text(
+                            "Choose a measurement to see its frequency response.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
+                        )
                     }
                 }
-            }
-            editor.tuningGenerated?.let { result ->
-                Text("${result.bands.size} bands · preamp ${Parameter.Gain.format(result.preampTenths)} dB")
-                result.warnings.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
-                Text("Preview only — your current EQ is unchanged until you use it.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.height(16.dp))
-        }
-        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 3.dp,
-            modifier = Modifier.navigationBarsPadding()) {
-            Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    when {
-                        editor.tuningGenerated != null -> "Applying replaces the editor EQ."
-                        measurement == null -> "Add a measurement to continue."
-                        target == null -> "Add a target curve to continue."
-                        else -> "Generate an EQ fitted to your DAC."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(12.dp))
-                val generatedNow = editor.tuningGenerated
-                if (generatedNow != null) {
-                    TextButton(onClick = { editor.tuningGenerated = null }) { Text("Discard") }
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            editor.loadReading(generatedNow)
-                            editor.updateMessage("Generated EQ loaded into the editor.")
-                            onUseInEditor()
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Text("Use in editor") }
-                } else {
-                    Button(
-                        onClick = { generate() },
-                        enabled = measurement != null && target != null && !editor.tuningGenerating,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        if (editor.tuningGenerating) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
+                if (measurement != null) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            LegendSwatch("Measured", MaterialTheme.colorScheme.tertiary, dashed = true, dotted = false)
+                            if (editor.tuningGenerated != null) LegendSwatch("Predicted", MaterialTheme.colorScheme.tertiary, dashed = false, dotted = false)
+                            if (editor.tuningGenerated != null) LegendSwatch("EQ", MaterialTheme.colorScheme.primary, dashed = false, dotted = false)
+                            LegendSwatch("Target", MaterialTheme.colorScheme.secondary, dashed = false, dotted = true)
                         }
-                        Text(if (editor.tuningGenerating) "Generating…" else "Generate EQ")
+                        editor.tuningGenerated?.warnings?.forEach { warning ->
+                            Text(warning, color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 4.dp))
+                        }
                     }
+                }
+                Column(
+                    Modifier.weight(1f).verticalScroll(tuningScroll),
+                ) {
+                    ListItem(
+                        headlineContent = {
+                            Text(
+                                measurement?.name ?: "Choose headphones",
+                                color = if (measurement == null) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurface,
+                            )
+                        },
+                        overlineContent = { Text("Headphones") },
+                        leadingContent = { Icon(Icons.Outlined.Headphones, contentDescription = null) },
+                        colors = transparent,
+                        modifier = Modifier.clickable(onClickLabel = "Choose headphones") { showSearch = true },
+                    )
+                    ListItem(
+                        headlineContent = {
+                            Text(
+                                target?.name ?: "Choose target",
+                                color = if (target == null) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurface,
+                            )
+                        },
+                        overlineContent = { Text("Target") },
+                        leadingContent = { Icon(Icons.Outlined.TrackChanges, contentDescription = null) },
+                        colors = transparent,
+                        modifier = Modifier.clickable(onClickLabel = "Choose target") { showTargetSheet = true },
+                    )
+                    SectionTitle("Fit")
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Filter bands", style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f))
+                            Text("$bands of $maxBands", style = MaterialTheme.typography.titleMedium)
+                        }
+                        Slider(
+                            value = bands.toFloat(),
+                            onValueChange = { bands = it.toInt().coerceIn(1, maxBands) },
+                            valueRange = 1f..maxBands.toFloat(),
+                            steps = if (maxBands > 2) maxBands - 2 else 0,
+                            modifier = Modifier.fillMaxWidth().semantics {
+                                contentDescription = "Filter bands"
+                                stateDescription = "$bands of $maxBands"
+                            },
+                        )
+                        if (dac != null && bands < dac.numBands) {
+                            Text("Fewer bands than your DAC supports — the fit will be rougher.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    ListItem(
+                        headlineContent = { Text("Advanced") },
+                        trailingContent = {
+                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null,
+                                modifier = Modifier.graphicsLayer(rotationZ = if (advanced) 180f else 0f))
+                        },
+                        colors = transparent,
+                        modifier = Modifier.clickable { advanced = !advanced }.semantics {
+                            role = Role.Button
+                            stateDescription = if (advanced) "Expanded" else "Collapsed"
+                        },
+                    )
+                    if (advanced) {
+                        Column(
+                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp).padding(bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            AdaptiveChoice("Treble smoothing", listOf("In-ear", "Over-ear", "Off"), smoothIndex) {
+                                smoothIndex = it
+                            }
+                            val stepChoices = listOf(0, 2, 4)
+                            AdaptiveChoice(
+                                "Optimizer",
+                                listOf("Fast", "Standard", "Extended"),
+                                stepChoices.indexOf(stepsIndex).coerceAtLeast(0),
+                            ) { stepsIndex = stepChoices[it] }
+                            Text("More steps fit more precisely but take longer.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (dac == null) {
+                                AdaptiveChoice("Sample rate", listOf("44.1 kHz", "48 kHz", "96 kHz"), rateIndex) {
+                                    rateIndex = it
+                                }
+                                Text("Must match the DSP sample rate your EQ will play at.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                ListItem(
+                                    headlineContent = { Text("Sample rate") },
+                                    supportingContent = { Text("${(dac.sampleRate / 1000).toInt()} kHz from your DAC") },
+                                    colors = transparent,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
                 }
             }
         }
-    }
-
     }
 
     if (showTargetSheet) {
-        ModalBottomSheet(onDismissRequest = { showTargetSheet = false }) {
-            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text("Choose target", style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold)
-                targets.forEach { curve ->
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .clickable { targetName = curve.name; showTargetSheet = false },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(curve.name, Modifier.weight(1f))
-                        if (curve.name == target?.name) Icon(Icons.Filled.Check, contentDescription = null)
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .clickable { importKind = CurveKind.TARGET; importFile(); showTargetSheet = false },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Import target file…", Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(24.dp))
-            }
-        }
+        ChoiceSheet(
+            title = "Choose target",
+            options = targets.map { it.name },
+            selectedIndex = targets.indexOfFirst { it.name == target?.name },
+            onSelect = { targetName = targets[it].name },
+            onDismiss = { showTargetSheet = false },
+            footer = {
+                ListItem(
+                    headlineContent = { Text("Import target file") },
+                    leadingContent = { Icon(Icons.Outlined.FileOpen, contentDescription = null) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clickable {
+                        importKind = CurveKind.TARGET; importFile(); showTargetSheet = false
+                    },
+                )
+            },
+        )
     }
-        SnackbarHost(tuningSnackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 84.dp))
+    if (showClearConfirm) {
+        ConfirmDialog(
+            title = "Clear cached database?",
+            body = "Clear the cached measurement database (~16 MB)? Added curves are retained.",
+            confirmLabel = "Clear cache",
+            onDismiss = { showClearConfirm = false },
+            onConfirm = {
+                showClearConfirm = false
+                File(context.filesDir, "curves.json").delete()
+                editor.onlineDevices = emptyList()
+                editor.onlineDatabaseJson = null
+                editor.onlineFrequencies = emptyList()
+                searchResults = emptyList()
+                searchTotal = 0
+                owners = emptyList()
+                selectedOwner = ""
+                onlineReady = false
+                onlineMessage = "Database cache cleared. Download it again to search."
+            },
+        )
     }
 }
 

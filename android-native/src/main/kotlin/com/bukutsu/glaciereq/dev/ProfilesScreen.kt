@@ -1,6 +1,9 @@
 package com.bukutsu.glaciereq.dev
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
@@ -9,6 +12,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -16,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -33,12 +40,17 @@ private fun profileSummary(profile: StoredProfile): String {
         return "Unreadable profile"
     }
     val active = bands.count { it.enabled }
-    return "$active active bands · preamp ${Parameter.Gain.format(preamp)} dB · ${bands.size} total"
+    val on = if (active != bands.size) " · $active of ${bands.size} bands on" else ""
+    return "${bands.size} bands · preamp ${Parameter.Gain.format(preamp)} dB$on"
 }
 
 @Composable
-internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> Unit, bottomInset: androidx.compose.ui.unit.Dp = 0.dp, resetCounter: Int = 0, onOpenTuning: () -> Unit = {}) {
-    val context = LocalContext.current
+internal fun ProfilesScreen(
+    usb: UsbModel, editor: EditorModel, onOpenEq: () -> Unit,
+    bottomInset: androidx.compose.ui.unit.Dp = 0.dp, resetCounter: Int = 0,
+    onOpenTuning: () -> Unit = {},
+    importRequest: Int = 0, pasteRequest: Int = 0,
+) {
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val store = remember { AppStores.profiles() }
@@ -69,6 +81,8 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
             }
         }
     }
+    LaunchedEffect(importRequest) { if (importRequest > 0) importFile() }
+    LaunchedEffect(pasteRequest) { if (pasteRequest > 0) pasteDialog = true }
 
     val shown = profiles.filter {
         query.isBlank() || it.name.contains(query, ignoreCase = true)
@@ -76,240 +90,183 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
     val flatBands = List(session?.dac?.numBands ?: 10) { index ->
         Band(isoFrequencies.getOrElse(index * 3) { 1000 }, 0, 100)
     }
+    val cardState = when {
+        editor.profileName == null -> "Unsaved"
+        editor.dirty -> "Modified"
+        else -> "Saved"
+    }
+    val transparent = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
 
-    val scrollState = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
-    LaunchedEffect(resetCounter) { if (resetCounter > 0) scrollState.animateScrollTo(0) }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(scrollState)
-            .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        OutlinedButton(
-            onClick = onOpenTuning,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) { Text("Tune headphones") }
-        // Current editor EQ as one quiet row. Primary action is Save;
-        // everything else lives in the overflow menu.
-        var currentMenu by remember { mutableStateOf(false) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("In the editor", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    editor.profileName ?: "Unsaved EQ",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
-                Text(
-                    (when {
-                        editor.profileName == null -> ""
-                        editor.dirty -> "Modified since it was saved"
-                        else -> "Saved"
-                    }).let { if (it.isEmpty()) "preamp " else "$it · preamp " } +
-                        "${Parameter.Gain.format(editor.preampTenths)} dB",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-            Button(onClick = { nameDialog = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (editor.profileName != null) "Save changes" else "Save as profile")
-            }
-            Box {
-                IconButton(onClick = { currentMenu = true },
-                    modifier = Modifier.semantics { contentDescription = "Current EQ actions" }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = null)
-                }
-                DropdownMenu(expanded = currentMenu, onDismissRequest = { currentMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Edit EQ") },
-                        onClick = { currentMenu = false; onOpenEq() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Copy EQ text") },
-                        onClick = {
-                            currentMenu = false
-                            clipboard.setText(AnnotatedString(editor.toJson()))
-                            editor.updateMessage("EQ text copied to the clipboard.")
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Save EQ file") },
-                        onClick = { currentMenu = false; exportFile(editor.toJson()) },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Share") },
-                        onClick = { currentMenu = false; shareText(context, editor.toJson(), "Glacier EQ") },
-                    )
-                }
-            }
-        }
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-
-        var libraryMenu by remember { mutableStateOf(false) }
-        SectionTitle("Built-in")
-        // Built-in flat profile, as a plain list row.
-        Row(
-            Modifier.fillMaxWidth().clickable {
-                loadTarget = StoredProfile("Flat", 0, bandsToJson(flatBands, 0).toString())
-            }.padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    LaunchedEffect(resetCounter) { if (resetCounter > 0) listState.animateScrollToItem(0) }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            Modifier.widthIn(max = 640.dp).fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(bottom = bottomInset + 16.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("Flat", style = MaterialTheme.typography.titleSmall)
-                Text("Built in · all bands 0 dB", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        HorizontalDivider()
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Saved profiles", style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Box {
-                IconButton(onClick = { libraryMenu = true },
-                    modifier = Modifier.semantics { contentDescription = "Library actions" }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = null)
-                }
-                DropdownMenu(expanded = libraryMenu, onDismissRequest = { libraryMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Import file") },
-                        onClick = { libraryMenu = false; importFile() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Paste EQ") },
-                        onClick = { libraryMenu = false; pasteDialog = true },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Refresh") },
-                        onClick = { libraryMenu = false; reload() },
-                    )
-                }
-            }
-        }
-        if (profiles.size > 5) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            label = { Text("Search profiles") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Clear profile search")
-                    }
-                }
-            },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search profiles" },
-        )
-        }
-
-
-        if (shown.isEmpty()) {
-            Text(
-                if (profiles.isEmpty()) "No saved profiles yet. Save the current EQ, or import one."
-                else "No matching profiles. Try another name or clear the search.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 16.dp),
-            )
-            if (profiles.isEmpty()) {
-                Row {
-                    TextButton(onClick = { importFile() }) { Text("Import file") }
-                    TextButton(onClick = { pasteDialog = true }) { Text("Paste EQ") }
-                }
-            }
-            if (query.isNotEmpty()) {
-                TextButton(onClick = { query = "" }) { Text("Clear search") }
-            }
-        }
-
-        shown.forEach { profile ->
-            val isCurrent = editor.profileName.equals(profile.name, ignoreCase = true)
-            Column {
-                Row(
-                    Modifier.fillMaxWidth().clickable { loadTarget = profile }
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clickable { onOpenEq() },
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
                             Text(
-                                profile.name,
+                                editor.profileName ?: "Unsaved EQ",
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f, fill = false),
+                                fontWeight = FontWeight.SemiBold, maxLines = 1,
                             )
-                            if (isCurrent) {
-                                Spacer(Modifier.width(8.dp))
-                                Text("In editor", style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary)
+                            Text(
+                                "$cardState · ${editor.bands.size} bands · preamp ${Parameter.Gain.format(editor.preampTenths)} dB",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                            )
+                        }
+                        if (editor.profileName == null || editor.dirty) {
+                            TextButton(onClick = { nameDialog = true }) {
+                                Text(if (editor.profileName != null) "Save changes" else "Save")
                             }
                         }
-                        Text(profileSummary(profile), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
-                    Box {
-                        IconButton(onClick = { menuFor = profile.name }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "Actions for ${profile.name}")
+                }
+            }
+            item {
+                ListItem(
+                    headlineContent = { Text("Tune headphones") },
+                    supportingContent = { Text("Generate an EQ from a headphone measurement") },
+                    leadingContent = { Icon(Icons.Outlined.Headphones, contentDescription = null) },
+                    colors = transparent,
+                    modifier = Modifier.clickable { onOpenTuning() },
+                )
+            }
+            item { SectionTitle("Profiles") }
+            if (profiles.size > 5) {
+                item {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        FilterField(query, { query = it }, "Search profiles")
+                        if (query.isNotBlank()) {
+                            Text(
+                                "${shown.size} matching profiles",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp)
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                            )
                         }
-                        DropdownMenu(
-                            expanded = menuFor == profile.name,
-                            onDismissRequest = { menuFor = null },
+                    }
+                }
+            }
+            item {
+                ListItem(
+                    headlineContent = { Text("Flat") },
+                    supportingContent = { Text("Built in · all bands 0 dB") },
+                    colors = transparent,
+                    modifier = Modifier.clickable(onClickLabel = "Load into editor") {
+                        loadTarget = StoredProfile("Flat", 0, bandsToJson(flatBands, 0).toString())
+                    },
+                )
+            }
+            if (shown.isEmpty()) {
+                item {
+                    if (profiles.isEmpty()) {
+                        EmptyState(
+                            title = "No saved profiles",
+                            body = "Save the EQ in the editor, or import a file.",
+                            icon = Icons.Outlined.FolderOpen,
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("Load into editor") },
-                                onClick = { menuFor = null; loadTarget = profile },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Export file") },
-                                onClick = { menuFor = null; exportFile(profile.json) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Copy EQ text") },
-                                onClick = {
-                                    menuFor = null
-                                    clipboard.setText(AnnotatedString(profile.json))
-                                    editor.updateMessage("Copied ${profile.name}.")
-                                },
-                            )
-                            if (session != null && session.dac.supportsRamApply) {
+                            TextButton(onClick = { importFile() }) { Text("Import file") }
+                            TextButton(onClick = { pasteDialog = true }) { Text("Paste EQ text") }
+                        }
+                    } else {
+                        EmptyState(
+                            title = "No matching profiles",
+                            body = "Try another name.",
+                        ) {
+                            TextButton(onClick = { query = "" }) { Text("Clear search") }
+                        }
+                    }
+                }
+            }
+            items(shown, key = { it.name }) { profile ->
+                val isCurrent = editor.profileName.equals(profile.name, ignoreCase = true)
+                ListItem(
+                    headlineContent = { Text(profile.name, maxLines = 1) },
+                    supportingContent = {
+                        Text(
+                            (if (isCurrent) "In the editor · " else "") + profileSummary(profile),
+                            maxLines = 1,
+                        )
+                    },
+                    trailingContent = {
+                        Box {
+                            IconButton(onClick = { menuFor = profile.name },
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Actions for ${profile.name}"
+                                }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = null)
+                            }
+                            DropdownMenu(
+                                expanded = menuFor == profile.name,
+                                onDismissRequest = { menuFor = null },
+                            ) {
+                                if (session != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Save to DAC") },
+                                        onClick = { menuFor = null; saveToDacTarget = profile },
+                                    )
+                                    if (session.dac.supportsRamApply) {
+                                        DropdownMenuItem(
+                                            text = { Text("Apply temporarily to DAC") },
+                                            onClick = {
+                                                menuFor = null
+                                                usb.applyTemporary(session, profile.json) { reading ->
+                                                    if (session.reading != null &&
+                                                        reading.bands.size == session.reading!!.bands.size) {
+                                                        editor.loadReading(reading)
+                                                    }
+                                                }
+                                            },
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                }
                                 DropdownMenuItem(
-                                    text = { Text("Apply temporarily to DAC") },
+                                    text = { Text("Rename") },
+                                    onClick = { menuFor = null; renameTarget = profile },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Copy EQ text") },
                                     onClick = {
                                         menuFor = null
-                                        usb.applyTemporary(session, profile.json) { reading ->
-                                            if (session.reading != null &&
-                                                reading.bands.size == session.reading!!.bands.size) {
-                                                editor.loadReading(reading)
-                                            }
-                                        }
+                                        clipboard.setText(AnnotatedString(profile.json))
+                                        editor.updateMessage("Copied ${profile.name}.")
                                     },
                                 )
-                            }
-                            if (session != null) {
                                 DropdownMenuItem(
-                                    text = { Text("Save to DAC") },
-                                    onClick = { menuFor = null; saveToDacTarget = profile },
+                                    text = { Text("Export file") },
+                                    onClick = { menuFor = null; exportFile(profile.json) },
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Delete") },
+                                    onClick = { menuFor = null; deleteTarget = profile },
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text("Rename") },
-                                onClick = { menuFor = null; renameTarget = profile },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Delete") },
-                                onClick = { menuFor = null; deleteTarget = profile },
-                            )
                         }
-                    }
-                }
-                HorizontalDivider()
+                    },
+                    colors = transparent,
+                    modifier = Modifier.clickable(onClickLabel = "Load into editor") {
+                        loadTarget = profile
+                    },
+                )
             }
         }
-        Spacer(Modifier.height(24.dp))
     }
 
     if (nameDialog) {
@@ -356,6 +313,7 @@ internal fun ProfilesScreen(usb: UsbModel, editor: EditorModel, onOpenEq: () -> 
                 reload()
                 editor.updateMessage("Deleted ${target.name}.")
             },
+            confirmColor = MaterialTheme.colorScheme.error,
         )
     }
     loadTarget?.let { target ->
@@ -453,7 +411,7 @@ internal fun ProfileNameDialog(
 }
 
 @Composable
-private fun PasteEqDialog(onDismiss: () -> Unit, onImport: (String, String) -> Unit) {
+internal fun PasteEqDialog(onDismiss: () -> Unit, onImport: (String, String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
     AlertDialog(
