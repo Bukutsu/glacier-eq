@@ -256,6 +256,33 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
                         )
                     }
                     item {
+                        var checking by remember { mutableStateOf(false) }
+                        val scope = rememberCoroutineScope()
+                        ListItem(
+                            headlineContent = { Text("Check for updates") },
+                            supportingContent = {
+                                Text(if (checking) "Checking…" else "Version 0.1-dev")
+                            },
+                            colors = transparent,
+                            modifier = Modifier.clickable(enabled = !checking) {
+                                checking = true
+                                scope.launch {
+                                    val result = runCatching { UpdateChecker.check() }
+                                    checking = false
+                                    result.onSuccess { update ->
+                                        if (update == null) {
+                                            snackbar.showSnackbar("Glacier EQ is up to date.")
+                                        } else {
+                                            openUrl(context, update.releaseUrl)
+                                        }
+                                    }.onFailure {
+                                        snackbar.showSnackbar("Could not check for updates: ${it.message}")
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    item {
                         ListItem(
                             headlineContent = { Text("Get latest APK") },
                             supportingContent = { Text("Install the latest release from GitHub.") },

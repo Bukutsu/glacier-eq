@@ -93,6 +93,10 @@ private val destinations = listOf(
 internal fun isWideWindow(config: android.content.res.Configuration): Boolean =
     config.screenWidthDp >= 700
 
+private fun openUrl(context: android.content.Context, url: String) {
+    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+}
+
 @Composable
 private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     var tab by rememberSaveable { mutableStateOf("eq") }
@@ -133,6 +137,19 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             "catalog" -> tab = catalogFrom
             else -> selectMain("eq")
         }
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching { UpdateChecker.check() }.onSuccess { update ->
+            if (update != null) {
+                val result = snackbar.showSnackbar(
+                    "Glacier EQ ${update.version} is available.", actionLabel = "View",
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    openUrl(context, update.releaseUrl)
+                }
+            }
+        }.onFailure { AppStores.log("info", "update", "Update check skipped: ${it.message}") }
     }
 
     LaunchedEffect(editor.message, tab) {
