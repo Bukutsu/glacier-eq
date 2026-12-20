@@ -1202,12 +1202,15 @@ impl GlacierApp {
         }
 
         let advanced_label = self.t("library:tuningPanel.advancedSettings");
+        // Negative margin + inner padding: the hover fill gets breathing
+        // room around the label while the text stays aligned with the rows
+        // below it.
         let advanced_button = Button::new("tuning-advanced-toggle")
             .ghost()
-            .w_full()
+            .mx(px(-8.))
             .min_h(px(34.))
             .h(px(34.))
-            .px(px(0.))
+            .px(px(8.))
             .rounded(px(6.))
             .accessibility_label(advanced_label.clone())
             .on_click(cx.listener(|this, _, _, cx| {

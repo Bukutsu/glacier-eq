@@ -4585,128 +4585,131 @@ impl GlacierApp {
                     .child(note.clone()),
             );
         }
-        section = section.child(
-            v_flex()
-                .w_full()
-                .gap(px(12.))
-                .pt(px(16.))
-                .child(
-                    div()
-                        .text_size(px(TYPE_SMALL))
-                        .line_height(relative(1.5))
-                        .text_color(muted)
-                        .child(self.tr_args(
-                            "device:linuxUdevGuide.introduction",
-                            &[("filename", "69-glacier-eq.rules")],
-                        )),
-                )
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(
-                            Button::new("udev-copy-command")
-                                .ghost()
-                                .h(px(36.))
-                                .px(px(12.))
-                                .rounded(px(6.))
-                                .accessibility_label(
-                                    self.t("device:linuxUdevGuide.copyInstallCommand"),
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let app: &mut App = cx.borrow_mut();
-                                    app.write_to_clipboard(ClipboardItem::new_string(
-                                        crate::settings::UDEV_INSTALL_COMMAND.to_string(),
-                                    ));
-                                    let message = this.t("device:linuxUdevGuide.copyComplete");
-                                    this.show_toast(message, ToastKind::Success, cx);
-                                }))
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap(px(8.))
-                                        .child(
-                                            Icon::new(AssetIcon::Copy)
-                                                .with_size(px(16.))
-                                                .text_color(muted),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(TYPE_LABEL))
-                                                .font_medium()
-                                                .text_color(foreground)
-                                                .child(
-                                                    self.t(
-                                                        "device:linuxUdevGuide.copyInstallCommand",
-                                                    ),
-                                                ),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            Button::new("udev-save-rules")
-                                .ghost()
-                                .h(px(36.))
-                                .px(px(12.))
-                                .rounded(px(6.))
-                                .accessibility_label(self.t("device:linuxUdevGuide.saveRules"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    let options = PathPromptOptions {
-                                        files: true,
-                                        directories: false,
-                                        multiple: false,
-                                        prompt: Some(this.t("device:linuxUdevGuide.saveRules")),
-                                    };
-                                    let receiver = {
+        #[cfg(target_os = "linux")]
+        {
+            section = section.child(
+                v_flex()
+                    .w_full()
+                    .gap(px(12.))
+                    .pt(px(16.))
+                    .child(
+                        div()
+                            .text_size(px(TYPE_SMALL))
+                            .line_height(relative(1.5))
+                            .text_color(muted)
+                            .child(self.tr_args(
+                                "device:linuxUdevGuide.introduction",
+                                &[("filename", "69-glacier-eq.rules")],
+                            )),
+                    )
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                Button::new("udev-copy-command")
+                                    .ghost()
+                                    .h(px(36.))
+                                    .px(px(12.))
+                                    .rounded(px(6.))
+                                    .accessibility_label(
+                                        self.t("device:linuxUdevGuide.copyInstallCommand"),
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| {
                                         let app: &mut App = cx.borrow_mut();
-                                        app.prompt_for_paths(options)
-                                    };
-                                    cx.spawn_in(window, async move |this, cx| {
-                                        let Ok(Ok(Some(paths))) = receiver.await else {
-                                            return;
+                                        app.write_to_clipboard(ClipboardItem::new_string(
+                                            crate::settings::UDEV_INSTALL_COMMAND.to_string(),
+                                        ));
+                                        let message = this.t("device:linuxUdevGuide.copyComplete");
+                                        this.show_toast(message, ToastKind::Success, cx);
+                                    }))
+                                    .child(
+                                        h_flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .child(
+                                                Icon::new(AssetIcon::Copy)
+                                                    .with_size(px(16.))
+                                                    .text_color(muted),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(TYPE_LABEL))
+                                                    .font_medium()
+                                                    .text_color(foreground)
+                                                    .child(self.t(
+                                                        "device:linuxUdevGuide.copyInstallCommand",
+                                                    )),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                Button::new("udev-save-rules")
+                                    .ghost()
+                                    .h(px(36.))
+                                    .px(px(12.))
+                                    .rounded(px(6.))
+                                    .accessibility_label(self.t("device:linuxUdevGuide.saveRules"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let options = PathPromptOptions {
+                                            files: true,
+                                            directories: false,
+                                            multiple: false,
+                                            prompt: Some(this.t("device:linuxUdevGuide.saveRules")),
                                         };
-                                        let Some(path) = paths.into_iter().next() else {
-                                            return;
+                                        let receiver = {
+                                            let app: &mut App = cx.borrow_mut();
+                                            app.prompt_for_paths(options)
                                         };
-                                        let written = cx
-                                            .background_executor()
-                                            .spawn(async move {
-                                                std::fs::write(
-                                                    &path,
-                                                    crate::settings::UDEV_EXPECTED_RULES,
-                                                )
-                                            })
-                                            .await;
-                                        let _ = this.update_in(cx, |this, _window, cx| {
-                                            if written.is_err() {
-                                                let message =
-                                                    this.t("device:linuxUdevGuide.saveFailed");
-                                                this.show_toast(message, ToastKind::Error, cx);
-                                            }
-                                        });
-                                    })
-                                    .detach();
-                                }))
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap(px(8.))
-                                        .child(
-                                            Icon::new(AssetIcon::Download)
-                                                .with_size(px(16.))
-                                                .text_color(muted),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(TYPE_LABEL))
-                                                .font_medium()
-                                                .text_color(foreground)
-                                                .child(self.t("device:linuxUdevGuide.saveRules")),
-                                        ),
-                                ),
-                        ),
-                ),
-        );
+                                        cx.spawn_in(window, async move |this, cx| {
+                                            let Ok(Ok(Some(paths))) = receiver.await else {
+                                                return;
+                                            };
+                                            let Some(path) = paths.into_iter().next() else {
+                                                return;
+                                            };
+                                            let written = cx
+                                                .background_executor()
+                                                .spawn(async move {
+                                                    std::fs::write(
+                                                        &path,
+                                                        crate::settings::UDEV_EXPECTED_RULES,
+                                                    )
+                                                })
+                                                .await;
+                                            let _ = this.update_in(cx, |this, _window, cx| {
+                                                if written.is_err() {
+                                                    let message =
+                                                        this.t("device:linuxUdevGuide.saveFailed");
+                                                    this.show_toast(message, ToastKind::Error, cx);
+                                                }
+                                            });
+                                        })
+                                        .detach();
+                                    }))
+                                    .child(
+                                        h_flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .child(
+                                                Icon::new(AssetIcon::Download)
+                                                    .with_size(px(16.))
+                                                    .text_color(muted),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(TYPE_LABEL))
+                                                    .font_medium()
+                                                    .text_color(foreground)
+                                                    .child(
+                                                        self.t("device:linuxUdevGuide.saveRules"),
+                                                    ),
+                                            ),
+                                    ),
+                            ),
+                    ),
+            );
+        }
         section
     }
 

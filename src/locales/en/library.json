@@ -315,6 +315,7 @@
     "searching": "Searching…",
     "adding": "Adding…",
     "downloadProgress": "Downloading… {{percent}}%",
+    "downloadingIndex": "Downloading the measurement database…",
     "clearCacheMessage": "Clear the cached measurement database (~16 MB)?",
     "loadingIndex": "Loading the search index…",
     "limitedMatches": "Showing {{shown}} of {{total}} matches. Narrow your search to see more.",
