@@ -33,6 +33,7 @@ use gpui_kit::*;
 const APP_ID: &str = "com.bukutsu.glaciereq";
 
 fn main() {
+    diagnostics::install_panic_hook();
     // Avoid loading every Vulkan ICD (incl. the software stack) when an
     // AMD GPU is present; the loader otherwise maps several driver libs.
     #[cfg(target_os = "linux")]

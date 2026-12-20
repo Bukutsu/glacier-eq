@@ -3,6 +3,8 @@
 
 //! In-process diagnostic event log for the GPUI spike.
 
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -68,6 +70,94 @@ pub fn sanitize_message(message: &str) -> String {
         .collect()
 }
 
+static LOG_IO_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
+fn log_path() -> Option<PathBuf> {
+    crate::settings::data_dir()
+        .ok()
+        .map(|dir| dir.join("diagnostics.log"))
+}
+
+/// Append one event to diagnostics.log with the Tauri backend's protocol:
+/// serialized rotation (>5 MiB to .log.1, hard truncate above 20 MiB)
+/// under the shared .diagnostics-operation.lock file lock.
+fn append_to_log_at(path: &Path, event: &Event) {
+    let _guard = LOG_IO_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let lock_path = path.with_file_name(".diagnostics-operation.lock");
+    let Ok(lock_file) = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+    else {
+        return;
+    };
+    if fs2::FileExt::lock_exclusive(&lock_file).is_err() {
+        return;
+    }
+    let _locked = &lock_file;
+    if let Ok(meta) = std::fs::metadata(path)
+        && meta.len() > 5 * 1024 * 1024
+    {
+        let backup = path.with_extension("log.1");
+        if std::fs::rename(path, &backup).is_err() && meta.len() > 20 * 1024 * 1024 {
+            eprintln!(
+                "diagnostics: rotating {} failed; truncating oversized log",
+                path.display()
+            );
+            let _ = std::fs::File::create(path);
+        }
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let line = format!(
+            "{} UTC [{}] [{}] {}\n",
+            event.timestamp,
+            event.level.label(),
+            event.source,
+            event.message
+        );
+        let _ = file.write_all(line.as_bytes());
+    }
+}
+
+fn append_to_log(event: &Event) {
+    if let Some(path) = log_path() {
+        append_to_log_at(&path, event);
+    }
+}
+
+/// Records panics to the diagnostics log before the (abort) unwind path
+/// terminates the process, so crashes leave a trace like the Tauri
+/// backend's persisted log.
+pub fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let payload = if let Some(text) = info.payload().downcast_ref::<&str>() {
+            (*text).to_string()
+        } else if let Some(text) = info.payload().downcast_ref::<String>() {
+            text.clone()
+        } else {
+            "unknown panic".to_string()
+        };
+        let message = match info.location() {
+            Some(location) => format!(
+                "{payload} at {}:{}:{}",
+                location.file(),
+                location.line(),
+                location.column()
+            ),
+            None => payload,
+        };
+        record(Level::Error, "panic", message);
+    }));
+}
+
 pub fn record(level: Level, source: &str, message: impl Into<String>) {
     let event = Event {
         timestamp: timestamp_now(),
@@ -75,6 +165,7 @@ pub fn record(level: Level, source: &str, message: impl Into<String>) {
         source: source.to_string(),
         message: sanitize_message(&message.into()),
     };
+    append_to_log(&event);
     eprintln!(
         "glacier-eq-gpui [{}:{}] {}",
         event.level.lower(),
@@ -249,5 +340,38 @@ mod tests {
         let report = format_report(&events, &context, &Translator::new("en"));
         assert!(report.contains("INFO"));
         assert!(report.contains("[test] hello"));
+    }
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::*;
+
+    #[test]
+    fn append_rotates_oversized_log() {
+        let path = std::env::temp_dir().join(format!(
+            "glacier-eq-diag-log-{}-{}.log",
+            std::process::id(),
+            "rotate"
+        ));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("log.1"));
+        std::fs::File::create(&path)
+            .expect("seed")
+            .set_len(5 * 1024 * 1024 + 1)
+            .expect("size");
+        let event = Event {
+            timestamp: "01:02:03.004".to_string(),
+            level: Level::Info,
+            source: "test".to_string(),
+            message: "rotated-msg".to_string(),
+        };
+        append_to_log_at(&path, &event);
+        let backup = path.with_extension("log.1");
+        assert!(backup.exists(), "oversized log should rotate to .log.1");
+        let fresh = std::fs::read_to_string(&path).expect("read fresh log");
+        assert!(fresh.contains("01:02:03.004 UTC [INFO] [test] rotated-msg"));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&backup);
     }
 }
