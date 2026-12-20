@@ -14,6 +14,18 @@ val androidAbis = linkedMapOf(
     "x86_64" to "x86_64-linux-android",
 )
 
+// Release signing from the same keystore.properties the Tauri Android build
+// uses (CI writes it from KEYSTORE_BASE64/KEYSTORE_PASSWORD, alias glacier-eq).
+// Absent locally, release builds stay unsigned for development.
+val keystoreProperties = Properties().apply {
+    val propFile = file("keystore.properties")
+    if (propFile.exists()) {
+        propFile.inputStream().use { load(it) }
+    }
+}
+val hasReleaseKeystore = listOf("keyAlias", "keyPassword", "storeFile", "storePassword")
+    .all { keystoreProperties.getProperty(it) != null }
+
 val cargoAndroid = tasks.register<Exec>("cargoAndroid") {
     workingDir("bridge")
     val ndk = providers.environmentVariable("ANDROID_NDK_HOME")
@@ -92,10 +104,26 @@ android {
         versionName = "0.21.0"
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
+        }
+        release {
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
