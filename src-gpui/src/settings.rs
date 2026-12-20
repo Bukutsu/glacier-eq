@@ -149,6 +149,13 @@ impl AppSettings {
         #[cfg(not(target_family = "wasm"))]
         {
         let path = settings_path()?;
+        self.save_to_path(&path)
+    }
+
+    /// Save to an explicit path (fixtures, portable runs). Never re-resolves
+    /// global storage, so loading one path can never write another.
+    pub fn save_to_path(&self, path: &Path) -> Result<(), String> {
+        let path = path.to_path_buf();
         let directory = path
             .parent()
             .ok_or_else(|| "Settings path has no parent directory".to_string())?;
@@ -327,13 +334,13 @@ pub fn udev_status() -> UdevStatus {
 /// One-time migration: live apply became the default. Existing installs
 /// whose file carries the old explicit false from never touching the toggle
 /// are flipped once; later explicit choices are respected.
-fn migrate_settings(loaded: &mut AppSettings) {
+fn migrate_settings(loaded: &mut AppSettings, path: &Path) {
     if !loaded.extra.contains_key("live_apply_default_v2") {
         loaded.live_apply = true;
         loaded
             .extra
             .insert("live_apply_default_v2".to_string(), JsonValue::Bool(true));
-        let _ = loaded.save();
+        let _ = loaded.save_to_path(path);
     }
 }
 
@@ -344,7 +351,7 @@ fn load_settings_from_path(path: &Path) -> AppSettings {
                 eprintln!("glacier-eq-gpui: {notice}");
                 crate::diagnostics::record(crate::diagnostics::Level::Warn, "storage", notice);
             }
-            migrate_settings(&mut loaded);
+            migrate_settings(&mut loaded, path);
             loaded
         }
         Err(error) => {

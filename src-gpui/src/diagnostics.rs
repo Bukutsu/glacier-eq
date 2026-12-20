@@ -136,7 +136,18 @@ fn append_to_log_at(path: &Path, event: &Event) {
     }
 }
 
+static FILE_LOG_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// File logging is a production concern: tests and fixtures must never
+/// append to the user's real diagnostics.log, so main() opts in.
+pub fn enable_file_log() {
+    FILE_LOG_ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn append_to_log(event: &Event) {
+    if !FILE_LOG_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     if let Some(path) = log_path() {
         append_to_log_at(&path, event);
     }

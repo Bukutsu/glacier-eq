@@ -50,7 +50,15 @@ impl GlacierApp {
             Err(error) => {
                 if !self.draft_warned {
                     self.draft_warned = true;
-                    crate::diagnostics::record(crate::diagnostics::Level::Error, "draft", error);
+                    crate::diagnostics::record(
+                        crate::diagnostics::Level::Error,
+                        "draft",
+                        error.clone(),
+                    );
+                    // TS notifies once; the last persisted draft is older
+                    // than the editor, so silence would look like recovery.
+                    let message = self.tr_args("editor:draft.saveFailed", &[("error", &error)]);
+                    self.pending_draft_error = Some(message);
                 }
             }
         }

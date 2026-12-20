@@ -511,6 +511,7 @@ pub struct GlacierApp {
     draft_popover_open: bool,
     draft_last_value: String,
     draft_warned: bool,
+    pub(super) pending_draft_error: Option<SharedString>,
     peq: PEQData,
     last_recomputed_peq: PEQData,
     editor_revision: u64,
@@ -942,7 +943,14 @@ impl GlacierApp {
                 .default_value(5.0)
         });
         let (draft_recovery, draft_last_value) = draft::load();
-        let profiles = profiles_view::load_profile_list();
+        let profiles = profiles_view::load_profile_list().unwrap_or_else(|error| {
+            crate::diagnostics::record(
+                crate::diagnostics::Level::Error,
+                "profiles",
+                format!("Failed to load profiles at startup: {error}"),
+            );
+            profiles_view::default_profile_list()
+        });
         let selected_preset = DEFAULT_PROFILE_NAME.to_string();
         let peq = default_peq();
         let editor_clean_peq = peq.clone();
@@ -1282,6 +1290,7 @@ impl GlacierApp {
             draft_popover_open: false,
             draft_last_value,
             draft_warned: false,
+            pending_draft_error: None,
             peq,
             last_recomputed_peq: PEQData::default(),
             editor_revision: 0,
@@ -3357,7 +3366,9 @@ impl GlacierApp {
         }
         let mut probe = self.peq.clone();
         probe.global_gain = 0.0;
-        let level = self.settings.graph_view_mode() == "level";
+        // Headroom needs the absolute DSP response: the Shape display curve
+        // is normalized at 1 kHz, which would hide a boost centered there.
+        let level = true;
         let sample_rate = self.active_caps().dsp_sample_rate;
         let model = self.active_response_model();
         let Ok(curve) = compute_response_curve(&probe, level, sample_rate, model) else {
@@ -6856,6 +6867,9 @@ impl GlacierApp {
 
 impl Render for GlacierApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(message) = self.pending_draft_error.take() {
+            self.show_toast(message, ToastKind::Error, cx);
+        }
         self.last_activity = Instant::now();
         self.idle_reclaimed = false;
         let compact = window.viewport_size().width < px(850.0);

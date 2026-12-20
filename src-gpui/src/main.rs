@@ -41,6 +41,7 @@ fn main() {
     gpui_kit::platform::web_init();
     diagnostics::install_panic_hook();
     diagnostics::install_core_logger();
+    diagnostics::enable_file_log();
     // Avoid loading every Vulkan ICD (incl. the software stack) when an
     // AMD GPU is present; the loader otherwise maps several driver libs.
     #[cfg(target_os = "linux")]
