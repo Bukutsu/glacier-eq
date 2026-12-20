@@ -266,9 +266,10 @@ impl OpProgress {
         }
     }
 
-    fn set(&self, message: &str, fraction: f32) {
-        self.fraction
-            .store(fraction.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    /// Core reports percentages on a 0..100 scale; store a 0..1 fraction.
+    fn set(&self, message: &str, percentage: f32) {
+        let fraction = (percentage / 100.0).clamp(0.0, 1.0);
+        self.fraction.store(fraction.to_bits(), Ordering::Relaxed);
         if let Ok(mut slot) = self.message.lock() {
             *slot = message.to_string();
         }
@@ -285,19 +286,38 @@ impl OpProgress {
     }
 }
 
-fn with_session<T>(
-    identity: &DeviceIdentity,
-    operation: impl FnOnce(
-        &mut DeviceSession<'_, BlockingIo<'_>>,
-        &'static DeviceProfile,
-    ) -> Result<T, String>,
-) -> Result<T, String> {
-    with_session_progress(identity, None, operation)
+static OP_PROGRESS: std::sync::Mutex<Option<std::sync::Arc<OpProgress>>> =
+    std::sync::Mutex::new(None);
+
+/// Route core progress from the running hardware task into this sink.
+pub fn install_op_progress(progress: std::sync::Arc<OpProgress>) {
+    if let Ok(mut slot) = OP_PROGRESS.lock() {
+        *slot = Some(progress);
+    }
 }
 
-fn with_session_progress<T>(
+pub fn clear_op_progress(progress: &std::sync::Arc<OpProgress>) {
+    if let Ok(mut slot) = OP_PROGRESS.lock()
+        && slot
+            .as_ref()
+            .is_some_and(|current| std::sync::Arc::ptr_eq(current, progress))
+    {
+        *slot = None;
+    }
+}
+
+fn report_progress(message: &str, percentage: f32) {
+    let progress = OP_PROGRESS
+        .lock()
+        .ok()
+        .and_then(|slot| slot.as_ref().cloned());
+    if let Some(progress) = progress {
+        progress.set(message, percentage);
+    }
+}
+
+fn with_session<T>(
     identity: &DeviceIdentity,
-    progress: Option<std::sync::Arc<OpProgress>>,
     operation: impl FnOnce(
         &mut DeviceSession<'_, BlockingIo<'_>>,
         &'static DeviceProfile,
@@ -309,10 +329,8 @@ fn with_session_progress<T>(
         device: &hid,
         protocol: profile.protocol,
     };
-    let mut progress_cb = move |message: &str, percentage: f32| {
-        if let Some(shared) = &progress {
-            shared.set(message, percentage);
-        }
+    let mut progress_cb = |message: &str, percentage: f32| {
+        report_progress(message, percentage);
     };
     let seed = NONCE.load(Ordering::Relaxed);
     let mut session =
@@ -322,11 +340,8 @@ fn with_session_progress<T>(
     result
 }
 
-pub fn read_eq(
-    identity: &DeviceIdentity,
-    progress: Option<std::sync::Arc<OpProgress>>,
-) -> Result<(PEQData, Vec<String>), String> {
-    with_session_progress(identity, progress, |session, _profile| {
+pub fn read_eq(identity: &DeviceIdentity) -> Result<(PEQData, Vec<String>), String> {
+    with_session(identity, |session, _profile| {
         glacier_core::device::block_on(session.read_eq())
     })
 }
@@ -337,9 +352,8 @@ pub fn persistent_push(
     skip_verification: bool,
     melody_slot: Option<u8>,
     fiio_slot: Option<u8>,
-    progress: Option<std::sync::Arc<OpProgress>>,
 ) -> Result<PushOutcome, String> {
-    with_session_progress(identity, progress, |session, profile| {
+    with_session(identity, |session, profile| {
         if let Some(slot) = fiio_slot {
             session.set_fiio_write_slot(slot)?;
         } else if let Some(slot) = melody_slot {

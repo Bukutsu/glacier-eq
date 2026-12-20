@@ -410,8 +410,8 @@ pub struct GlacierApp {
     compare_pending_end: bool,
     compare_focus: FocusHandle,
     debug_auto_discard: bool,
-    op_progress: Option<std::sync::Arc<crate::hardware::OpProgress>>,
-    op_progress_text: Option<(String, f32)>,
+    pub(super) op_progress: Option<std::sync::Arc<crate::hardware::OpProgress>>,
+    pub(super) op_progress_text: Option<(String, f32)>,
     graph_hover: Option<(usize, Point<Pixels>)>,
     udev_status: settings::UdevStatus,
     udev_note: Option<String>,
@@ -656,6 +656,11 @@ impl GlacierApp {
             return false;
         }
         self.hardware_busy = true;
+        // Every hardware operation gets a progress sink: core session
+        // callbacks report into it and the poller drives the header bar.
+        let op_progress = self.begin_op_progress(cx);
+        crate::hardware::install_op_progress(op_progress.clone());
+        let op_progress_done = op_progress.clone();
         let handle = self.window_handle;
         let task = cx.background_executor().spawn(async move { work() });
         cx.spawn(async move |this, cx| {
@@ -664,6 +669,8 @@ impl GlacierApp {
                 let _ = app.update_window(handle, |_, window, cx| {
                     let _ = this.update(cx, |this, cx| {
                         this.hardware_busy = false;
+                        crate::hardware::clear_op_progress(&op_progress_done);
+                        this.end_op_progress(&op_progress_done, cx);
                         done(this, result, window, cx);
                         cx.notify();
                     });
@@ -5207,6 +5214,7 @@ impl GlacierApp {
         };
         v_flex()
             .id("header-progress")
+            .test_support()
             .absolute()
             .bottom(px(0.))
             .left(px(0.))
