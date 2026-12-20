@@ -388,13 +388,13 @@ internal fun ResponseGraph(
     val shapeState by rememberUpdatedState(shape)
     val haptic = LocalHapticFeedback.current
     // Desktop plot palette (colors.css): light themes use the darker ink set.
-    val palette = if (colors.background.luminance() > 0.5f) listOf(
+    val palette = LocalCurvePalette.current.ifEmpty { if (colors.background.luminance() > 0.5f) listOf(
         Color(0xFFB52E4A), Color(0xFFA85817), Color(0xFF84700C), Color(0xFF347C3D),
         Color(0xFF16736E), Color(0xFF087E9C), Color(0xFF405CC4), Color(0xFF8543AF),
     ) else listOf(
         Color(0xFFEE8794), Color(0xFFEAB065), Color(0xFFD9D66F), Color(0xFF82C58C),
         Color(0xFF4CB1AA), Color(0xFF77D4EF), Color(0xFF8498ED), Color(0xFFBB8CDE),
-    )
+    ) }
 
     Surface(modifier = canvasModifier, shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
         Canvas(

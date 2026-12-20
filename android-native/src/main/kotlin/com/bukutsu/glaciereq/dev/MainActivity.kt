@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material3.*
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -38,6 +39,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
@@ -80,12 +84,20 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val settings = AppStores.settingsOrNull()
+            val theme = settings?.theme ?: "system"
+            val scheme = glacierScheme(theme)
+            val context = LocalContext.current
+            LaunchedEffect(theme, scheme.primary) {
+                AppStores.logs.add("INFO", "theme", themeDiagnostics(context, theme, scheme))
+            }
             MaterialTheme(
-                colorScheme = glacierScheme(settings?.theme ?: "system"),
+                colorScheme = scheme,
                 typography = glacierTypography,
                 shapes = glacierShapes,
             ) {
-                GlacierShell(usb, editor)
+                CompositionLocalProvider(LocalCurvePalette provides curvePalette(theme, scheme)) {
+                    GlacierShell(usb, editor)
+                }
             }
         }
     }
@@ -557,4 +569,23 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             },
         )
     }
+}
+
+/** Reports which palette Android actually published, for on-device triage. */
+private fun themeDiagnostics(context: android.content.Context, theme: String, scheme: ColorScheme): String {
+    fun hex(color: Color) = "#%08X".format(color.toArgb())
+    val parts = mutableListOf(
+        "theme=" + theme,
+        "dark=" + (scheme.background.luminance() < 0.5f),
+        "primary=" + hex(scheme.primary),
+        "primaryContainer=" + hex(scheme.primaryContainer),
+        "secondary=" + hex(scheme.secondary),
+        "tertiary=" + hex(scheme.tertiary),
+    )
+    if (android.os.Build.VERSION.SDK_INT >= 31) {
+        parts += "accent1_500=#%08X".format(context.getColor(android.R.color.system_accent1_500))
+        parts += "accent1_200=#%08X".format(context.getColor(android.R.color.system_accent1_200))
+        parts += "neutral1_900=#%08X".format(context.getColor(android.R.color.system_neutral1_900))
+    }
+    return parts.joinToString(" ").also { android.util.Log.i("GlacierTheme", it) }
 }

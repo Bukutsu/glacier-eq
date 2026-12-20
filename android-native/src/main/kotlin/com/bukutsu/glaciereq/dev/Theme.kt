@@ -4,7 +4,9 @@ import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -202,6 +204,33 @@ private val catppuccinLatte = DesktopTheme(
     errorRed = Color(0xFFB91C1C), warning = Color(0xFF854D0E), tertiary = Color(0xFF01567A),
     dark = false,
 )
+
+/**
+ * Curve colors for the response graph. Desktop themes keep the design
+ * palette; the System (Material You) theme derives its hues from the device
+ * palette so overlays follow the wallpaper like everything else.
+ */
+internal val LocalCurvePalette = staticCompositionLocalOf<List<Color>> { emptyList() }
+
+internal fun curvePalette(theme: String, scheme: ColorScheme): List<Color> {
+    val dark = scheme.background.luminance() < 0.5f
+    val desktop = if (dark) listOf(
+        Color(0xFFEE8794), Color(0xFFEAB065), Color(0xFFD9D66F), Color(0xFF82C58C),
+        Color(0xFF4CB1AA), Color(0xFF77D4EF), Color(0xFF8498ED), Color(0xFFBB8CDE),
+    ) else listOf(
+        Color(0xFFB52E4A), Color(0xFFA85817), Color(0xFF84700C), Color(0xFF347C3D),
+        Color(0xFF16736E), Color(0xFF087E9C), Color(0xFF405CC4), Color(0xFF8543AF),
+    )
+    if (theme != "system") return desktop
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(scheme.primary.toArgb(), hsv)
+    val saturation = if (dark) hsv[1].coerceIn(0.35f, 0.62f) else hsv[1].coerceIn(0.45f, 0.72f)
+    val value = if (dark) 0.92f else 0.55f
+    return List(8) { index ->
+        val hue = (hsv[0] + index * 45f) % 360f
+        Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, value)))
+    }
+}
 
 @Composable
 internal fun glacierScheme(theme: String): ColorScheme {
