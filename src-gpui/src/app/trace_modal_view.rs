@@ -291,9 +291,9 @@ impl GlacierApp {
         self.online.progress = Some(progress.clone());
         cx.notify();
         self.schedule_online_progress_poll(cx);
-        self.spawn_background_task(
+        self.spawn_background_task_async(
             cx,
-            move || online_db::download_database(&progress),
+            move || async move { online_db::download_database(&progress).await },
             move |this, result, window, cx| {
                 this.online.downloading = false;
                 this.online.progress = None;

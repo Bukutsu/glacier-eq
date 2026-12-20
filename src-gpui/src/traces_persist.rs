@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use crate::clock::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -78,35 +78,20 @@ pub fn load(builtin_ids: &BTreeSet<String>) -> (PersistedTraces, LoadReport) {
 
 pub fn load_from(path: &Path, builtin_ids: &BTreeSet<String>) -> (PersistedTraces, LoadReport) {
     // Bound the read: a huge or damaged file must not be allocated and
-    // parsed whole on the UI thread before recovery can run.
-    const MAX_TRACES_BYTES: u64 = 64 * 1024 * 1024;
-    let raw = match std::fs::File::open(path) {
-        Ok(file) => {
-            use std::io::Read as _;
-            let mut raw = Vec::new();
-            match file.take(MAX_TRACES_BYTES + 1).read_to_end(&mut raw) {
-                Ok(_) if raw.len() as u64 > MAX_TRACES_BYTES => {
-                    return (
-                        PersistedTraces::default(),
-                        LoadReport {
-                            malformed: true,
-                            backed_up: false,
-                            blocked: true,
-                        },
-                    );
-                }
-                Ok(_) => raw,
-                Err(_) => {
-                    return (
-                        PersistedTraces::default(),
-                        LoadReport {
-                            malformed: true,
-                            backed_up: false,
-                            blocked: true,
-                        },
-                    );
-                }
-            }
+    // parsed whole on the UI thread before recovery can run. The bound lives
+    // in platform_fs so desktop and web share one implementation.
+    const MAX_TRACES_BYTES: usize = 64 * 1024 * 1024;
+    let raw = match crate::platform_fs::read_bounded(path, MAX_TRACES_BYTES) {
+        Ok(raw) => raw,
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+            return (
+                PersistedTraces::default(),
+                LoadReport {
+                    malformed: true,
+                    backed_up: false,
+                    blocked: true,
+                },
+            );
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return (PersistedTraces::default(), LoadReport::default());

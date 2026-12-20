@@ -84,6 +84,26 @@ pub fn load() -> (DraftRecovery, String) {
             return (DraftRecovery::None, "null".to_string());
         }
     };
+    #[cfg(target_family = "wasm")]
+    let raw = match crate::platform_fs::read(&path) {
+        Ok(bytes) if bytes.len() <= 65_536 => match String::from_utf8(bytes) {
+            Ok(raw) => raw,
+            Err(_) => return (DraftRecovery::Invalid, "null".to_string()),
+        },
+        Ok(_) => return (DraftRecovery::Invalid, "null".to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return (DraftRecovery::None, "null".to_string());
+        }
+        Err(error) => {
+            crate::diagnostics::record(
+                crate::diagnostics::Level::Error,
+                "draft",
+                format!("Failed to read editor draft: {error}"),
+            );
+            return (DraftRecovery::Invalid, "null".to_string());
+        }
+    };
+    #[cfg(not(target_family = "wasm"))]
     let raw = {
         use std::io::Read as _;
         let file = match std::fs::File::open(&path) {
@@ -131,6 +151,20 @@ pub fn load() -> (DraftRecovery, String) {
 
 pub fn write_value(value: &str) -> Result<(), String> {
     let path = draft_path()?;
+    #[cfg(target_family = "wasm")]
+    {
+        if value == "null" {
+            return match crate::platform_fs::remove(&path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(format!("Failed to clear editor draft: {error}")),
+            };
+        }
+        return crate::platform_fs::write(&path, value.as_bytes())
+            .map_err(|error| format!("Failed to save editor draft: {error}"));
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("Failed to create data dir: {error}"))?;
@@ -144,6 +178,7 @@ pub fn write_value(value: &str) -> Result<(), String> {
         return Ok(());
     }
     crate::fsutil::atomic_write(&path, value.as_bytes())
+    }
 }
 
 #[cfg(test)]

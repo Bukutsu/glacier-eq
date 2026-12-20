@@ -31,8 +31,8 @@ impl AtomicFile {
         fs::create_dir_all(parent)
             .map_err(|error| format!("Failed to create {}: {error}", parent.display()))?;
         for _ in 0..32 {
-            let nonce = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            let nonce = crate::clock::SystemTime::now()
+                .duration_since(crate::clock::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
             let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
@@ -126,9 +126,15 @@ impl Drop for AtomicFile {
 }
 
 pub fn atomic_write(path: &Path, contents: &[u8]) -> Result<(), String> {
-    let mut file = AtomicFile::create(path, ".glacier-eq-atomic-")?;
-    file.write_all(contents)?;
-    file.commit(false)
+    #[cfg(target_family = "wasm")]
+    return crate::platform_fs::write(path, contents)
+        .map_err(|error| format!("Failed to write {}: {error}", path.display()));
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let mut file = AtomicFile::create(path, ".glacier-eq-atomic-")?;
+        file.write_all(contents)?;
+        file.commit(false)
+    }
 }
 
 #[cfg(test)]
@@ -140,8 +146,8 @@ mod tests {
         let directory = std::env::temp_dir().join(format!(
             "glacier-eq-fsutil-test-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            crate::clock::SystemTime::now()
+                .duration_since(crate::clock::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));

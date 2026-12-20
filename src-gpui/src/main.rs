@@ -6,6 +6,7 @@
 //! Scope: desktop-only GPUI port (Linux/Windows); web and Android stay on Tauri.
 
 mod app;
+mod clock;
 mod dac_filter;
 mod design;
 mod device_flow;
@@ -18,6 +19,9 @@ mod hardware;
 #[cfg(test)]
 mod headless_tests;
 mod i18n;
+mod platform_fs;
+// Reads the Tauri webview's SQLite localStorage: desktop only.
+#[cfg(not(target_family = "wasm"))]
 mod legacy_import;
 mod online_db;
 mod settings;
@@ -27,6 +31,8 @@ mod theme;
 mod themes;
 mod traces_persist;
 mod updater;
+#[cfg(target_family = "wasm")]
+mod web_storage;
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
@@ -34,6 +40,8 @@ use gpui_kit::*;
 const APP_ID: &str = "com.bukutsu.glaciereq";
 
 fn main() {
+    #[cfg(target_family = "wasm")]
+    gpui_kit::platform::web_init();
     diagnostics::install_panic_hook();
     diagnostics::install_core_logger();
     diagnostics::enable_file_log();
@@ -59,11 +67,40 @@ fn main() {
             );
         }
     }
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::AllAssets)
+    let application = {
+        #[cfg(target_family = "wasm")]
+        {
+            gpui_kit::platform::application_with_web_backend(
+                gpui_kit::platform::WebBackendPreference::WebGl,
+            )
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            gpui_kit::application()
+        }
+    };
+    application
+        .with_assets({
+                #[cfg(target_family = "wasm")]
+                {
+                    let origin = web_sys::window()
+                        .and_then(|window| window.location().origin().ok())
+                        .unwrap_or_default();
+                    gpui_kit::assets::AllAssets::new(origin)
+                }
+                #[cfg(not(target_family = "wasm"))]
+                { gpui_kit::assets::AllAssets }
+            })
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx| {
             gpui_kit::init(cx);
+            // Browsers expose no system fonts; register one for the web spike.
+            #[cfg(target_family = "wasm")]
+            cx.text_system()
+                .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
+                    "../assets/fonts/DejaVuSans.ttf"
+                ))])
+                .expect("font registration");
             theme::load_theme_registry(cx);
             let settings = settings::AppSettings::load();
 

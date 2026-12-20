@@ -567,6 +567,9 @@ impl GlacierApp {
     }
 
     pub(super) fn scan_sim_devices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Browsers only show the WebHID chooser during the click itself.
+        #[cfg(target_family = "wasm")]
+        crate::hardware::request_web_hid_devices();
         self.run_background_task(
             window,
             cx,
@@ -1041,22 +1044,27 @@ impl GlacierApp {
             })
             .map_or(self.editor_revision, |target| target.expected_revision);
         let identity_for_done = identity.clone();
+        let op_progress = self.begin_op_progress(cx);
+        let op_progress_done = op_progress.clone();
         self.run_hardware_task(
             window,
             cx,
-            move || -> Result<RealConnectData, RealConnectFailure> {
-                crate::hardware::probe(&identity).map_err(RealConnectFailure::Probe)?;
+            move || async move {
+                crate::hardware::probe(&identity).await.map_err(RealConnectFailure::Probe)?;
                 let raw = if hardware_eq && auto_pull {
-                    Some(crate::hardware::read_eq(&identity).map_err(RealConnectFailure::Read)?)
+                    Some(
+                        crate::hardware::read_eq(&identity, Some(op_progress.clone())).await
+                            .map_err(RealConnectFailure::Read)?,
+                    )
                 } else {
                     None
                 };
-                let utility = crate::hardware::utility_status(&identity);
-                let (firmware, firmware_error) = match crate::hardware::firmware_version(&identity)
-                {
-                    Ok(version) => (version, false),
-                    Err(_) => (None, true),
-                };
+                let utility = crate::hardware::utility_status(&identity).await;
+                let (firmware, firmware_error) =
+                    match crate::hardware::firmware_version(&identity).await {
+                        Ok(version) => (version, false),
+                        Err(_) => (None, true),
+                    };
                 Ok(RealConnectData {
                     raw,
                     utility,
@@ -1065,6 +1073,7 @@ impl GlacierApp {
                 })
             },
             move |this, result, window, cx| {
+                this.end_op_progress(&op_progress_done, cx);
                 this.finish_real_connect(&identity_for_done, expected_revision, result, window, cx);
             },
         );
@@ -1460,11 +1469,14 @@ impl GlacierApp {
             let identity = crate::hardware::DeviceIdentity::from_device(&device);
             let identity_done = identity.clone();
             let generation = self.connection_generation;
+            let op_progress = self.begin_op_progress(cx);
+            let op_progress_done = op_progress.clone();
             self.run_hardware_task(
                 window,
                 cx,
-                move || crate::hardware::read_eq(&identity),
+                move || async move { crate::hardware::read_eq(&identity, Some(op_progress.clone())).await },
                 move |this, result, window, cx| {
+                    this.end_op_progress(&op_progress_done, cx);
                     if !this.is_current_real(&identity_done, generation) {
                         return;
                     }
@@ -1657,19 +1669,23 @@ impl GlacierApp {
             let skip_verification = self.settings.skip_push_verification;
             let melody_slot = bank.and_then(|(slot, melody)| melody.then_some(slot));
             let fiio_slot = bank.and_then(|(slot, melody)| (!melody).then_some(slot));
+            let op_progress = self.begin_op_progress(cx);
+            let op_progress_done = op_progress.clone();
             self.run_hardware_task(
                 window,
                 cx,
-                move || {
+                move || async move {
                     crate::hardware::persistent_push(
                         &identity,
                         snapshot,
                         skip_verification,
                         melody_slot,
                         fiio_slot,
-                    )
+                        Some(op_progress.clone()),
+                    ).await
                 },
                 move |this, result, window, cx| {
+                    this.end_op_progress(&op_progress_done, cx);
                     if !this.is_current_real(&identity_done, generation) {
                         return;
                     }
@@ -1832,7 +1848,7 @@ impl GlacierApp {
         self.run_hardware_task(
             window,
             cx,
-            move || crate::hardware::utility_status(&identity),
+            move || async move { crate::hardware::utility_status(&identity).await },
             move |this, result, window, cx| {
                 this.finish_utility_update(&identity_done, generation, result, window, cx);
             },
@@ -1889,7 +1905,7 @@ impl GlacierApp {
             self.run_hardware_task(
                 window,
                 cx,
-                move || crate::hardware::set_filter_mode(&identity, &mode),
+                move || async move { crate::hardware::set_filter_mode(&identity, &mode).await },
                 move |this, result, window, cx| {
                     this.finish_utility_update(&identity_done, generation, result, window, cx);
                 },
@@ -1923,7 +1939,7 @@ impl GlacierApp {
             self.run_hardware_task(
                 window,
                 cx,
-                move || crate::hardware::set_amp_mode(&identity, class_ab),
+                move || async move { crate::hardware::set_amp_mode(&identity, class_ab).await },
                 move |this, result, window, cx| {
                     this.finish_utility_update(&identity_done, generation, result, window, cx);
                 },
@@ -1957,7 +1973,7 @@ impl GlacierApp {
             self.run_hardware_task(
                 window,
                 cx,
-                move || crate::hardware::set_gain_mode(&identity, high),
+                move || async move { crate::hardware::set_gain_mode(&identity, high).await },
                 move |this, result, window, cx| {
                     this.finish_utility_update(&identity_done, generation, result, window, cx);
                 },
@@ -1991,7 +2007,7 @@ impl GlacierApp {
             self.run_hardware_task(
                 window,
                 cx,
-                move || crate::hardware::set_balance(&identity, balance as i8),
+                move || async move { crate::hardware::set_balance(&identity, balance as i8).await },
                 move |this, result, window, cx| {
                     this.finish_utility_update(&identity_done, generation, result, window, cx);
                 },
@@ -2025,7 +2041,7 @@ impl GlacierApp {
             self.run_hardware_task(
                 window,
                 cx,
-                move || crate::hardware::set_mic_volume(&identity, volume as i8),
+                move || async move { crate::hardware::set_mic_volume(&identity, volume as i8).await },
                 move |this, result, window, cx| {
                     this.finish_utility_update(&identity_done, generation, result, window, cx);
                 },
@@ -2138,16 +2154,16 @@ impl GlacierApp {
             self.run_hardware_task(
                 window,
                 cx,
-                move || -> Result<ResetEqOutcome, String> {
-                    let restarts = crate::hardware::reset_eq(&identity, melody_slot, fiio_slot)?;
+                move || async move {
+                    let restarts = crate::hardware::reset_eq(&identity, melody_slot, fiio_slot).await?;
                     if restarts {
-                        return Ok(ResetEqOutcome {
+                        return Ok::<ResetEqOutcome, String>(ResetEqOutcome {
                             restarts: true,
                             read: None,
                         });
                     }
-                    let read = crate::hardware::read_eq(&identity).ok();
-                    Ok(ResetEqOutcome {
+                    let read = crate::hardware::read_eq(&identity, None).await.ok();
+                    Ok::<ResetEqOutcome, String>(ResetEqOutcome {
                         restarts: false,
                         read,
                     })
@@ -2241,7 +2257,7 @@ impl GlacierApp {
             self.run_hardware_task(
                 window,
                 cx,
-                move || crate::hardware::reset_controls(&identity),
+                move || async move { crate::hardware::reset_controls(&identity).await },
                 move |this, result, window, cx| {
                     if !this.is_current_real(&identity_done, generation) {
                         return;
@@ -2306,11 +2322,11 @@ impl GlacierApp {
             self.run_hardware_task(
                 window,
                 cx,
-                move || -> Result<FactoryResetOutcome, String> {
-                    crate::hardware::factory_reset(&identity)?;
-                    let utility = crate::hardware::utility_status(&identity).ok();
-                    let read = crate::hardware::read_eq(&identity);
-                    Ok(FactoryResetOutcome { utility, read })
+                move || async move {
+                    crate::hardware::factory_reset(&identity).await?;
+                    let utility = crate::hardware::utility_status(&identity).await.ok();
+                    let read = crate::hardware::read_eq(&identity, None).await;
+                    Ok::<FactoryResetOutcome, String>(FactoryResetOutcome { utility, read })
                 },
                 move |this, result, window, cx| {
                     if !this.is_current_real(&identity_done, generation) {

@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use base64::Engine as _;
+#[cfg(not(target_family = "wasm"))]
 use minisign_verify::{PublicKey, Signature};
 use semver::Version;
 use serde_json::Value;
@@ -301,6 +302,7 @@ fn parse_update_response(
     }))
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub fn check_for_update(
     kind: UpdateKind,
     current_version: &str,
@@ -342,7 +344,15 @@ pub fn check_for_update(
         String::from_utf8(body).map_err(|error| format!("Update feed is not UTF-8: {error}"))?;
     parse_update_response(&body, kind, current_version)
 }
+#[cfg(target_family = "wasm")]
+pub fn check_for_update(
+    _kind: UpdateKind,
+    _current_version: &str,
+) -> Result<Option<AvailableUpdate>, String> {
+    Err("Updates are not available in the browser".to_string())
+}
 
+#[cfg(not(target_family = "wasm"))]
 fn validate_update_url(url: &str) -> Result<String, String> {
     let parsed: ureq::http::Uri = url
         .parse()
@@ -352,6 +362,13 @@ fn validate_update_url(url: &str) -> Result<String, String> {
     }
     if parsed.host().is_none() {
         return Err("Update URL is missing a host".to_string());
+    }
+    Ok(url.to_string())
+}
+#[cfg(target_family = "wasm")]
+fn validate_update_url(url: &str) -> Result<String, String> {
+    if !url.starts_with("https://") || url.len() <= "https://".len() {
+        return Err("Update downloads require HTTPS".to_string());
     }
     Ok(url.to_string())
 }
@@ -384,6 +401,7 @@ fn artifact_path(update: &AvailableUpdate) -> Result<PathBuf, String> {
     Ok(updates_dir()?.join(safe))
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn decode_update_signature(update: &AvailableUpdate) -> Result<(Signature, PublicKey), String> {
     let expected_file = artifact_file_name(update)?;
     let signature_text = base64::engine::general_purpose::STANDARD
@@ -397,6 +415,10 @@ fn decode_update_signature(update: &AvailableUpdate) -> Result<(Signature, Publi
     let public_key = PublicKey::from_base64(UPDATE_PUBLIC_KEY)
         .map_err(|error| format!("Invalid update public key: {error}"))?;
     Ok((signature, public_key))
+}
+#[cfg(target_family = "wasm")]
+fn decode_update_signature(_update: &AvailableUpdate) -> Result<((), ()), String> {
+    Err("Updates are not available in the browser".to_string())
 }
 
 fn verify_trusted_comment(
@@ -428,6 +450,7 @@ fn verify_trusted_comment(
     Ok(())
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn verify_artifact_reader<R: Read>(
     reader: &mut R,
     signature: &Signature,
@@ -450,7 +473,16 @@ fn verify_artifact_reader<R: Read>(
         .finalize()
         .map_err(|error| format!("Update signature verification failed: {error}"))
 }
+#[cfg(target_family = "wasm")]
+fn verify_artifact_reader<R: Read>(
+    _reader: &mut R,
+    _signature: &(),
+    _public_key: &(),
+) -> Result<(), String> {
+    Err("Updates are not available in the browser".to_string())
+}
 
+#[cfg(not(target_family = "wasm"))]
 pub fn download_update(
     update: &AvailableUpdate,
     progress: &UpdateProgress,
@@ -508,6 +540,13 @@ pub fn download_update(
     progress.received.store(received, Ordering::Relaxed);
     progress.total.store(received, Ordering::Relaxed);
     Ok(destination)
+}
+#[cfg(target_family = "wasm")]
+pub fn download_update(
+    _update: &AvailableUpdate,
+    _progress: &UpdateProgress,
+) -> Result<PathBuf, String> {
+    Err("Updates are not available in the browser".to_string())
 }
 
 /// Installs a verified update and restarts the app. Re-verifies the artifact

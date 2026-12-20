@@ -25,7 +25,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use crate::clock::{Duration, Instant};
 
 use glacier_core::eq::iir_math::EqResponseModel;
 use glacier_core::profiles::StoredProfile;
@@ -604,7 +604,8 @@ impl GlacierApp {
         .detach();
     }
 
-    pub(super) fn run_hardware_task<T, F, D>(
+    #[cfg(not(target_family = "wasm"))]
+    pub(super) fn run_hardware_task<T, Fut, F, D>(
         &mut self,
         _window: &mut Window,
         cx: &mut Context<Self>,
@@ -612,7 +613,24 @@ impl GlacierApp {
         done: D,
     ) where
         T: Send + 'static,
-        F: FnOnce() -> T + Send + 'static,
+        Fut: std::future::Future<Output = T> + Send + 'static,
+        F: FnOnce() -> Fut + Send + 'static,
+        D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+    {
+        let _ = self.spawn_hardware_task(cx, work, done);
+    }
+
+    #[cfg(target_family = "wasm")]
+    pub(super) fn run_hardware_task<T, Fut, F, D>(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+        work: F,
+        done: D,
+    ) where
+        T: 'static,
+        Fut: std::future::Future<Output = T> + 'static,
+        F: FnOnce() -> Fut + 'static,
         D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
     {
         let _ = self.spawn_hardware_task(cx, work, done);
@@ -628,23 +646,65 @@ impl GlacierApp {
         F: FnOnce() -> T + Send + 'static,
         D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
     {
-        let handle = self.window_handle;
         let task = cx.background_executor().spawn(async move { work() });
         cx.spawn(async move |this, cx| {
             let result = task.await;
-            cx.update(|app| {
-                let _ = app.update_window(handle, |_, window, cx| {
-                    let _ = this.update(cx, |this, cx| {
-                        done(this, result, window, cx);
-                        cx.notify();
-                    });
-                });
+            // One entity update: never reacquire the App inside an update.
+            let _ = this.update_in(cx, |this, window, cx| {
+                done(this, result, window, cx);
+                cx.notify();
             });
         })
         .detach();
     }
 
-    pub(super) fn spawn_hardware_task<T, F, D>(
+    #[cfg(not(target_family = "wasm"))]
+    pub(super) fn spawn_background_task_async<T, Fut, F, D>(
+        &mut self,
+        cx: &mut Context<Self>,
+        work: F,
+        done: D,
+    ) where
+        T: Send + 'static,
+        Fut: std::future::Future<Output = T> + Send + 'static,
+        F: FnOnce() -> Fut + Send + 'static,
+        D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+    {
+        let task = cx.background_executor().spawn(async move { work().await });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                done(this, result, window, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    #[cfg(target_family = "wasm")]
+    pub(super) fn spawn_background_task_async<T, Fut, F, D>(
+        &mut self,
+        cx: &mut Context<Self>,
+        work: F,
+        done: D,
+    ) where
+        T: 'static,
+        Fut: std::future::Future<Output = T> + 'static,
+        F: FnOnce() -> Fut + 'static,
+        D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+    {
+        cx.spawn(async move |this, cx| {
+            let result = work().await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                done(this, result, window, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(super) fn spawn_hardware_task<T, Fut, F, D>(
         &mut self,
         cx: &mut Context<Self>,
         work: F,
@@ -652,32 +712,53 @@ impl GlacierApp {
     ) -> bool
     where
         T: Send + 'static,
-        F: FnOnce() -> T + Send + 'static,
+        Fut: std::future::Future<Output = T> + Send + 'static,
+        F: FnOnce() -> Fut + Send + 'static,
         D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
     {
         if self.hardware_busy {
             return false;
         }
         self.hardware_busy = true;
-        // Every hardware operation gets a progress sink: core session
-        // callbacks report into it and the poller drives the header bar.
-        let op_progress = self.begin_op_progress(cx);
-        crate::hardware::install_op_progress(op_progress.clone());
-        let op_progress_done = op_progress.clone();
-        let handle = self.window_handle;
-        let task = cx.background_executor().spawn(async move { work() });
+        let task = cx.background_executor().spawn(async move { work().await });
         cx.spawn(async move |this, cx| {
             let result = task.await;
-            cx.update(|app| {
-                let _ = app.update_window(handle, |_, window, cx| {
-                    let _ = this.update(cx, |this, cx| {
-                        this.hardware_busy = false;
-                        crate::hardware::clear_op_progress(&op_progress_done);
-                        this.end_op_progress(&op_progress_done, cx);
-                        done(this, result, window, cx);
-                        cx.notify();
-                    });
-                });
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.hardware_busy = false;
+                done(this, result, window, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+        true
+    }
+
+    // WebHID futures are not Send, so browser hardware work runs on the
+    // foreground executor instead of the background one.
+    #[cfg(target_family = "wasm")]
+    pub(super) fn spawn_hardware_task<T, Fut, F, D>(
+        &mut self,
+        cx: &mut Context<Self>,
+        work: F,
+        done: D,
+    ) -> bool
+    where
+        T: 'static,
+        Fut: std::future::Future<Output = T> + 'static,
+        F: FnOnce() -> Fut + 'static,
+        D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+    {
+        if self.hardware_busy {
+            return false;
+        }
+        self.hardware_busy = true;
+        cx.spawn(async move |this, cx| {
+            let result = work().await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.hardware_busy = false;
+                done(this, result, window, cx);
+                cx.notify();
             });
         })
         .detach();
@@ -862,6 +943,7 @@ impl GlacierApp {
                 .step(1.0)
                 .default_value(5.0)
         });
+        #[cfg(not(target_family = "wasm"))]
         crate::legacy_import::migrate(&mut settings);
         let (draft_recovery, draft_last_value) = draft::load();
         let profiles = profiles_view::load_profile_list().unwrap_or_else(|error| {
@@ -1874,10 +1956,24 @@ impl GlacierApp {
             this.show_toast(message, ToastKind::Error, cx);
         }
         if !cx.is_test() {
-            this.start_initial_device_scan(window, cx);
-            this.start_device_poll(cx);
-            this.start_idle_reclaim(cx);
+            #[cfg(not(target_family = "wasm"))]
+            {
+                this.start_initial_device_scan(window, cx);
+                this.start_device_poll(cx);
+                this.start_idle_reclaim(cx);
+            }
         }
+        // gpui-kit's wasm asset source fetches icons on demand and has no
+        // completion signal, so the first frame can draw before they arrive.
+        // Repaint once after startup; desktop assets are embedded and instant.
+        #[cfg(target_family = "wasm")]
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(600))
+                .await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
         this.check_update_on_launch(cx);
         this
     }
@@ -2889,7 +2985,7 @@ impl GlacierApp {
         self.run_hardware_task(
             window,
             cx,
-            settings::install_udev_rules,
+            move || async move { settings::install_udev_rules() },
             |this, result, window, cx| {
                 this.refresh_udev_status();
                 this.udev_note = Some(match result {
@@ -2927,7 +3023,7 @@ impl GlacierApp {
         self.run_hardware_task(
             window,
             cx,
-            settings::uninstall_udev_rules,
+            move || async move { settings::uninstall_udev_rules() },
             |this, result, _window, cx| {
                 this.refresh_udev_status();
                 this.udev_note = Some(match result {

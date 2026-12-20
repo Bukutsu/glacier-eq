@@ -188,7 +188,7 @@ impl GlacierApp {
             let bypassed_write = bypassed.clone();
             let started = self.spawn_hardware_task(
                 cx,
-                move || crate::hardware::live_apply(&identity, bypassed_write, melody_slot),
+                move || async move { crate::hardware::live_apply(&identity, bypassed_write, melody_slot).await },
                 move |this, result, window, cx| {
                     if !this.is_current_real(&identity_done, generation) {
                         return;
@@ -264,7 +264,7 @@ impl GlacierApp {
                 scope.and_then(|(is_melody, bank)| if is_melody { bank } else { None });
             let started = self.spawn_hardware_task(
                 cx,
-                move || crate::hardware::live_apply(&identity, restore, melody_slot),
+                move || async move { crate::hardware::live_apply(&identity, restore, melody_slot).await },
                 move |this, result, _window, cx| {
                     if !this.is_current_real(&identity_done, generation) {
                         return;
@@ -329,8 +329,8 @@ impl GlacierApp {
             let melody_slot = if is_melody { bank } else { None };
             let started = self.spawn_hardware_task(
                 cx,
-                move || -> Result<(PEQData, Vec<String>), String> {
-                    crate::hardware::live_apply(&identity, peq, melody_slot)
+                move || async move {
+                    crate::hardware::live_apply(&identity, peq, melody_slot).await
                 },
                 move |this, result, window, cx| {
                     if !this.is_current_real(&identity_for_done, connection_generation) {
@@ -523,18 +523,22 @@ impl GlacierApp {
             None
         };
         self.live_apply_saving = true;
+        let op_progress = self.begin_op_progress(cx);
+        let op_progress_done = op_progress.clone();
         let started = self.spawn_hardware_task(
             cx,
-            move || -> Result<crate::hardware::PushOutcome, String> {
+            move || async move {
                 crate::hardware::persistent_push(
                     &identity,
                     snapshot_for_work,
                     skip_verification,
                     None,
                     fiio_slot,
-                )
+                    Some(op_progress.clone()),
+                ).await
             },
             move |this, result, window, cx| {
+                this.end_op_progress(&op_progress_done, cx);
                 if !this.is_current_real(&identity_for_done, connection_generation) {
                     this.live_apply_saving = false;
                     return;
