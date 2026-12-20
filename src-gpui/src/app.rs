@@ -410,8 +410,8 @@ pub struct GlacierApp {
     compare_pending_end: bool,
     compare_focus: FocusHandle,
     debug_auto_discard: bool,
-    op_progress: Option<std::sync::Arc<crate::hardware::OpProgress>>,
-    op_progress_text: Option<(String, f32)>,
+    pub(super) op_progress: Option<std::sync::Arc<crate::hardware::OpProgress>>,
+    pub(super) op_progress_text: Option<(String, f32)>,
     graph_hover: Option<(usize, Point<Pixels>)>,
     udev_status: settings::UdevStatus,
     udev_note: Option<String>,
@@ -5309,6 +5309,7 @@ impl GlacierApp {
         };
         v_flex()
             .id("header-progress")
+            .test_support()
             .absolute()
             .bottom(px(0.))
             .left(px(0.))

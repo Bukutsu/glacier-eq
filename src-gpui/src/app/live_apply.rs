@@ -514,8 +514,6 @@ impl GlacierApp {
             None
         };
         self.live_apply_saving = true;
-        let op_progress = self.begin_op_progress(cx);
-        let op_progress_done = op_progress.clone();
         let started = self.spawn_hardware_task(
             cx,
             move || async move {
@@ -529,7 +527,6 @@ impl GlacierApp {
                 ).await
             },
             move |this, result, window, cx| {
-                this.end_op_progress(&op_progress_done, cx);
                 if !this.is_current_real(&identity_for_done, connection_generation) {
                     this.live_apply_saving = false;
                     return;

@@ -279,6 +279,38 @@ fn headless_inner(cx: &mut TestAppContext) {
         );
     }
 
+    // With an operation in progress the 2px progress bar overlays the
+    // header bottom without displacing the toolbar.
+    vcx.update(|window, app| {
+        app.update_entity(&entity, |app, _| {
+            app.op_progress = Some(std::sync::Arc::new(crate::hardware::OpProgress::new()));
+            app.op_progress_text = Some(("Writing band 1/10…".to_string(), 0.1));
+        });
+        window.refresh();
+    });
+    draw(&mut vcx);
+    let (progress_bounds, busy_connect_right) = vcx.update(|window, app| {
+        window.render_frame(app);
+        let progress = window.try_find("header-progress").map(|s| s.bounds());
+        let connect = window.try_find("connect-dac").map(|s| s.bounds());
+        app.update_entity(&entity, |app, _| {
+            app.op_progress = None;
+            app.op_progress_text = None;
+        });
+        (progress, connect)
+    });
+    let progress_bounds = progress_bounds.expect("progress bar should render while busy");
+    assert!(
+        progress_bounds.size.width > px(900.) && progress_bounds.size.height <= px(2.),
+        "progress bar should span the header bottom, got {progress_bounds:?}"
+    );
+    if let Some(bounds) = busy_connect_right {
+        assert!(
+            bounds.right() > px(1160.),
+            "progress bar must not displace the toolbar, got {bounds:?}"
+        );
+    }
+
     // Preamp slider starts hidden (auto mode); toggle expands it.
     let collapsed = vcx.update(|window, app| {
         window.render_frame(app);
