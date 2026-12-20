@@ -2077,6 +2077,18 @@ impl GlacierApp {
         if !primary {
             return false;
         }
+        // A pending numeric draft must be valid and committed before a
+        // shortcut snapshots or replaces editor state (TS flushes the
+        // spinbutton first; invalid text cancels the action).
+        if let Some(field) = self.input_edit
+            && matches!(key, "s" | "r" | "enter")
+        {
+            let text = self.input_text(field, cx);
+            if parse_numeric_input(&text).is_none() {
+                return true;
+            }
+            self.input_edit = None;
+        }
         let editing_text = self.input_edit.is_some() || self.text_input_focused(window, cx);
         let overlay_open = self.curves_popover_open || self.draft_popover_open;
         if overlay_open && !editing_text && matches!(key, "z" | "y") {
@@ -3437,12 +3449,9 @@ impl GlacierApp {
         match event {
             InputEvent::Change => {
                 let text = self.input_text(field, cx);
-                let Ok(parsed) = text.trim().parse::<f64>() else {
+                let Some(parsed) = parse_numeric_input(&text) else {
                     return;
                 };
-                if !parsed.is_finite() {
-                    return;
-                }
                 if self.input_edit != Some(field) {
                     self.input_edit = Some(field);
                     self.push_undo_snapshot();
@@ -7095,6 +7104,20 @@ impl GlacierApp {
             )
             .into_any_element()
     }
+}
+
+/// Numeric field text: accepts a decimal comma like the TS parser.
+fn parse_numeric_input(text: &str) -> Option<f64> {
+    let trimmed = text.trim();
+    let normalized = if trimmed.contains(',') && !trimmed.contains('.') {
+        trimmed.replace(',', ".")
+    } else {
+        trimmed.to_string()
+    };
+    normalized
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite())
 }
 
 fn round2(value: f64) -> f64 {

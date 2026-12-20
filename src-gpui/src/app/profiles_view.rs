@@ -201,6 +201,14 @@ fn save_profile_store(name: &str, peq: &PEQData) -> Result<(), String> {
     store.save(name, peq)
 }
 
+/// Create a new profile atomically. `Ok(false)` means the identity already
+/// exists (possibly created after the library snapshot by another writer),
+/// so the caller must ask before overwriting.
+fn create_profile_store(name: &str, peq: &PEQData) -> Result<bool, String> {
+    let store = profile_store()?;
+    store.save_if_absent(name, peq)
+}
+
 fn sanitized_export_name(name: &str) -> String {
     let filtered: String = name
         .chars()
@@ -648,14 +656,21 @@ impl GlacierApp {
         if name.is_empty() || is_reserved_profile_name(&name) {
             return;
         }
-        if let Err(error) = save_profile_store(&name, &self.peq) {
-            eprintln!("glacier-eq-gpui: failed to save profile: {error}");
-            self.show_toast(
-                self.tr_args("library:profiles.failedToSaveProfile", &[("error", &error)]),
-                ToastKind::Error,
-                cx,
-            );
-            return;
+        match create_profile_store(&name, &self.peq) {
+            Ok(true) => {}
+            Ok(false) => {
+                self.show_toast(self.t("library:profiles.nameTaken"), ToastKind::Error, cx);
+                return;
+            }
+            Err(error) => {
+                eprintln!("glacier-eq-gpui: failed to save profile: {error}");
+                self.show_toast(
+                    self.tr_args("library:profiles.failedToSaveProfile", &[("error", &error)]),
+                    ToastKind::Error,
+                    cx,
+                );
+                return;
+            }
         }
         self.show_toast(
             self.t("library:profiles.profileSaved"),
@@ -995,16 +1010,24 @@ impl GlacierApp {
         if name.is_empty() || is_reserved_profile_name(&name) {
             return;
         }
-        if let Err(error) = save_profile_store(&name, &import.peq) {
-            crate::diagnostics::record(
-                crate::diagnostics::Level::Error,
-                "profiles",
-                format!("Failed to save imported profile: {error}"),
-            );
-            let message =
-                self.tr_args("library:profiles.failedToSaveProfile", &[("error", &error)]);
-            self.show_toast(message, ToastKind::Error, cx);
-            return;
+        match create_profile_store(&name, &import.peq) {
+            Ok(true) => {}
+            Ok(false) => {
+                let message = self.tr_args("library:profiles.overwriteWarning", &[("name", &name)]);
+                self.show_toast(message, ToastKind::Error, cx);
+                return;
+            }
+            Err(error) => {
+                crate::diagnostics::record(
+                    crate::diagnostics::Level::Error,
+                    "profiles",
+                    format!("Failed to save imported profile: {error}"),
+                );
+                let message =
+                    self.tr_args("library:profiles.failedToSaveProfile", &[("error", &error)]);
+                self.show_toast(message, ToastKind::Error, cx);
+                return;
+            }
         }
         match load_profile_list() {
             Ok(list) => self.profiles = list,

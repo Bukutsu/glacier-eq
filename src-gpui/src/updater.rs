@@ -439,8 +439,13 @@ fn verify_trusted_comment(
             return Err("Update signature contains duplicate version metadata".to_string());
         }
     }
-    if file != Some(expected_file) || version != Some(expected_version) {
-        return Err("Update signature does not match the artifact name or version".to_string());
+    if file != Some(expected_file) {
+        return Err("Update signature does not match the artifact name".to_string());
+    }
+    // tauri-cli's signer emits only timestamp/file tokens; when a version
+    // token is present it must still agree with the feed.
+    if version.is_some_and(|version| version != expected_version) {
+        return Err("Update signature does not match the version".to_string());
     }
     Ok(())
 }
@@ -662,6 +667,10 @@ mod tests {
         assert!(verify_trusted_comment(comment, "Glacier-EQ.AppImage", "1.2.3").is_ok());
         assert!(verify_trusted_comment(comment, "Other.AppImage", "1.2.3").is_err());
         assert!(verify_trusted_comment(comment, "Glacier-EQ.AppImage", "1.2.30").is_err());
+        // tauri-cli signer output: timestamp + file only.
+        let tauri = "timestamp:1700000000\tfile:Glacier-EQ.AppImage";
+        assert!(verify_trusted_comment(tauri, "Glacier-EQ.AppImage", "1.2.3").is_ok());
+        assert!(verify_trusted_comment(tauri, "Other.AppImage", "1.2.3").is_err());
         assert!(
             verify_trusted_comment(
                 "file:Glacier-EQ.AppImage file:Other version:1.2.3",
