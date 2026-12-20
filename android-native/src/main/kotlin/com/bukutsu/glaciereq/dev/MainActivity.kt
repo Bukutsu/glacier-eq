@@ -118,6 +118,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     var tab by rememberSaveable { mutableStateOf("eq") }
     var lastMainTab by rememberSaveable { mutableStateOf("eq") }
     var tuningFrom by rememberSaveable { mutableStateOf("library") }
+    var tuningStartSearch by rememberSaveable { mutableStateOf(false) }
     var catalogFrom by rememberSaveable { mutableStateOf("device") }
     var importRequest by rememberSaveable { mutableIntStateOfCompat(0) }
     var pasteRequest by rememberSaveable { mutableIntStateOfCompat(0) }
@@ -352,6 +353,11 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                         editor = editor,
                         bottomInset = bottomInset,
                         resetCounter = resetCounter,
+                        onOpenTuningSearch = {
+                            tuningFrom = "eq"
+                            tuningStartSearch = true
+                            tab = "tuning"
+                        },
                     )
                 }
             }
@@ -375,6 +381,8 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                     editor = editor,
                     onBack = { tab = tuningFrom },
                     onUseInEditor = { selectMain("eq") },
+                    startInSearch = tuningStartSearch,
+                    onConsumeStartSearch = { tuningStartSearch = false },
                 )
             }
         } else if (wideWindow) {

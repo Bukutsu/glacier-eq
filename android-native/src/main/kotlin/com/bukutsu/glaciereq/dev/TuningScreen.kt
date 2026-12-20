@@ -83,7 +83,10 @@ private fun normalizeAt1k(points: List<Pair<Double, Double>>): List<Pair<Double,
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit, onUseInEditor: () -> Unit) {
+internal fun TuningScreen(
+    usb: UsbModel, editor: EditorModel, onBack: () -> Unit, onUseInEditor: () -> Unit,
+    startInSearch: Boolean = false, onConsumeStartSearch: () -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dac = usb.current?.dac
@@ -274,6 +277,12 @@ internal fun TuningScreen(usb: UsbModel, editor: EditorModel, onBack: () -> Unit
 
     val tuningScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     var showSearch by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(startInSearch) {
+        if (startInSearch) {
+            showSearch = true
+            onConsumeStartSearch()
+        }
+    }
     val tuningSnackbar = remember { SnackbarHostState() }
     LaunchedEffect(editor.message) {
         if (editor.message.isNotEmpty()) {

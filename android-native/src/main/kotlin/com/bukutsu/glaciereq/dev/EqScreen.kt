@@ -54,6 +54,7 @@ import org.json.JSONObject
 internal fun EqScreen(
     usb: UsbModel, editor: EditorModel, bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     resetCounter: Int = 0,
+    onOpenTuningSearch: () -> Unit = {},
 ) {
     val settings = AppStores.settingsOrNull()
     val inspectorScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
@@ -611,13 +612,20 @@ internal fun EqScreen(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { importKind = CurveKind.MEASUREMENT; importFile() }) {
-                            Text(appString(R.string.add_measurement_file))
-                        }
-                        OutlinedButton(onClick = { importKind = CurveKind.TARGET; importFile() }) {
-                            Text(appString(R.string.add_target_file))
-                        }
+                    // Measurements come from the search screen, which also owns
+                    // the online database download (as in the original modal).
+                    OutlinedButton(
+                        onClick = { curvesDialog = false; onOpenTuningSearch() },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(appString(R.string.add_measurement_file))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { importKind = CurveKind.TARGET; importFile() },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(appString(R.string.add_target_file))
                     }
                 }
             },
