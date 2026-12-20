@@ -18,6 +18,16 @@ import java.util.Locale
 internal class GlacierApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Before the stores read their preferences: the release build upgrades
+        // the shipping Tauri app in place, and its data is imported once.
+        runCatching {
+            LegacyMigration.run(
+                this,
+                getSharedPreferences("glacier", MODE_PRIVATE),
+                ProfileStore(filesDir),
+                AppStores.core,
+            )?.let { AppStores.log("info", "migration", it) }
+        }
         AppStores.init(this)
     }
 }
@@ -189,6 +199,10 @@ internal class LogStore {
 internal data class StoredProfile(val name: String, val modified: Long, val json: String)
 
 internal class ProfileStore(private val dir: File) {
+    init {
+        dir.mkdirs()
+    }
+
     private val file get() = File(dir, "profiles.json")
 
     /** True when the stored file could not be read in full. */

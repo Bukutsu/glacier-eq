@@ -57,12 +57,23 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.bukutsu.glaciereq.dev"
+        // Release builds keep the shipping Tauri app's id so they install over
+        // it in place (same signing key required) and can read its data for the
+        // one-time migration. Debug builds add ".dev" and coexist with both.
+        applicationId = "com.bukutsu.glaciereq"
         minSdk = 26
         targetSdk = 36
         ndk.abiFilters += "arm64-v8a"
-        versionCode = 1
-        versionName = "0.1-dev"
+        // Must stay above the shipping APK's versionCode for an in-place upgrade.
+        versionCode = 200100
+        versionName = "0.21.0"
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+        }
     }
 
     sourceSets["main"].apply {
