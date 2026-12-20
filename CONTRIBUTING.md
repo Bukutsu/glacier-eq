@@ -49,7 +49,7 @@ Install Node.js LTS (22.18+ on 22.x, or 24.11+), npm, and Rust stable. Use `npm 
 JavaScript dependencies, including the project's `wasm-pack`.
 
 For Linux native development and workspace Rust checks, install the packages
-used by [CI](./.github/workflows/deploy.yml). On Debian/Ubuntu:
+used by the [release workflow](./.github/workflows/release.yml). On Debian/Ubuntu:
 
 ```sh
 sudo apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
@@ -84,6 +84,21 @@ from `dist-e2e/`, since that build uses Preact instead of React. Device specs
 run only against the dev server, where the simulated DAC exists. Run full
 verification before pushing; the E2E tests do not check types, translations, or Rust.
 
+To build and test the same artifact as [GitHub Pages](./.github/workflows/deploy.yml),
+run these commands from the repository root. You do not need the Linux Tauri
+packages for this path.
+
+```sh
+npm ci
+rustup target add wasm32-unknown-unknown
+npx playwright install chromium
+VITE_BASE_PATH=/glacier-eq/ npm run build:web
+npm run verify:web
+```
+
+`verify:web` runs the unit tests and checks the already built `dist-web/` at
+`/glacier-eq/`, including offline reload. It does not rebuild the artifact.
+
 ### Running the app
 
 - Web: `npm run dev:web` builds WASM and starts Vite at
@@ -93,7 +108,7 @@ verification before pushing; the E2E tests do not check types, translations, or 
 - Production: `npm run build:web` builds the web app. It opens the built app
   in Playwright's Chromium to prerender the first screen, so run
   `npx playwright install chromium` once;
-  `npm run build:desktop` builds only the desktop frontend. Use
+  `npm run build:desktop` builds only the desktop frontend into `dist/`. Use
   `npm run tauri -- build` for native bundles.
 
 `npm run bench:3g` builds the hosted web app and measures a cold and repeat
