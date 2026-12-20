@@ -71,6 +71,7 @@ private fun SimulatedControls(session: Connection) {
             "Reconstruction filter", filterLabels,
             filterModes.indexOf(filterMode).coerceAtLeast(0),
         ) { filterMode = filterModes[it] }
+        FilterModeVisual(filterMode)
         AdaptiveChoice("Amplifier", listOf("Class H", "Class AB"), if (classAb) 1 else 0) {
             classAb = it == 1
         }
@@ -215,6 +216,7 @@ internal fun DeviceControlsSection(
                             JSONObject().put("command", "set_dac_filter_mode").put("mode", filterModes[index]),
                         ) { outcome -> runCatching { utility = JSONObject(outcome) } }
                     }
+                    FilterModeVisual(state.optString("filter_mode"))
                     AdaptiveChoice("Amplifier", listOf("Class H", "Class AB"), if (state.optBoolean("amp_mode_class_ab")) 1 else 0) { index ->
                         usb.executeControl(
                             session,
@@ -301,6 +303,7 @@ internal fun DeviceControlsSection(
                             "Slow, phase compensated", "Non-oversampling"),
                         state.optInt("filter"),
                     ) { set("filter", it) }
+                    FilterModeVisual(listOf("FAST-LL", "FAST-PC", "Slow-LL", "Slow-PC", "NON-OS")[state.optInt("filter").coerceIn(0, 4)])
                     AdaptiveChoice("Gain", listOf("Low", "High"), if (state.optBoolean("high_gain")) 1 else 0) { index ->
                         set("gain", index)
                     }
