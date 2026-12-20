@@ -3,18 +3,10 @@ name: GPUI web
 # Builds the GPUI wasm app and uploads it as a staging artifact for
 # inspection. Production Pages deployment is deploy.yml (same build script,
 # tag/manual-main only); this workflow never deploys.
+# Manual-only like gpui.yml: automatic CI runs happen on release tags via
+# release.yml/deploy.yml, not on every push/PR.
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - "src-gpui/**"
-      - "glacier-core/**"
-      - ".github/workflows/gpui-web.yml"
-  pull_request:
-    paths:
-      - "src-gpui/**"
-      - "glacier-core/**"
-      - ".github/workflows/gpui-web.yml"
 
 permissions:
   contents: read
