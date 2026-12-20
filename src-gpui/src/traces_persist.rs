@@ -77,8 +77,22 @@ pub fn load(builtin_ids: &BTreeSet<String>) -> (PersistedTraces, LoadReport) {
 }
 
 pub fn load_from(path: &Path, builtin_ids: &BTreeSet<String>) -> (PersistedTraces, LoadReport) {
-    let raw = match crate::platform_fs::read(path) {
+    // Bound the read: a huge or damaged file must not be allocated and
+    // parsed whole on the UI thread before recovery can run. The bound lives
+    // in platform_fs so desktop and web share one implementation.
+    const MAX_TRACES_BYTES: usize = 64 * 1024 * 1024;
+    let raw = match crate::platform_fs::read_bounded(path, MAX_TRACES_BYTES) {
         Ok(raw) => raw,
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+            return (
+                PersistedTraces::default(),
+                LoadReport {
+                    malformed: true,
+                    backed_up: false,
+                    blocked: true,
+                },
+            );
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return (PersistedTraces::default(), LoadReport::default());
         }

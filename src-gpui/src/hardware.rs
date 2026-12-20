@@ -428,6 +428,24 @@ pub async fn persistent_push(
 }
     }
 
+/// Volatile apply with backup/rollback: writes the DAC's RAM only (no
+/// flash commit), restoring the previous state if the write fails.
+pub async fn apply_ram(
+    identity: &DeviceIdentity,
+    peq: PEQData,
+) -> Result<(PEQData, Vec<String>), String> {
+    #[cfg(target_family = "wasm")]
+    {
+        return expect_write(web_execute(identity, None, DeviceCommand::Apply { peq }).await?);
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        with_session(identity, |session, _profile| {
+            glacier_core::device::block_on(session.apply_ram(peq))
+        })
+    }
+}
+
 pub async fn live_apply(
     identity: &DeviceIdentity,
     peq: PEQData,

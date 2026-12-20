@@ -42,6 +42,30 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
     std::fs::read(path)
 }
 
+/// Read at most `max` bytes; larger files fail with InvalidData instead of
+/// being allocated whole. Shared by desktop and web callers.
+pub fn read_bounded(path: &Path, max: usize) -> io::Result<Vec<u8>> {
+    #[cfg(target_family = "wasm")]
+    {
+        let bytes = read(path)?;
+        if bytes.len() > max {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "file too large"));
+        }
+        Ok(bytes)
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        use std::io::Read as _;
+        let file = std::fs::File::open(path)?;
+        let mut bytes = Vec::new();
+        file.take(max as u64 + 1).read_to_end(&mut bytes)?;
+        if bytes.len() > max {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "file too large"));
+        }
+        Ok(bytes)
+    }
+}
+
 #[cfg(not(target_family = "wasm"))]
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     std::fs::write(path, bytes)

@@ -167,6 +167,7 @@ enum ConfirmAction {
     ResetEq,
     LoadProfile(String),
     UseProfileOnDac(String),
+    ApplyProfileToRam { name: String, data: PEQData },
     RunAutoEq,
     OverwriteProfile,
     ImportOverwriteProfile,
@@ -2723,6 +2724,7 @@ impl GlacierApp {
                 | ConfirmAction::SimResetControls
                 | ConfirmAction::SimFactoryReset
                 | ConfirmAction::UseProfileOnDac(_)
+                | ConfirmAction::ApplyProfileToRam { .. }
         )
     }
 
@@ -2754,6 +2756,9 @@ impl GlacierApp {
             ConfirmAction::UseProfileOnDac(name) => {
                 self.load_profile_confirmed(&name, window, cx);
                 self.request_sim_push(window, cx);
+            }
+            ConfirmAction::ApplyProfileToRam { name, data } => {
+                self.apply_profile_to_ram(name, data, window, cx);
             }
             ConfirmAction::RunAutoEq => self.generate_autoeq(window, cx),
             ConfirmAction::OverwriteProfile => self.save_new_profile_confirmed(window, cx),

@@ -139,6 +139,7 @@ struct RealConnectData {
     raw: Option<(PEQData, Vec<String>)>,
     utility: Result<crate::hardware::UtilitySnapshot, String>,
     firmware: Option<String>,
+    firmware_error: bool,
 }
 
 struct ResetEqOutcome {
@@ -582,6 +583,35 @@ impl GlacierApp {
                 }
             },
         );
+    }
+
+    /// Tolerance-aware match of a pulled EQ against saved profiles (shared
+    /// core matcher; exact equality missed DAC quantization differences).
+    fn matching_pulled_profile_name(&self, peq: &PEQData) -> Option<String> {
+        let caps = self.active_caps();
+        let protocol = self
+            .selected_real_identity()
+            .and_then(|identity| {
+                glacier_core::device::get_supported_device_with_name(
+                    identity.vendor_id,
+                    identity.product_id,
+                    Some(&identity.profile_name),
+                )
+            })
+            .map(|profile| profile.protocol)
+            .unwrap_or(&glacier_core::device::protocol::UNKNOWN);
+        glacier_core::profile_match::matching_profile_name(
+            peq,
+            self.profiles
+                .iter()
+                .filter(|profile| profile.modified.is_some())
+                .map(|profile| glacier_core::profile_match::ProfileCandidate {
+                    name: &profile.name,
+                    data: &profile.data,
+                }),
+            &caps,
+            protocol,
+        )
     }
 
     pub(super) fn start_idle_reclaim(&mut self, cx: &mut Context<Self>) {
@@ -1028,11 +1058,16 @@ impl GlacierApp {
                     None
                 };
                 let utility = crate::hardware::utility_status(&identity).await;
-                let firmware = crate::hardware::firmware_version(&identity).await.ok().flatten();
+                let (firmware, firmware_error) =
+                    match crate::hardware::firmware_version(&identity).await {
+                        Ok(version) => (version, false),
+                        Err(_) => (None, true),
+                    };
                 Ok(RealConnectData {
                     raw,
                     utility,
                     firmware,
+                    firmware_error,
                 })
             },
             move |this, result, window, cx| {
@@ -1126,6 +1161,11 @@ impl GlacierApp {
         self.stop_live_apply();
         self.last_pushed_peq = None;
         self.firmware_version = data.firmware;
+        if data.firmware_error {
+            // TS reports a failed firmware query; silence looked like "no firmware".
+            let message = self.t("device:deviceView.firmwareReadFailed");
+            self.show_toast(message, ToastKind::Error, cx);
+        }
         self.device_chooser_open = false;
         self.device_choice = None;
         self.initialize_controls_for_connection(true, window, cx);
@@ -1138,13 +1178,7 @@ impl GlacierApp {
                 self.peq = normalized.clone();
                 let key = normalized.clone();
                 let matched = self
-                    .profiles
-                    .iter()
-                    .find(|profile| {
-                        profile.modified.is_some()
-                            && normalize_to_caps(profile.data.clone(), &caps) == key
-                    })
-                    .map(|profile| profile.name.clone())
+                    .matching_pulled_profile_name(&key)
                     .unwrap_or_else(|| PULLED_PROFILE_NAME.to_string());
                 self.selected_preset = matched;
                 self.editor_clean_peq = normalized;
@@ -1231,13 +1265,7 @@ impl GlacierApp {
             self.peq = normalized.clone();
             let key = normalized.clone();
             let matched = self
-                .profiles
-                .iter()
-                .find(|profile| {
-                    profile.modified.is_some()
-                        && normalize_to_caps(profile.data.clone(), &caps) == key
-                })
-                .map(|profile| profile.name.clone())
+                .matching_pulled_profile_name(&key)
                 .unwrap_or_else(|| PULLED_PROFILE_NAME.to_string());
             self.selected_preset = matched;
             self.editor_clean_peq = normalized.clone();
@@ -1487,13 +1515,7 @@ impl GlacierApp {
             return;
         }
         let matched = self
-            .profiles
-            .iter()
-            .find(|profile| {
-                profile.modified.is_some()
-                    && normalize_to_caps(profile.data.clone(), &caps) == normalized
-            })
-            .map(|profile| profile.name.clone())
+            .matching_pulled_profile_name(&normalized)
             .unwrap_or_else(|| PULLED_PROFILE_NAME.to_string());
         self.push_undo_snapshot();
         self.peq = normalized.clone();
