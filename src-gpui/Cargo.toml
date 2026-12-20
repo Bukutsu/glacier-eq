@@ -19,6 +19,7 @@ base64 = "0.22"
 semver = "1"
 log = "0.4"
 ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 
 [dev-dependencies]
 gpui-kit = { version = "1.0.0", default-features = false, features = ["gpui-pre", "component", "assets", "web-threads", "test-support"] }

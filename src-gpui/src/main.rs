@@ -18,6 +18,7 @@ mod hardware;
 #[cfg(test)]
 mod headless_tests;
 mod i18n;
+mod legacy_import;
 mod online_db;
 mod settings;
 mod sim_device;
