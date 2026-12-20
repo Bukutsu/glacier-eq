@@ -139,6 +139,14 @@ internal fun SettingsScreen(usb: UsbModel, editor: EditorModel, onOpenDeviceTab:
                             onChange = { settings.updateLiveApply(it) },
                         )
                     }
+                    item {
+                        SettingSwitchRow(
+                            title = appString(R.string.auto_save),
+                            description = "Save live edits to the DAC flash after 3 seconds idle.",
+                            checked = settings.autoSave,
+                            onChange = { settings.updateAutoSave(it) },
+                        )
+                    }
                     item { SectionTitle("Equalizer") }
                     item {
                         SettingSwitchRow(

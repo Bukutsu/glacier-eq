@@ -42,7 +42,6 @@ internal val themeOptions = listOf(
 private data class DesktopTheme(
     val primaryFill: Color,
     val onPrimaryFill: Color,
-    val ring: Color,
     val background: Color,
     val foreground: Color,
     val card: Color,
@@ -57,10 +56,27 @@ private data class DesktopTheme(
     val dark: Boolean,
 )
 
+private fun Color.contrastOn(other: Color): Float {
+    val a = luminance()
+    val b = other.luminance()
+    return (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
+}
+
 private fun desktopPalette(t: DesktopTheme): ColorScheme {
     val ramp = listOf(t.sidebar, t.background, t.card, t.popover, t.accent)
         .sortedBy { it.luminance() }
     val errorColor = if (t.dark) lerp(t.errorRed, Color.White, 0.45f) else t.errorRed
+    // M3 primary must carry text on the background: derive it from the
+    // desktop fill by stepping toward white (dark) or black (light) until
+    // it reaches 4.5:1, preserving the desktop hue.
+    val readablePrimary = run {
+        var c = t.primaryFill
+        var guard = 0
+        while (c.contrastOn(t.background) < 4.5f && guard++ < 24) {
+            c = lerp(c, if (t.dark) Color.White else Color.Black, 0.06f)
+        }
+        c
+    }
     fun onColor(foregroundLuminanceThreshold: Float, color: Color): Color =
         if (color.luminance() > foregroundLuminanceThreshold) t.background else Color.White
     // ColorScheme.copy() in M3 1.4 drops the inverse* roles (snackbars fell
@@ -70,18 +86,18 @@ private fun desktopPalette(t: DesktopTheme): ColorScheme {
         darkColorScheme(
             inverseSurface = t.popover,
             inverseOnSurface = t.foreground,
-            inversePrimary = t.ring,
+            inversePrimary = readablePrimary,
         )
     } else {
         lightColorScheme(
             inverseSurface = t.popover,
             inverseOnSurface = t.foreground,
-            inversePrimary = t.ring,
+            inversePrimary = readablePrimary,
         )
     }
     return builder.copy(
-        primary = t.ring,
-        onPrimary = onColor(0.3f, t.ring),
+        primary = readablePrimary,
+        onPrimary = if (readablePrimary.contrastOn(t.background) >= readablePrimary.contrastOn(Color.White)) t.background else Color.White,
         primaryContainer = t.primaryFill,
         onPrimaryContainer = t.onPrimaryFill,
         secondary = t.warning,
@@ -111,12 +127,12 @@ private fun desktopPalette(t: DesktopTheme): ColorScheme {
         outlineVariant = lerp(t.border, t.background, 0.35f),
         inverseSurface = t.popover,
         inverseOnSurface = t.foreground,
-        inversePrimary = t.ring,
+        inversePrimary = readablePrimary,
     )
 }
 
 private val tokyoNight = DesktopTheme(
-    primaryFill = Color(0xFF5370B5), onPrimaryFill = Color.White, ring = Color(0xFFA0ADC8),
+    primaryFill = Color(0xFF5370B5), onPrimaryFill = Color.White,
     background = Color(0xFF20212B), foreground = Color(0xFFC4C8DA),
     card = Color(0xFF1E1F27), popover = Color(0xFF262832), muted = Color(0xFF989CAD),
     border = Color(0xFF30323D), accent = Color(0xFF2C2E3B), sidebar = Color(0xFF1D1E26),
@@ -125,7 +141,7 @@ private val tokyoNight = DesktopTheme(
 )
 
 private val tokyoNightStorm = DesktopTheme(
-    primaryFill = Color(0xFF5370B5), onPrimaryFill = Color.White, ring = Color(0xFFA0ADC8),
+    primaryFill = Color(0xFF5370B5), onPrimaryFill = Color.White,
     background = Color(0xFF282B35), foreground = Color(0xFFCCD0E0),
     card = Color(0xFF252832), popover = Color(0xFF2E323E), muted = Color(0xFFA7ACBE),
     border = Color(0xFF393E4C), accent = Color(0xFF353A48), sidebar = Color(0xFF23262F),
@@ -134,7 +150,7 @@ private val tokyoNightStorm = DesktopTheme(
 )
 
 private val tokyoNightDay = DesktopTheme(
-    primaryFill = Color(0xFF426CB3), onPrimaryFill = Color.White, ring = Color(0xFF3A5F9D),
+    primaryFill = Color(0xFF426CB3), onPrimaryFill = Color.White,
     background = Color(0xFFDFE1E9), foreground = Color(0xFF343B59),
     card = Color(0xFFF8F9FB), popover = Color(0xFFF7F8FA), muted = Color(0xFF565F89),
     border = Color(0xFFD6D7E0), accent = Color(0xFFCCD1E1), sidebar = Color(0xFFD0D4E0),
@@ -143,7 +159,7 @@ private val tokyoNightDay = DesktopTheme(
 )
 
 private val nord = DesktopTheme(
-    primaryFill = Color(0xFF42576B), onPrimaryFill = Color(0xFFECEFF4), ring = Color(0xFF8DAABE),
+    primaryFill = Color(0xFF42576B), onPrimaryFill = Color(0xFFECEFF4),
     background = Color(0xFF2E3440), foreground = Color(0xFFECEFF4),
     card = Color(0xFF3B4252), popover = Color(0xFF434C5E), muted = Color(0xFFAEB9D0),
     border = Color(0xFF4C566A), accent = Color(0xFF434C5E), sidebar = Color(0xFF242933),
@@ -152,7 +168,7 @@ private val nord = DesktopTheme(
 )
 
 private val dracula = DesktopTheme(
-    primaryFill = Color(0xFF574E70), onPrimaryFill = Color(0xFFF8F8F2), ring = Color(0xFFA8A1C0),
+    primaryFill = Color(0xFF574E70), onPrimaryFill = Color(0xFFF8F8F2),
     background = Color(0xFF191A21), foreground = Color(0xFFF8F8F2),
     card = Color(0xFF282A36), popover = Color(0xFF343746), muted = Color(0xFF9AA7C8),
     border = Color(0xFF44475A), accent = Color(0xFF343746), sidebar = Color(0xFF21222C),
@@ -161,7 +177,7 @@ private val dracula = DesktopTheme(
 )
 
 private val gruvboxDark = DesktopTheme(
-    primaryFill = Color(0xFF4D5844), onPrimaryFill = Color(0xFFFBF1C7), ring = Color(0xFFA9B78A),
+    primaryFill = Color(0xFF4D5844), onPrimaryFill = Color(0xFFFBF1C7),
     background = Color(0xFF282828), foreground = Color(0xFFEBDBB2),
     card = Color(0xFF3C3836), popover = Color(0xFF32302F), muted = Color(0xFFB8AD96),
     border = Color(0xFF504945), accent = Color(0xFF32302F), sidebar = Color(0xFF1D2021),
@@ -170,7 +186,7 @@ private val gruvboxDark = DesktopTheme(
 )
 
 private val catppuccinMocha = DesktopTheme(
-    primaryFill = Color(0xFF5E526F), onPrimaryFill = Color(0xFFEAE5F2), ring = Color(0xFFAFA4C3),
+    primaryFill = Color(0xFF5E526F), onPrimaryFill = Color(0xFFEAE5F2),
     background = Color(0xFF1E1E2E), foreground = Color(0xFFCDD6F4),
     card = Color(0xFF313244), popover = Color(0xFF45475A), muted = Color(0xFFA0A8C0),
     border = Color(0xFF585B70), accent = Color(0xFF45475A), sidebar = Color(0xFF181825),
@@ -179,7 +195,7 @@ private val catppuccinMocha = DesktopTheme(
 )
 
 private val catppuccinLatte = DesktopTheme(
-    primaryFill = Color(0xFF665A7A), onPrimaryFill = Color.White, ring = Color(0xFF5C536C),
+    primaryFill = Color(0xFF665A7A), onPrimaryFill = Color.White,
     background = Color(0xFFE6E9EF), foreground = Color(0xFF4C4F69),
     card = Color(0xFFEFF1F5), popover = Color(0xFFEFF1F5), muted = Color(0xFF4E516B),
     border = Color(0xFFCCD0DA), accent = Color(0xFFC2C6D0), sidebar = Color(0xFFDCE0E8),
