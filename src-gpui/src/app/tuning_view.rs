@@ -923,7 +923,8 @@ impl GlacierApp {
                     .min_h(px(0.))
                     .w_full()
                     .relative()
-                    .child(canvas),
+                    .child(canvas)
+                    .child(self.graph_hover_chip(cx)),
             );
         // Painted after the canvas so the popover sits above the graph.
         if self.curves_popover_open {

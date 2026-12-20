@@ -410,6 +410,7 @@ pub struct GlacierApp {
     compare_pending_end: bool,
     compare_focus: FocusHandle,
     debug_auto_discard: bool,
+    graph_hover: Option<(usize, Point<Pixels>)>,
     udev_status: settings::UdevStatus,
     udev_note: Option<String>,
     sim_devices: Vec<SimDevice>,
@@ -1089,6 +1090,7 @@ impl GlacierApp {
             compare_pending_end: false,
             compare_focus: cx.focus_handle(),
             debug_auto_discard: false,
+            graph_hover: None,
             udev_status: settings::udev_status(),
             udev_note: None,
             sim_devices,
@@ -3511,6 +3513,59 @@ impl GlacierApp {
         cx.notify();
     }
 
+    fn update_graph_hover(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.compare_held.is_some() {
+            return;
+        }
+        let bounds = self.graph_bounds.get();
+        let next = graph::hit_test_band(position, bounds, &self.peq).map(|index| (index, position));
+        if next != self.graph_hover {
+            self.graph_hover = next;
+            cx.notify();
+        }
+    }
+
+    fn graph_hover_chip(&self, _cx: &mut Context<Self>) -> AnyElement {
+        let Some((index, position)) = self.graph_hover else {
+            return div().into_any_element();
+        };
+        let Some(filter) = self.peq.filters.get(index) else {
+            return div().into_any_element();
+        };
+        let bounds = self.graph_bounds.get();
+        let value = format!(
+            "{} Hz, {:+.1} dB, Q {:.2}",
+            filter.freq, filter.gain, filter.q
+        );
+        let text = self.tr_args(
+            "editor:graph.bandTooltip",
+            &[("number", &(index + 1).to_string()), ("value", &value)],
+        );
+        let rel_x = position.x - bounds.origin.x + px(12.);
+        let rel_y = position.y - bounds.origin.y + px(12.);
+        let x = rel_x.min((bounds.size.width - px(288.)).max(px(0.)));
+        let y = rel_y.min((bounds.size.height - px(72.)).max(px(0.)));
+        div()
+            .absolute()
+            .left(x)
+            .top(y)
+            .max_w(px(280.))
+            .px(px(8.))
+            .py(px(4.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(design::border())
+            .bg(design::popover())
+            .child(
+                div()
+                    .text_size(px(TYPE_CAPTION))
+                    .line_height(relative(1.4))
+                    .text_color(design::text())
+                    .child(text),
+            )
+            .into_any_element()
+    }
+
     fn on_graph_drag_move(
         &mut self,
         position: Point<Pixels>,
@@ -5515,6 +5570,7 @@ impl GlacierApp {
             .relative()
             .overflow_hidden()
             .child(canvas)
+            .child(self.graph_hover_chip(cx))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_graph_mouse_down))
             .on_key_down(cx.listener(Self::on_graph_key_down))
             .on_scroll(cx.listener(Self::on_graph_scroll))
@@ -6611,6 +6667,9 @@ impl Render for GlacierApp {
             .bg(design::background())
             .text_color(design::text())
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if this.drag.is_none() {
+                    this.update_graph_hover(event.position, cx);
+                }
                 this.on_graph_drag_move(
                     event.position,
                     event.pressed_button == Some(MouseButton::Left),

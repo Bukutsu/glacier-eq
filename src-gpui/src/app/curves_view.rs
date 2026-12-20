@@ -438,7 +438,38 @@ impl GlacierApp {
                                                 .text_size(px(12.))
                                                 .text_color(foreground)
                                                 .child(trace.name.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex_none()
+                                                .text_size(px(11.))
+                                                .text_color(muted)
+                                                .child(self.tr_args(
+                                                    "library:unifiedTraces.points",
+                                                    &[("count", &trace.points.len().to_string())],
+                                                )),
                                         ),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .w(px(18.))
+                                .h(px(18.))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(2.))
+                                .border_1()
+                                .border_color(design::green().opacity(0.28))
+                                .bg(design::green().opacity(0.14))
+                                .child(
+                                    div()
+                                        .text_size(px(10.))
+                                        .font_semibold()
+                                        .line_height(relative(1.0))
+                                        .text_color(design::green())
+                                        .child(self.t("library:unifiedTraces.measurementBadge")),
                                 ),
                         )
                         .child(
@@ -544,6 +575,28 @@ impl GlacierApp {
                                     ),
                             ),
                     );
+                row = row.child(
+                    div()
+                        .w(px(18.))
+                        .h(px(18.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .mr(px(2.))
+                        .rounded(px(2.))
+                        .border_1()
+                        .border_color(design::yellow().opacity(0.28))
+                        .bg(design::yellow().opacity(0.14))
+                        .child(
+                            div()
+                                .text_size(px(10.))
+                                .font_semibold()
+                                .line_height(relative(1.0))
+                                .text_color(design::warning_foreground())
+                                .child(self.t("library:unifiedTraces.targetBadge")),
+                        ),
+                );
                 if is_custom {
                     let delete_label =
                         self.tr_args("editor:curves.delete", &[("name", &target.name)]);
