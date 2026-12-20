@@ -32,7 +32,8 @@
     "auto": "Auto",
     "showGain": "Show preamp gain",
     "hideGain": "Hide preamp gain",
-    "manual": "Manual"
+    "manual": "Manual",
+    "autoPreamp": "Auto preamp"
   },
   "debug": {
     "warning": "Auto-discard EQ warning",

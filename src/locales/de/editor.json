@@ -28,7 +28,9 @@
   },
   "preamp": {
     "title": "Vorverstärkung",
-    "gain": "Vorverstärkungspegel"
+    "gain": "Vorverstärkungspegel",
+    "auto": "Automatisch",
+    "autoPreamp": "Automatische Vorverstärkung"
   },
   "debug": {
     "warning": "Warnung zum automatischen Verwerfen des EQ",

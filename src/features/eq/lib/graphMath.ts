@@ -1,4 +1,9 @@
-import type { Filter, PEQData, ResponseModel } from "@/types";
+import type {
+  DeviceCapabilities,
+  Filter,
+  PEQData,
+  ResponseModel,
+} from "@/types";
 
 const TAU = 2 * Math.PI;
 const ISO_FREQUENCIES = [
@@ -277,6 +282,64 @@ export function peqResponseAndBandValues(
     );
   });
   return response;
+}
+
+// Fixed grid for the auto-preamp peak measurement. 512 log points recover a
+// band's centre gain to a few hundredths of a dB, and the result snaps down
+// to the preamp step, so grid error can only add headroom, never remove it.
+let autoPreampGrid: Float32Array | null = null;
+
+function getAutoPreampGrid(): Float32Array {
+  if (!autoPreampGrid) {
+    const points = 512;
+    const logMin = Math.log10(20);
+    const logMax = Math.log10(20000);
+    autoPreampGrid = new Float32Array(points);
+    for (let index = 0; index < points; index++) {
+      autoPreampGrid[index] = 10 ** (logMin + (index / (points - 1)) * (logMax - logMin));
+    }
+  }
+  return autoPreampGrid;
+}
+
+type AutoPreampCapabilities = Pick<
+  DeviceCapabilities,
+  "global_gain_range" | "integer_preamp" | "dsp_sample_rate" | "response_model"
+>;
+
+/**
+ * The preamp that puts the loudest point of the enabled filters' combined
+ * response at 0 dB: the negated peak gain, clamped to the device range and
+ * snapped down to the preamp step (attenuation side). Cuts-only EQs keep a
+ * 0 dB preamp; there is no peak to protect against.
+ */
+export function autoPreampGain(
+  peq: PEQData,
+  capabilities: AutoPreampCapabilities,
+): number {
+  const response = peqResponseValues(
+    peq,
+    getAutoPreampGrid(),
+    false,
+    capabilities.dsp_sample_rate,
+    capabilities.response_model ?? "CanonicalQ",
+  );
+  let peak = 0;
+  for (const value of response) {
+    if (Number.isFinite(value) && value > peak) peak = value;
+  }
+  const [min, max] = capabilities.global_gain_range;
+  const step = capabilities.integer_preamp ? 1 : 0.05;
+  const snapped = Math.floor(-peak / step + 1e-10) * step;
+  return Math.round(Math.max(min, Math.min(max, snapped)) * 100) / 100;
+}
+
+/** The same PEQ with its global gain replaced by the auto preamp. */
+export function withAutoPreamp(
+  peq: PEQData,
+  capabilities: AutoPreampCapabilities,
+): PEQData {
+  return { ...peq, global_gain: autoPreampGain(peq, capabilities) };
 }
 
 export function snapFreqToIso(freq: number): number {
