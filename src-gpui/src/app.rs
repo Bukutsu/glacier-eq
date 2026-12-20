@@ -210,6 +210,7 @@ impl DiagFilter {
 pub(super) enum ToastKind {
     Success,
     Error,
+    Info,
 }
 
 #[derive(Clone)]
@@ -244,6 +245,7 @@ pub(super) struct ToastState {
     pub id: u64,
     pub message: SharedString,
     pub kind: ToastKind,
+    pub action: Option<(SharedString, String)>,
 }
 
 #[derive(Clone)]
@@ -895,6 +897,7 @@ impl GlacierApp {
             })
             .or_else(|| persisted_traces.measurements.first())
             .map(|measurement| measurement.id.clone());
+        let show_preamp = settings.show_preamp.unwrap_or(false);
         let tuning_target_id = persisted_traces
             .active_target_ids
             .first()
@@ -1066,7 +1069,7 @@ impl GlacierApp {
             settings_section: SettingsSection::General,
             settings,
             show_graph: true,
-            show_preamp: false,
+            show_preamp,
             udev_status: settings::udev_status(),
             udev_note: None,
             sim_devices,
@@ -2003,9 +2006,12 @@ impl GlacierApp {
         SharedString::from(self.translator.text(key, args))
     }
 
-    fn persist_settings(&mut self) {
+    fn persist_settings(&mut self) -> bool {
         if let Err(error) = self.settings.save() {
             eprintln!("glacier-eq-gpui: failed to save settings: {error}");
+            false
+        } else {
+            true
         }
     }
 
@@ -2243,6 +2249,61 @@ impl GlacierApp {
         }
     }
 
+    /// TS starPrompt parity: after 3 successful user-initiated writes to
+    /// real hardware, show a one-time persistent toast linking to the repo.
+    /// The persisted counter increments before asking; if saving it fails
+    /// we never ask (we could not keep the promise).
+    fn note_saved_to_dac(&mut self, cx: &mut Context<Self>) {
+        const KEY: &str = "glacier-star-prompt";
+        let saves = self
+            .settings
+            .extra
+            .get(KEY)
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+        if saves >= 3 {
+            return;
+        }
+        let previous = self.settings.extra.get(KEY).cloned();
+        self.settings
+            .extra
+            .insert(KEY.to_string(), serde_json::json!(saves + 1));
+        if !self.persist_settings() {
+            match previous {
+                Some(value) => {
+                    self.settings.extra.insert(KEY.to_string(), value);
+                }
+                None => {
+                    self.settings.extra.remove(KEY);
+                }
+            }
+            return;
+        }
+        if saves + 1 < 3 {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(4_500))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.toast_seq = this.toast_seq.wrapping_add(1);
+                let id = this.toast_seq;
+                this.toast = Some(ToastState {
+                    id,
+                    message: this.t("shell:starPrompt.message"),
+                    kind: ToastKind::Info,
+                    action: Some((
+                        this.t("shell:starPrompt.action"),
+                        "https://github.com/Bukutsu/glacier-eq".to_string(),
+                    )),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn show_toast(
         &mut self,
         message: SharedString,
@@ -2251,7 +2312,12 @@ impl GlacierApp {
     ) {
         self.toast_seq = self.toast_seq.wrapping_add(1);
         let id = self.toast_seq;
-        self.toast = Some(ToastState { id, message, kind });
+        self.toast = Some(ToastState {
+            id,
+            message,
+            kind,
+            action: None,
+        });
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(5)).await;
             let _ = this.update(cx, |this, cx| {
@@ -2278,7 +2344,32 @@ impl GlacierApp {
         let (icon, icon_color) = match toast.kind {
             ToastKind::Error => (AssetIcon::CircleAlert, design::destructive_foreground()),
             ToastKind::Success => (AssetIcon::Check, design::ring()),
+            ToastKind::Info => (AssetIcon::Info, design::ring()),
         };
+        let action_element = toast.action.clone().map_or_else(
+            || div().into_any_element(),
+            |(label, url)| {
+                Button::new("toast-action")
+                    .ghost()
+                    .h(px(28.))
+                    .px(px(8.))
+                    .rounded(px(6.))
+                    .flex_none()
+                    .accessibility_label(label.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.open_url(&url);
+                        this.dismiss_toast(cx);
+                    }))
+                    .child(
+                        div()
+                            .text_size(px(TYPE_LABEL))
+                            .font_medium()
+                            .text_color(design::text())
+                            .child(label),
+                    )
+                    .into_any_element()
+            },
+        );
         let role = if toast.kind == ToastKind::Error {
             Role::Alert
         } else {
@@ -2319,6 +2410,7 @@ impl GlacierApp {
                     .text_color(design::popover_foreground())
                     .child(toast.message.clone()),
             )
+            .child(action_element)
             .child(
                 Button::new("toast-dismiss")
                     .ghost()
@@ -5187,6 +5279,8 @@ impl GlacierApp {
                         .accessibility_label(self.t("editor:preamp.showGain"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.show_preamp = true;
+                            this.settings.show_preamp = Some(true);
+                            this.persist_settings();
                             this.sync_preamp_controls(window, cx);
                             cx.notify();
                         }))
@@ -5267,6 +5361,8 @@ impl GlacierApp {
                     .accessibility_label(self.t("editor:preamp.hideGain"))
                     .on_click(cx.listener(|this, _, _window, cx| {
                         this.show_preamp = false;
+                        this.settings.show_preamp = Some(false);
+                        this.persist_settings();
                         this.apply_auto_preamp();
                         this.recompute(cx);
                         cx.notify();

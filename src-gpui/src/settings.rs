@@ -61,6 +61,8 @@ pub struct AppSettings {
     pub language: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub graph_view_mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show_preamp: Option<bool>,
     #[serde(flatten)]
     pub extra: JsonMap<String, JsonValue>,
 }
@@ -76,6 +78,7 @@ impl Default for AppSettings {
             floating_graph_preview: true,
             language: None,
             graph_view_mode: None,
+            show_preamp: None,
             extra: JsonMap::new(),
         }
     }
@@ -434,6 +437,12 @@ fn parse_settings_values(mut values: JsonMap<String, JsonValue>) -> (AppSettings
     if let Some(value) = values.remove("graph_view_mode") {
         match value {
             JsonValue::String(mode) => settings.graph_view_mode = Some(mode),
+            _ => malformed = true,
+        }
+    }
+    if let Some(value) = values.remove("show_preamp") {
+        match value {
+            JsonValue::Bool(enabled) => settings.show_preamp = Some(enabled),
             _ => malformed = true,
         }
     }

@@ -1786,6 +1786,9 @@ impl GlacierApp {
         };
         self.sync_sim_controls(window, cx);
         self.schedule_live_apply(cx);
+        if real {
+            self.note_saved_to_dac(cx);
+        }
         self.show_toast(message, ToastKind::Success, cx);
         cx.notify();
     }
