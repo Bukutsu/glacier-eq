@@ -426,10 +426,17 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                         )
                     }
                 }
-                Column(Modifier.weight(1f).statusBarsPadding().navigationBarsPadding()) {
-                    Header()
-                    Box(Modifier.weight(1f)) { TabContent(0.dp) }
-                    SnackbarHost(snackbar)
+                Box(Modifier.weight(1f)) {
+                    Column(
+                        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+                    ) {
+                        Header()
+                        Box(Modifier.weight(1f)) { TabContent(0.dp) }
+                    }
+                    SnackbarHost(
+                        snackbar,
+                        Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+                    )
                 }
             }
         } else {

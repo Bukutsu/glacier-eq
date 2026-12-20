@@ -3,6 +3,7 @@ package com.bukutsu.glaciereq.dev
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.FileOpen
@@ -430,7 +431,7 @@ internal fun TuningScreen(
                     }
                     debouncedQuery.isBlank() -> {
                         item { SectionTitle("On this device") }
-                        items(measurements, key = { it.name }) { curve ->
+                        itemsIndexed(measurements, key = { index, curve -> curve.name + "#" + index }) { _, curve ->
                             ListItem(
                                 headlineContent = { Text(curve.name) },
                                 trailingContent = {

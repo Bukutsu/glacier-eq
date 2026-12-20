@@ -243,9 +243,12 @@ internal fun EqScreen(
     @Composable
     fun GraphOnly(modifier: Modifier = Modifier) {
         Column(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DraftBanner()
+            // Wide layout renders the banner full-width above the panes.
+            if (!wideWindow) DraftBanner()
             if (settings?.showGraph != false) {
-                Box(Modifier.weight(1f)) {
+                // Wide panes are short in landscape; a weight-only graph would
+                // squash to ~100dp and crush the axis labels into the curve.
+                Box(Modifier.weight(1f).heightIn(min = if (wideWindow) 190.dp else 0.dp)) {
                 ResponseGraph(
                     bands = editor.bands,
                     preampTenths = editor.preampTenths,
@@ -390,7 +393,7 @@ internal fun EqScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(12.dp))
                     var typeMenu by remember { mutableStateOf(false) }
-                    Box {
+                    Box(Modifier.weight(1f, fill = false)) {
                         OutlinedButton(
                             onClick = { typeMenu = true },
                             modifier = Modifier.semantics { contentDescription = "Filter type" },
@@ -481,7 +484,9 @@ internal fun EqScreen(
 
     Box(Modifier.fillMaxSize()) {
         if (wideWindow) {
-            Row(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { DraftBanner() }
+                Row(Modifier.weight(1f)) {
                 Column(Modifier.weight(1.15f)) {
                     GraphOnly(Modifier.weight(1f))
                     BandStrip()
@@ -489,6 +494,7 @@ internal fun EqScreen(
                 VerticalDivider()
                 Column(Modifier.weight(1f)) {
                     Inspector(Modifier.weight(1f), scrollState = inspectorScroll)
+                }
                 }
             }
         } else {

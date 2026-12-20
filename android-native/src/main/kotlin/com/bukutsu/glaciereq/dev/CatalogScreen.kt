@@ -3,7 +3,7 @@ package com.bukutsu.glaciereq.dev
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
@@ -98,7 +98,7 @@ internal fun CatalogScreen(onBack: () -> Unit) {
                         TextButton(onClick = { query = "" }) { Text(appString(R.string.clear_search)) }
                     }
                 }
-                else -> items(shown, key = { it.name }) { device ->
+                else -> itemsIndexed(shown, key = { index, device -> device.name + "#" + index }) { _, device ->
                     ListItem(
                         headlineContent = { Text(device.name, maxLines = 1) },
                         supportingContent = { Text(catalogSummary(device), maxLines = 1) },
