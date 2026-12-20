@@ -164,8 +164,6 @@
     <string name="sem_expand_band_controls">Développer les contrôles de bande</string>
     <string name="sem_collapse_band_controls">Réduire les contrôles de bande</string>
     <string name="sem_preamp_value">Valeur du préamplificateur</string>
-    <string name="sem_show_preamp_slider">Afficher le curseur de préamplification</string>
-    <string name="sem_hide_preamp_slider">Masquer le curseur de préamplification</string>
     <string name="sem_preamp_slider">Curseur de préamplification</string>
     <string name="sem_auto_preamp">Préamplification automatique</string>
     <string name="sem_filter_type">Type de filtre</string>

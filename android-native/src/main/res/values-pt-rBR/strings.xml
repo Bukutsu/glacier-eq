@@ -164,8 +164,6 @@
     <string name="sem_expand_band_controls">Expandir controles da banda</string>
     <string name="sem_collapse_band_controls">Recolher controles da banda</string>
     <string name="sem_preamp_value">Valor do pré-amplificador</string>
-    <string name="sem_show_preamp_slider">Mostrar controle deslizante do pré-amplificador</string>
-    <string name="sem_hide_preamp_slider">Ocultar controle deslizante do pré-amplificador</string>
     <string name="sem_preamp_slider">Controle deslizante do pré-amplificador</string>
     <string name="sem_auto_preamp">Pré-amplificador automático</string>
     <string name="sem_filter_type">Tipo de filtro</string>

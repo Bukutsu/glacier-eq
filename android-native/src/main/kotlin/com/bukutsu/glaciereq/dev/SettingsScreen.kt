@@ -47,7 +47,7 @@ private fun setUsbAttachAlias(context: Context, enabled: Boolean) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsScreen(usb: UsbModel, editor: EditorModel, onOpenDeviceTab: () -> Unit, onClose: () -> Unit, onOpenCatalog: () -> Unit = {}) {
+internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose: () -> Unit, onOpenCatalog: () -> Unit = {}) {
     val settings = AppStores.settingsOrNull()
     val context = LocalContext.current
     var showLog by rememberSaveable { mutableStateOf(false) }
@@ -148,17 +148,6 @@ internal fun SettingsScreen(usb: UsbModel, editor: EditorModel, onOpenDeviceTab:
                         )
                     }
                     item { SectionTitle(appString(R.string.nav_equalizer)) }
-                    item {
-                        SettingSwitchRow(
-                            title = "Auto preamp",
-                            description = "Preamp follows the peak filter gain.",
-                            checked = settings.autoPreamp,
-                            onChange = { on ->
-                                settings.updateAutoPreamp(on)
-                                if (on) editor.applyAutoPreamp()
-                            },
-                        )
-                    }
                     item {
                         SettingSwitchRow(
                             title = "Snap frequency to ISO steps",

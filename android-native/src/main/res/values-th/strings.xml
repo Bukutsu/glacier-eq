@@ -164,8 +164,6 @@
     <string name="sem_expand_band_controls">ขยายตัวควบคุมแบนด์</string>
     <string name="sem_collapse_band_controls">ย่อตัวควบคุมแบนด์</string>
     <string name="sem_preamp_value">ค่า preamp</string>
-    <string name="sem_show_preamp_slider">แสดงแถบเลื่อน preamp</string>
-    <string name="sem_hide_preamp_slider">ซ่อนแถบเลื่อน preamp</string>
     <string name="sem_preamp_slider">แถบเลื่อน preamp</string>
     <string name="sem_auto_preamp">Preamp อัตโนมัติ</string>
     <string name="sem_filter_type">ประเภทฟิลเตอร์</string>
