@@ -5339,7 +5339,10 @@ impl GlacierApp {
             Some((message, fraction)) => (message.clone(), Some(*fraction)),
             None => (self.t("shell:header.operationProgress").to_string(), None),
         };
-        v_flex()
+        // gpui-component's Progress animates value transitions and slides an
+        // indeterminate indicator (honors reduce-motion); the poller's 100ms
+        // updates would otherwise step visibly.
+        div()
             .id("header-progress")
             .test_support()
             .absolute()
@@ -5347,15 +5350,13 @@ impl GlacierApp {
             .left(px(0.))
             .w_full()
             .h(px(2.))
-            .bg(design::accent())
-            .overflow_hidden()
-            .role(Role::Status)
-            .aria_label(SharedString::from(label))
             .child(
-                div()
-                    .h_full()
-                    .w(relative(fraction.unwrap_or(0.4)))
-                    .bg(design::primary()),
+                gpui_kit::component::progress::Progress::new("header-progress-inner")
+                    .with_size(Size::Size(px(2.)))
+                    .value(fraction.map_or(0.0, |fraction| fraction * 100.0))
+                    .loading(fraction.is_none())
+                    .color(design::primary())
+                    .accessibility_label(SharedString::from(label)),
             )
             .into_any_element()
     }

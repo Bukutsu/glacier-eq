@@ -1038,22 +1038,11 @@ impl GlacierApp {
                             .child(progress_label.clone()),
                     )
                     .child(
-                        div()
-                            .w_full()
-                            .h(px(4.))
-                            .rounded_full()
-                            .bg(design::surface_soft())
-                            .child(
-                                div()
-                                    .h_full()
-                                    .w(relative(if bar_fraction > 0.0 {
-                                        bar_fraction
-                                    } else {
-                                        0.001
-                                    }))
-                                    .rounded_full()
-                                    .bg(design::primary()),
-                            ),
+                        gpui_kit::component::progress::Progress::new("trace-download-bar")
+                            .with_size(Size::Size(px(4.)))
+                            .value(bar_fraction * 100.0)
+                            .color(design::primary())
+                            .accessibility_label(progress_label.clone()),
                     )
                     .into_any_element(),
             );
