@@ -943,6 +943,7 @@ impl GlacierApp {
                 .step(1.0)
                 .default_value(5.0)
         });
+        #[cfg(not(target_family = "wasm"))]
         crate::legacy_import::migrate(&mut settings);
         let (draft_recovery, draft_last_value) = draft::load();
         let profiles = profiles_view::load_profile_list().unwrap_or_else(|error| {

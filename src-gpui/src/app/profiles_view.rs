@@ -88,6 +88,21 @@ impl WebProfileStore {
         Ok((profiles, Vec::new()))
     }
 
+    /// Web parity for the atomic desktop create: the browser is the only
+    /// writer, so check-then-save under the same call is sufficient.
+    fn save_if_absent(&self, name: &str, peq: &PEQData) -> Result<bool, String> {
+        let key = name.to_lowercase();
+        if self
+            .entries()?
+            .iter()
+            .any(|entry| entry.name.to_lowercase() == key)
+        {
+            return Ok(false);
+        }
+        self.save(name, peq)?;
+        Ok(true)
+    }
+
     fn save(&self, name: &str, peq: &PEQData) -> Result<(), String> {
         let name = self.validate_name(name)?;
         let data = glacier_core::profiles::normalize_for_storage(peq)?;
@@ -1529,7 +1544,7 @@ impl GlacierApp {
             self.run_hardware_task(
                 window,
                 cx,
-                move || crate::hardware::apply_ram(&identity, data_for_task),
+move || async move { crate::hardware::apply_ram(&identity, data_for_task).await },
                 move |this, result, window, cx| {
                     if !this.is_current_real(&identity_done, generation) {
                         return;

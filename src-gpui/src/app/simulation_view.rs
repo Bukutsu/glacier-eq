@@ -1044,6 +1044,8 @@ impl GlacierApp {
             })
             .map_or(self.editor_revision, |target| target.expected_revision);
         let identity_for_done = identity.clone();
+        let op_progress = self.begin_op_progress(cx);
+        let op_progress_done = op_progress.clone();
         self.run_hardware_task(
             window,
             cx,
@@ -1071,6 +1073,7 @@ impl GlacierApp {
                 })
             },
             move |this, result, window, cx| {
+                this.end_op_progress(&op_progress_done, cx);
                 this.finish_real_connect(&identity_for_done, expected_revision, result, window, cx);
             },
         );
@@ -1466,11 +1469,14 @@ impl GlacierApp {
             let identity = crate::hardware::DeviceIdentity::from_device(&device);
             let identity_done = identity.clone();
             let generation = self.connection_generation;
+            let op_progress = self.begin_op_progress(cx);
+            let op_progress_done = op_progress.clone();
             self.run_hardware_task(
                 window,
                 cx,
                 move || async move { crate::hardware::read_eq(&identity, Some(op_progress.clone())).await },
                 move |this, result, window, cx| {
+                    this.end_op_progress(&op_progress_done, cx);
                     if !this.is_current_real(&identity_done, generation) {
                         return;
                     }
@@ -1663,6 +1669,8 @@ impl GlacierApp {
             let skip_verification = self.settings.skip_push_verification;
             let melody_slot = bank.and_then(|(slot, melody)| melody.then_some(slot));
             let fiio_slot = bank.and_then(|(slot, melody)| (!melody).then_some(slot));
+            let op_progress = self.begin_op_progress(cx);
+            let op_progress_done = op_progress.clone();
             self.run_hardware_task(
                 window,
                 cx,
@@ -1677,6 +1685,7 @@ impl GlacierApp {
                     ).await
                 },
                 move |this, result, window, cx| {
+                    this.end_op_progress(&op_progress_done, cx);
                     if !this.is_current_real(&identity_done, generation) {
                         return;
                     }
