@@ -5889,131 +5889,139 @@ impl GlacierApp {
 
         if !self.show_preamp {
             let show_label = self.t("editor:preamp.showGain");
-            return card.child(
-                // Negative margins bleed the hover fill into the card
-                // padding on every side (same pattern as the Tuning
-                // Advanced toggle); the extra 8px height/padding keep
-                // the content position and card height unchanged.
-                Button::new("preamp-show")
-                    .ghost()
-                    .w_full()
-                    .mx(px(-8.))
-                    .my(px(-4.))
-                    .h(px(52.))
-                    .px(px(16.))
-                    .rounded(px(8.))
-                    .accessibility_label(show_label)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.show_preamp = true;
-                        this.settings.show_preamp = Some(true);
-                        this.persist_settings(cx);
-                        this.sync_preamp_controls(window, cx);
-                        cx.notify();
-                    }))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .gap(px(10.))
+            return div().child(
+                div().id("preamp-card").test_support().child(
+                    card.child(
+                        // Negative margins bleed the hover fill flush into the
+                        // card padding on every side (same pattern as the Tuning
+                        // Advanced toggle); no w_full(), so flex stretch applies
+                        // the margins on both sides instead of shifting a fixed
+                        // 100% width. The extra 8px height/padding keep the
+                        // content position and card height unchanged.
+                        Button::new("preamp-show")
+                            .ghost()
+                            .mx(px(-8.))
+                            .my(px(-4.))
+                            .h(px(52.))
+                            .px(px(16.))
+                            .rounded(px(8.))
+                            .accessibility_label(show_label)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.show_preamp = true;
+                                this.settings.show_preamp = Some(true);
+                                this.persist_settings(cx);
+                                this.sync_preamp_controls(window, cx);
+                                cx.notify();
+                            }))
                             .child(
-                                div()
-                                    .text_size(px(TYPE_LABEL))
-                                    .font_semibold()
-                                    .text_color(foreground)
-                                    .child(self.t("editor:preamp.title")),
-                            )
-                            .child(value_chip)
-                            .child(mode_badge(self.t("editor:preamp.auto")))
-                            .child(div().flex_1())
-                            .child(
-                                Icon::new(AssetIcon::ChevronDown)
-                                    .with_size(px(16.))
-                                    .text_color(muted),
+                                h_flex()
+                                    .w_full()
+                                    .items_center()
+                                    .gap(px(10.))
+                                    .child(
+                                        div()
+                                            .text_size(px(TYPE_LABEL))
+                                            .font_semibold()
+                                            .text_color(foreground)
+                                            .child(self.t("editor:preamp.title")),
+                                    )
+                                    .child(value_chip)
+                                    .child(mode_badge(self.t("editor:preamp.auto")))
+                                    .child(div().flex_1())
+                                    .child(
+                                        Icon::new(AssetIcon::ChevronDown)
+                                            .with_size(px(16.))
+                                            .text_color(muted),
+                                    ),
                             ),
                     ),
+                ),
             );
         }
 
         let hide_label = self.t("editor:preamp.hideGain");
-        card.child(
-            Button::new("preamp-hide")
-                .ghost()
-                .w_full()
-                .mx(px(-8.))
-                .my(px(-4.))
-                .h(px(44.))
-                .px(px(16.))
-                .rounded(px(8.))
-                .accessibility_label(hide_label)
-                .on_click(cx.listener(|this, _, _window, cx| {
-                    this.show_preamp = false;
-                    this.settings.show_preamp = Some(false);
-                    this.persist_settings(cx);
-                    this.apply_auto_preamp();
-                    this.recompute(cx);
-                    cx.notify();
-                }))
+        div().child(
+            div().id("preamp-card").test_support().child(
+                card.child(
+                    Button::new("preamp-hide")
+                        .ghost()
+                        .mx(px(-8.))
+                        .my(px(-4.))
+                        .h(px(44.))
+                        .px(px(16.))
+                        .rounded(px(8.))
+                        .accessibility_label(hide_label)
+                        .on_click(cx.listener(|this, _, _window, cx| {
+                            this.show_preamp = false;
+                            this.settings.show_preamp = Some(false);
+                            this.persist_settings(cx);
+                            this.apply_auto_preamp();
+                            this.recompute(cx);
+                            cx.notify();
+                        }))
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .items_center()
+                                .gap(px(10.))
+                                .child(
+                                    div()
+                                        .text_size(px(TYPE_LABEL))
+                                        .font_semibold()
+                                        .text_color(foreground)
+                                        .child(self.t("editor:preamp.title")),
+                                )
+                                .child(mode_badge(self.t("editor:preamp.manual")))
+                                .child(div().flex_1())
+                                .child(
+                                    Icon::new(AssetIcon::ChevronUp)
+                                        .with_size(px(16.))
+                                        .text_color(muted),
+                                ),
+                        ),
+                )
                 .child(
                     h_flex()
                         .w_full()
                         .items_center()
-                        .gap(px(10.))
+                        .gap(px(16.))
+                        .px(px(8.))
+                        .pb(px(8.))
                         .child(
-                            div()
-                                .text_size(px(TYPE_LABEL))
-                                .font_semibold()
-                                .text_color(foreground)
-                                .child(self.t("editor:preamp.title")),
+                            h_flex()
+                                .items_center()
+                                .gap(px(4.))
+                                .child(self.number_stepper(
+                                    NumField::Preamp,
+                                    self.t("editor:preamp.gain").to_string(),
+                                    gain,
+                                    self.preamp_range().0,
+                                    self.preamp_range().1,
+                                    cx,
+                                ))
+                                .child(
+                                    div()
+                                        .font_family(cx.theme().mono_font_family.clone())
+                                        .text_size(px(TYPE_CAPTION))
+                                        .text_color(muted)
+                                        .child("dB"),
+                                ),
                         )
-                        .child(mode_badge(self.t("editor:preamp.manual")))
-                        .child(div().flex_1())
                         .child(
-                            Icon::new(AssetIcon::ChevronUp)
-                                .with_size(px(16.))
-                                .text_color(muted),
+                            self.slider_with_zero(
+                                &self.preamp_slider,
+                                self.t("editor:preamp.gain").to_string(),
+                                true,
+                                {
+                                    let (min, max) = self.preamp_range();
+                                    ((0.0 - min) / (max - min)) as f32
+                                },
+                                cx,
+                            )
+                            .flex_1(),
                         ),
                 ),
-        )
-        .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .gap(px(16.))
-                .px(px(8.))
-                .pb(px(8.))
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .child(self.number_stepper(
-                            NumField::Preamp,
-                            self.t("editor:preamp.gain").to_string(),
-                            gain,
-                            self.preamp_range().0,
-                            self.preamp_range().1,
-                            cx,
-                        ))
-                        .child(
-                            div()
-                                .font_family(cx.theme().mono_font_family.clone())
-                                .text_size(px(TYPE_CAPTION))
-                                .text_color(muted)
-                                .child("dB"),
-                        ),
-                )
-                .child(
-                    self.slider_with_zero(
-                        &self.preamp_slider,
-                        self.t("editor:preamp.gain").to_string(),
-                        true,
-                        {
-                            let (min, max) = self.preamp_range();
-                            ((0.0 - min) / (max - min)) as f32
-                        },
-                        cx,
-                    )
-                    .flex_1(),
-                ),
+            ),
         )
     }
 

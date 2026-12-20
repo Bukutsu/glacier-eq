@@ -324,6 +324,25 @@ fn headless_inner(cx: &mut TestAppContext) {
         window.try_find("preamp-hide").is_some()
     });
     assert!(expanded, "preamp slider should appear after toggling");
+    // The header hover fill bleeds flush into the card padding: its
+    // left/right/top edges sit within 2px of the card's inner border.
+    let flush = vcx.update(|window, app| {
+        window.render_frame(app);
+        let card = window.try_find("preamp-card").map(|e| e.bounds());
+        let hide = window.try_find("preamp-hide").map(|e| e.bounds());
+        match (card, hide) {
+            (Some(card), Some(hide)) => {
+                hide.origin.x - card.origin.x <= px(2.)
+                    && card.right() - hide.right() <= px(2.)
+                    && hide.origin.y - card.origin.y <= px(2.)
+            }
+            _ => false,
+        }
+    });
+    assert!(
+        flush,
+        "preamp header hover should be flush with the card edges"
+    );
     click_label(&mut vcx, "Hide preamp gain");
     draw(&mut vcx);
 
