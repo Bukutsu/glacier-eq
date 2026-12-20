@@ -49,6 +49,16 @@ class HidDevice(
     private var usbOutEndpoint: UsbEndpoint? = null
     private var usbInterface: UsbInterface? = null
 
+    /** Diagnostics for callers' logs after initialize(). */
+    val claimedInterfaceInfo: String
+        get() {
+            val intf = usbInterface ?: return "none"
+            fun epInfo(ep: UsbEndpoint?) = ep?.let {
+                "addr=0x${it.address.toString(16)} type=${it.type} max=${it.maxPacketSize}"
+            } ?: "none"
+            return "iface id=${intf.id} class=${intf.interfaceClass} sub=${intf.interfaceSubclass} proto=${intf.interfaceProtocol} in=[${epInfo(usbInEndpoint)}] out=[${epInfo(usbOutEndpoint)}]"
+        }
+
     private val readQueue = LinkedBlockingQueue<ByteArray>(MAX_QUEUED_READS)
     private val operationLock = Any()
     private val connectionLock = Any()

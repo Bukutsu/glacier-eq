@@ -220,7 +220,22 @@ internal class UsbModel @JvmOverloads constructor(
      * fresh connection when the first claim fails (transient right after a
      * permission grant or a previous app releasing the device).
      */
+    private fun logDescriptors(attached: UsbDevice) {
+        for (i in 0 until attached.interfaceCount) {
+            val intf = attached.getInterface(i)
+            val eps = (0 until intf.endpointCount).joinToString(", ") { j ->
+                val ep = intf.getEndpoint(j)
+                "0x${ep.address.toString(16)}/t${ep.type}/m${ep.maxPacketSize}"
+            }
+            AppStores.log(
+                "info", "usb",
+                "iface $i id=${intf.id} class=${intf.interfaceClass} sub=${intf.interfaceSubclass} proto=${intf.interfaceProtocol} eps=[$eps]",
+            )
+        }
+    }
+
     private fun openHid(session: Connection, attached: UsbDevice, connection: android.hardware.usb.UsbDeviceConnection): HidDevice {
+        logDescriptors(attached)
         var hid = HidDevice(attached, connection, session.id) {
             main.post { if (current === session) disconnect(session.lostMessage()) }
         }
@@ -240,6 +255,7 @@ internal class UsbModel @JvmOverloads constructor(
             result = hid.initialize()
         }
         result.checked()
+        AppStores.log("info", "usb", "Claimed ${hid.claimedInterfaceInfo}")
         return hid
     }
 
@@ -280,6 +296,9 @@ internal class UsbModel @JvmOverloads constructor(
         val hid = openHid(session, attached, connection)
         hid.startReading().checked()
         session.opened = true
+        // Let the device settle after claim (the original app had a JS
+        // round-trip here); an immediate first write can stall on some DACs.
+        Thread.sleep(250)
         if (AppStores.settingsOrNull()?.autoRead == false) {
             main.post {
                 if (current === session) session.status = "Connected. Tap Read EQ to load its settings."
@@ -287,7 +306,13 @@ internal class UsbModel @JvmOverloads constructor(
             return@run
         }
         main.post { if (current === session) session.status = "Reading EQ…" }
-        val reading = core.transact(session.dac, session.port(), null, -1)
+        val reading = try {
+            core.transact(session.dac, session.port(), null, -1)
+        } catch (e: Exception) {
+            AppStores.log("info", "usb", "First read failed (${e.message}); retrying once")
+            Thread.sleep(300)
+            core.transact(session.dac, session.port(), null, -1)
+        }
         main.post {
             if (current === session) {
                 session.edited = reading.bands
@@ -446,6 +471,7 @@ internal class UsbModel @JvmOverloads constructor(
     }
 
     private fun controlFailed(session: Connection, e: Exception) {
+        if (session.cancelled) return
         AppStores.log("error", "usb", "${session.dac.name} control: ${e.message}")
         main.post {
             if (current === session) session.controlMessage = e.message ?: "Device control failed"
