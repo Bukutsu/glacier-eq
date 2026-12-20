@@ -326,6 +326,11 @@ impl GlacierApp {
                         );
                     }
                     Err(error) => {
+                        crate::diagnostics::record(
+                            crate::diagnostics::Level::Error,
+                            "traces",
+                            format!("Online database download failed: {error}"),
+                        );
                         let message = this.tr_args(
                             "library:addTraceModal.couldNotDownloadDatabase",
                             &[("error", &error), ("err", &error)],
@@ -999,18 +1004,26 @@ impl GlacierApp {
                     .into_any_element(),
             );
         } else if self.online.downloading {
-            let percent = self
+            // Unknown content length: don't claim 0% forever; show an
+            // indeterminate label and a partial bar instead.
+            let (progress_label, bar_fraction) = match self
                 .online
                 .progress
                 .as_ref()
                 .and_then(|progress| progress.percent())
-                .map_or(0, |percent| (percent * 100.0).round() as i32);
-            let percent_text = percent.to_string();
-            let progress_label = self.tr_args(
-                "library:addTraceModal.downloadProgress",
-                &[("percent", &percent_text)],
-            );
-            let bar_fraction = (percent as f32 / 100.0).clamp(0.0, 1.0);
+            {
+                Some(percent) => {
+                    let percent_text = ((percent * 100.0).round() as i32).to_string();
+                    (
+                        self.tr_args(
+                            "library:addTraceModal.downloadProgress",
+                            &[("percent", &percent_text)],
+                        ),
+                        percent.clamp(0.0, 1.0),
+                    )
+                }
+                None => (self.t("library:addTraceModal.downloadingIndex"), 0.4),
+            };
             search_children.push(
                 div()
                     .w_full()
