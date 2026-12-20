@@ -21,7 +21,6 @@
     <string name="restore">"กู้คืน"</string>
     <string name="discard">"ยกเลิก"</string>
     <string name="show_graph">"แสดงกราฟ"</string>
-    <string name="flat_ref">"อ้างอิงแบบราบ"</string>
     <string name="compare_needs_a_dac_with_ram_apply">"การเปรียบเทียบต้องใช้ DAC ที่รองรับ RAM apply"</string>
     <string name="type">"ประเภท"</string>
     <string name="reset_band">"รีเซ็ตแบนด์"</string>

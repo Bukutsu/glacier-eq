@@ -54,8 +54,6 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         private set
     var selected by mutableStateOf(0)
         private set
-    var bypassed by mutableStateOf(false)
-        private set
     var curves by mutableStateOf(emptyList<Curve>())
         private set
     var message by mutableStateOf("")
@@ -143,7 +141,6 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         selected = index.coerceIn(0, (bands.size - 1).coerceAtLeast(0))
     }
 
-    fun updateBypassed(value: Boolean) { bypassed = value }
 
     private fun snapshot() = EditorSnapshot(bands, preampTenths)
 

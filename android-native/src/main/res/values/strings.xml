@@ -22,7 +22,6 @@
     <string name="restore">"Restore"</string>
     <string name="discard">"Discard"</string>
     <string name="show_graph">"Show graph"</string>
-    <string name="flat_ref">"Flat ref"</string>
     <string name="compare_needs_a_dac_with_ram_apply">"Compare needs a DAC with RAM apply."</string>
     <string name="type">"Type"</string>
     <string name="reset_band">"Reset band"</string>

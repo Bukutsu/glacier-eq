@@ -21,7 +21,6 @@
     <string name="restore">"復元"</string>
     <string name="discard">"破棄"</string>
     <string name="show_graph">"グラフを表示"</string>
-    <string name="flat_ref">"フラット基準"</string>
     <string name="compare_needs_a_dac_with_ram_apply">"比較にはRAM適用対応のDACが必要です。"</string>
     <string name="type">"タイプ"</string>
     <string name="reset_band">"バンドをリセット"</string>

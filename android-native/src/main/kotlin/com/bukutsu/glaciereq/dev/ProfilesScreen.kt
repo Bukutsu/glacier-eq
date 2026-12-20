@@ -158,7 +158,7 @@ internal fun ProfilesScreen(
                                 ResponseGraph(
                                     bands = editor.bands,
                                     preampTenths = editor.preampTenths,
-                                    bypassed = editor.bypassed,
+                                    bypassed = false,
                                     graphMode = AppStores.settingsOrNull()?.graphMode ?: "shape",
                                     curves = editor.curves.filter { it.visible },
                                     dac = session?.dac,

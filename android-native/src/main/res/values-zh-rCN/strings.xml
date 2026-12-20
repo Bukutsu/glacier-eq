@@ -21,7 +21,6 @@
     <string name="restore">"恢复"</string>
     <string name="discard">"放弃"</string>
     <string name="show_graph">"显示曲线图"</string>
-    <string name="flat_ref">"平坦参考"</string>
     <string name="compare_needs_a_dac_with_ram_apply">"对比功能需要支持 RAM 应用的 DAC。"</string>
     <string name="type">"类型"</string>
     <string name="reset_band">"重置频段"</string>

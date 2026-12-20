@@ -252,7 +252,7 @@ internal fun EqScreen(
                 ResponseGraph(
                     bands = editor.bands,
                     preampTenths = editor.preampTenths,
-                    bypassed = editor.bypassed || compareHeld,
+                    bypassed = compareHeld,
                     useCurveColors = true,
                     graphMode = settings?.graphMode ?: "shape",
                     curves = editor.curves,
@@ -310,18 +310,7 @@ internal fun EqScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (expanded) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PreampSection(Modifier.weight(1f))
-                    Spacer(Modifier.width(12.dp))
-                    Text(appString(R.string.flat_ref), style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(4.dp))
-                    Switch(
-                        checked = editor.bypassed,
-                        onCheckedChange = { editor.updateBypassed(it) },
-                        modifier = Modifier.semantics { contentDescription = "Show flat response" },
-                    )
-                }
+                PreampSection(Modifier.fillMaxWidth())
                 if (session != null) {
                     val canCompare = dac?.supportsRamApply == true && !session.writing
                     val heldState by rememberUpdatedState(compareHeld)

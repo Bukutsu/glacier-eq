@@ -21,7 +21,6 @@
     <string name="restore">"Restaurar"</string>
     <string name="discard">"Descartar"</string>
     <string name="show_graph">"Mostrar gráfico"</string>
-    <string name="flat_ref">"Ref. plana"</string>
     <string name="compare_needs_a_dac_with_ram_apply">"La comparación necesita un DAC con aplicación en RAM."</string>
     <string name="type">"Tipo"</string>
     <string name="reset_band">"Restablecer banda"</string>
