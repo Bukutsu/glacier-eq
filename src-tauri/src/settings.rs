@@ -55,6 +55,10 @@ fn default_auto_pull_on_connect() -> bool {
     true
 }
 
+fn default_auto_preamp() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default = "default_auto_pull_on_connect")]
@@ -70,6 +74,8 @@ pub struct Settings {
     pub snap_to_iso_frequencies: bool,
     #[serde(default = "default_floating_graph_preview")]
     pub floating_graph_preview: bool,
+    #[serde(default = "default_auto_preamp")]
+    pub auto_preamp: bool,
     /// Keys written by a newer or forked build. The frontend spreads them
     /// back into every save (settingsPersistence), so keeping them here
     /// stops a save from silently dropping settings this build doesn't know.
@@ -86,6 +92,7 @@ impl Default for Settings {
             theme: default_theme(),
             snap_to_iso_frequencies: default_snap_to_iso_frequencies(),
             floating_graph_preview: default_floating_graph_preview(),
+            auto_preamp: default_auto_preamp(),
             extra: JsonMap::new(),
         }
     }
@@ -250,6 +257,7 @@ fn parse_settings(content: &str, path: &std::path::Path) -> Result<SettingsRead,
             "floating_graph_preview",
             &mut settings.floating_graph_preview,
         ),
+        ("auto_preamp", &mut settings.auto_preamp),
     ] {
         if let Some(value) = values.remove(field) {
             if let Some(valid) = value.as_bool() {

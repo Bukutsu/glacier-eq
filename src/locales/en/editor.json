@@ -28,7 +28,9 @@
   },
   "preamp": {
     "title": "Preamp",
-    "gain": "Preamp gain"
+    "gain": "Preamp gain",
+    "auto": "Auto",
+    "autoPreamp": "Auto preamp"
   },
   "debug": {
     "warning": "Auto-discard EQ warning",
