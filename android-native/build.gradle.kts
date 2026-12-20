@@ -6,6 +6,14 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
 }
 
+// Every ABI the shipping APK supports. armv7 needs its 4 KB page size,
+// the 64-bit targets the 16 KB flag set in the task below.
+val androidAbis = linkedMapOf(
+    "arm64-v8a" to "aarch64-linux-android",
+    "armeabi-v7a" to "armv7-linux-androideabi",
+    "x86_64" to "x86_64-linux-android",
+)
+
 val cargoAndroid = tasks.register<Exec>("cargoAndroid") {
     workingDir("bridge")
     val ndk = providers.environmentVariable("ANDROID_NDK_HOME")
@@ -27,18 +35,33 @@ val cargoAndroid = tasks.register<Exec>("cargoAndroid") {
             ?: ndkDir.listFiles()?.firstOrNull { it.isDirectory }?.absolutePath
             ?: error("No Android NDK under $ndkDir; install one with sdkmanager")
         val host = if (System.getProperty("os.name") == "Mac OS X") "darwin" else "linux"
+        val clang = "$root/toolchains/llvm/prebuilt/$host-x86_64/bin"
+        // 16 KB page size for the 64-bit ABIs (Play requirement), armv7 is 4 KB.
         environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
-        environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER",
-            "$root/toolchains/llvm/prebuilt/$host-x86_64/bin/aarch64-linux-android26-clang")
+        environment("CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
+        environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER", "$clang/aarch64-linux-android26-clang")
+        environment("CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER", "$clang/armv7a-linux-androideabi26-clang")
+        environment("CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER", "$clang/x86_64-linux-android26-clang")
     }
-    commandLine("cargo", "build", "--locked", "--release", "--target", "aarch64-linux-android",
-        "--target-dir", "target")
+    commandLine(
+        "bash", "-c",
+        androidAbis.values.joinToString(" && ") {
+            "cargo build --locked --release --target $it --target-dir target"
+        },
+    )
 }
 
-val packageBridge = tasks.register<Sync>("packageBridge") {
+val packageBridge = tasks.register("packageBridge") {
     dependsOn(cargoAndroid)
-    from("bridge/target/aarch64-linux-android/release/libglacier_android.so")
-    into(layout.buildDirectory.dir("generated/jniLibs/arm64-v8a"))
+    val output = layout.buildDirectory.dir("generated/jniLibs")
+    doLast {
+        val root = output.get().asFile
+        androidAbis.forEach { (abi, target) ->
+            val destination = File(root, abi).apply { mkdirs() }
+            File(projectDir, "bridge/target/$target/release/libglacier_android.so")
+                .copyTo(File(destination, "libglacier_android.so"), overwrite = true)
+        }
+    }
 }
 
 val hostBridge = tasks.register<Exec>("hostBridge") {
@@ -63,7 +86,7 @@ android {
         applicationId = "com.bukutsu.glaciereq"
         minSdk = 26
         targetSdk = 36
-        ndk.abiFilters += "arm64-v8a"
+        ndk.abiFilters += androidAbis.keys
         // Must stay above the shipping APK's versionCode for an in-place upgrade.
         versionCode = 200100
         versionName = "0.21.0"
