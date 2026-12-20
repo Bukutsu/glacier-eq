@@ -345,8 +345,12 @@ internal fun EqScreen(
             } else {
                 TextButton(onClick = { settings?.updateShowGraph(true) }) { Text(appString(R.string.show_graph)) }
             }
-            session?.reading?.warnings?.forEach { warning ->
-                Text(warning, color = MaterialTheme.colorScheme.error)
+            // Capability notes from a read (rounded preamp, truncated bands)
+            // are informational, not errors: keep them in the diagnostics log
+            // instead of a permanent red block under the graph.
+            val readingWarnings = session?.reading?.warnings.orEmpty()
+            LaunchedEffect(session?.reading) {
+                readingWarnings.forEach { AppStores.log("info", "usb", it) }
             }
         }
     }
