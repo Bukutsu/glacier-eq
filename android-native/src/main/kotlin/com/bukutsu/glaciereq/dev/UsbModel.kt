@@ -31,6 +31,8 @@ internal class Connection(val dac: Dac, val id: Long) {
     var writing by mutableStateOf(false)
     var controlMessage by mutableStateOf("")
     var compareHeld by mutableStateOf(false)
+    /** Editor document that actually landed in DAC RAM, for auto-save. */
+    var lastRamApplied: EditorSnapshot? = null
     var opened by mutableStateOf(false)
     var compareRestoreJson: String? = null
     var permissionToken: String? = null
@@ -367,7 +369,7 @@ internal class UsbModel @JvmOverloads constructor(
             main.post {
                 if (current !== session) return@post
                 onDone(true)
-                if (session.dac.restart && !skipVerification) {
+                if (verified.restarts || (session.dac.restart && !skipVerification)) {
                     reconnectAfterRestart(session.dac, "Saved and verified on the DAC. " +
                         "The DAC restarted; its EQ was read back.")
                 } else {
@@ -398,10 +400,14 @@ internal class UsbModel @JvmOverloads constructor(
             val verified = core.transact(session.dac, session.port(), draftJson, slot, skipVerification)
             main.post {
                 if (current !== session) return@post
-                session.edited = verified.bands
-                session.reading = verified
-                session.status = if (skipVerification) "Saved to DAC (not verified)." else "Saved and verified on the DAC."
-                session.writing = false
+                if (verified.restarts || (session.dac.restart && !skipVerification)) {
+                    reconnectAfterRestart(session.dac, "Saved to the DAC. The DAC restarted; its EQ was read back.")
+                } else {
+                    session.edited = verified.bands
+                    session.reading = verified
+                    session.status = if (skipVerification) "Saved to DAC (not verified)." else "Saved and verified on the DAC."
+                    session.writing = false
+                }
             }
         }
     }
@@ -464,7 +470,7 @@ internal class UsbModel @JvmOverloads constructor(
         }
     }
 
-    fun liveApply(session: Connection, eqJson: String) {
+    fun liveApply(session: Connection, eqJson: String, applied: EditorSnapshot? = null) {
         if (current !== session || session.writing || session.cancelled || session.compareHeld) return
         worker.execute {
             try {
@@ -472,6 +478,7 @@ internal class UsbModel @JvmOverloads constructor(
                     .put("peq", JSONObject(eqJson))
                     .put("melody_slot", JSONObject.NULL)
                 core.execute(session.dac, session.port(), command)
+                main.post { if (current === session) session.lastRamApplied = applied }
             } catch (e: Exception) {
                 AppStores.log("error", "usb", "Live apply failed: ${e.message}")
                 main.post {

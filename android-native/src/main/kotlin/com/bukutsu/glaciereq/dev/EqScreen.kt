@@ -125,7 +125,7 @@ internal fun EqScreen(
         } else {
             bandsToJson(editor.bands, editor.preampTenths).toString()
         }
-        usb.liveApply(s, json)
+        usb.liveApply(s, json, EditorSnapshot(editor.bands, editor.preampTenths))
     }
 
     // Auto-save: once edits stop for 3s, persist the playing EQ to flash
@@ -149,6 +149,12 @@ internal fun EqScreen(
         val r2 = s2.reading ?: return@LaunchedEffect
         if (s2.writing || compareHeld) return@LaunchedEffect
         if (editor.bands == r2.bands && editor.preampTenths == r2.preampTenths) return@LaunchedEffect
+        // Only persist what actually reached the DAC's RAM: a failed live
+        // preview must never be followed by a flash write.
+        val applied = s2.lastRamApplied ?: return@LaunchedEffect
+        if (editor.bands != applied.bands || editor.preampTenths != applied.preampTenths) {
+            return@LaunchedEffect
+        }
         onAutoSave()
     }
 
@@ -407,7 +413,9 @@ internal fun EqScreen(
             if (expanded) {
                 PreampSection(Modifier.fillMaxWidth())
                 if (session != null) {
-                    val canCompare = dac?.supportsRamApply == true && !session.writing
+                    val livePlaying = settings?.liveApply == true
+                    val canCompare = dac?.supportsRamApply == true && !session.writing &&
+                        (livePlaying || session.reading != null)
                     val heldState by rememberUpdatedState(compareHeld)
                     DisposableEffect(session.id) {
                         onDispose {
@@ -431,9 +439,14 @@ internal fun EqScreen(
                                         val down = awaitPointerEvent(PointerEventPass.Initial)
                                             .changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
                                         down.consume()
-                                        if (canCompare && !compareHeld) {
+                                        val playing = if (livePlaying) {
+                                            editor.toJson()
+                                        } else {
+                                            session.reading?.encode(session.reading!!.bands, session.reading!!.preampTenths)
+                                        }
+                                        if (canCompare && !compareHeld && playing != null) {
                                             compareHeld = true
-                                            usb.startCompare(session, editor.toJson())
+                                            usb.startCompare(session, playing)
                                             try {
                                                 while (true) {
                                                     val change = awaitPointerEvent(PointerEventPass.Initial)

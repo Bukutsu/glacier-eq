@@ -99,7 +99,7 @@ internal fun TuningScreen(
     var bands by rememberSaveable { mutableIntStateOfCompat(dac?.numBands ?: 10) }
     var smoothIndex by rememberSaveable { mutableIntStateOfCompat(0) }
     var stepsIndex by rememberSaveable { mutableIntStateOfCompat(2) }
-    var rateIndex by rememberSaveable { mutableIntStateOfCompat(1) }
+    var rateIndex by rememberSaveable { mutableIntStateOfCompat(2) }
     var advanced by rememberSaveable { mutableStateOf(false) }
 
     var onlineBusy by remember { mutableStateOf(false) }
