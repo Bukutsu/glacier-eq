@@ -345,6 +345,21 @@ internal fun EqScreen(
             if (expanded) {
                 PreampSection(Modifier.fillMaxWidth())
                 if (session != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(appString(R.string.live_apply), style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.weight(1f))
+                        Switch(
+                            checked = settings?.liveApply == true,
+                            onCheckedChange = { settings?.updateLiveApply(it) },
+                            enabled = dac?.supportsRamApply == true,
+                            modifier = Modifier.semantics { contentDescription = "Live apply" },
+                        )
+                    }
+                    if (dac != null && !dac.supportsRamApply) {
+                        Text(appString(R.string.live_apply_needs_ram), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     val canCompare = dac?.supportsRamApply == true && !session.writing
                     val heldState by rememberUpdatedState(compareHeld)
                     DisposableEffect(session.id) {

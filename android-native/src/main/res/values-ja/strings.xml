@@ -125,4 +125,6 @@
     <string name="text">" · "</string>
     <string name="auto_preamp">"自動"</string>
     <string name="auto_preamp_caption">"自動でフィルタのピークゲインに追従します。"</string>
+    <string name="live_apply">"ライブ適用"</string>
+    <string name="live_apply_needs_ram">"RAM適用対応のDACが必要です。"</string>
 </resources>

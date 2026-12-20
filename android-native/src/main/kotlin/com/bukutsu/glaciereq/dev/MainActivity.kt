@@ -230,7 +230,12 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                 if (session == null) {
                     if (!wideWindow) TextButton(onClick = { profileDialog = true }) { Text(appString(R.string.save_profile)) }
                 } else if (!wideWindow && unsaved && !session.writing) {
-                    TextButton(onClick = { saveConfirm = true }) { Text(appString(R.string.write_to_dac)) }
+                    // With live apply on, edits are already playing from RAM;
+                    // the header action persists them to flash instead.
+                    val liveOn = settings?.liveApply == true && session.dac.supportsRamApply
+                    TextButton(onClick = { saveConfirm = true }) {
+                        Text(appString(if (liveOn) R.string.save_to_dac else R.string.write_to_dac))
+                    }
                 } else if (!wideWindow && session.writing) {
                     TextButton(onClick = {}, enabled = false) { Text(appString(R.string.saving)) }
                 }

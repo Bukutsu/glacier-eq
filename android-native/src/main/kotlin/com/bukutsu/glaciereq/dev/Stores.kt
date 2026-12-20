@@ -67,7 +67,7 @@ internal val languageOptions = listOf(
 internal class SettingsStore(private val prefs: SharedPreferences) {
     private val autoReadState = mutableStateOf(prefs.getBoolean("auto_read", true))
     private val verifyState = mutableStateOf(prefs.getBoolean("verify_writes", true))
-    private val liveApplyState = mutableStateOf(prefs.getBoolean("live_apply", false))
+    private val liveApplyState = mutableStateOf(prefs.getBoolean("live_apply", true))
     private val snapIsoState = mutableStateOf(prefs.getBoolean("snap_iso", true))
     private val showGraphState = mutableStateOf(prefs.getBoolean("show_graph", true))
     private val themeState = mutableStateOf(prefs.getString("theme", "tokyo-night") ?: "tokyo-night")

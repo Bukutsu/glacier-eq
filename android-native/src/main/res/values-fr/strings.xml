@@ -125,4 +125,6 @@
     <string name="text">" · "</string>
     <string name="auto_preamp">"Auto"</string>
     <string name="auto_preamp_caption">"Suit automatiquement le gain maximal des filtres."</string>
+    <string name="live_apply">"Application en direct"</string>
+    <string name="live_apply_needs_ram">"Nécessite un DAC avec application RAM."</string>
 </resources>
