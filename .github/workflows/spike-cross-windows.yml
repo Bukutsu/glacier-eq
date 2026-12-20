@@ -55,6 +55,9 @@ jobs:
       - name: Cross-build glacier-eq-gpui (windows-gnu, release)
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
+          # libsqlite3-sys (bundled sqlite3.c) needs GetTickCount64, which
+          # mingw headers only expose at _WIN32_WINNT >= 0x0600.
+          CFLAGS_x86_64_pc_windows_gnu: "-D_WIN32_WINNT=0x0601 -DWINVER=0x0601"
           GPUI_SHADERS_DIR: ${{ runner.temp }}/gpui-shaders
           GLACIER_EQ_UPDATE_KIND: nsis
         run: |
