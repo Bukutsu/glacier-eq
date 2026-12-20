@@ -1,5 +1,6 @@
 [package]
 name = "glacier-eq-gpui"
+default-run = "glacier-eq-gpui"
 version = "0.21.0"
 edition = "2024"
 description = "Native GPUI desktop spike for Glacier EQ (Linux/Windows desktop only)."
