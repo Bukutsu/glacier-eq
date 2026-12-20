@@ -312,7 +312,7 @@ jobs:
           "$apksigner_path" verify --verbose "$apk"
           cert_digest="$("$apksigner_path" verify --print-certs "$apk" | awk '/SHA-256 digest:/ {print $NF}' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           cert_digest=$(printf '%s' "$cert_digest" | sed 's/^0*//')
-          expected_cert=$(printf '%s' "b6388473a5467f212a1b3093bf300fd749450096edd905fd940d4fd23dfceb2" | sed 's/^0*//')
+          expected_cert=$(printf '%s' "b638a8473a5467f212a1b3093bf300fd749450096edd905fd940d4fd23dfceb2" | sed 's/^0*//')
           if [ "$cert_digest" != "$expected_cert" ]; then
             echo "❌ APK signing certificate SHA-256 mismatch: got $cert_digest"
             exit 1
