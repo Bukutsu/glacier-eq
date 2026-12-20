@@ -4,7 +4,7 @@
     <application android:enableOnBackInvokedCallback="true"
         android:name=".GlacierApplication"
         android:icon="@mipmap/ic_launcher"
-        android:label="Glacier EQ Dev"
+        android:label="${appLabel}"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
             android:name=".MainActivity"
@@ -21,7 +21,7 @@
             android:enabled="false"
             android:exported="true"
             android:targetActivity=".MainActivity"
-            android:label="Glacier EQ Dev">
+            android:label="${appLabel}">
             <intent-filter>
                 <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
                 <category android:name="android.intent.category.DEFAULT" />

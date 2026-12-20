@@ -96,6 +96,7 @@ android {
         // it in place (same signing key required) and can read its data for the
         // one-time migration. Debug builds add ".dev" and coexist with both.
         applicationId = "com.bukutsu.glaciereq"
+        manifestPlaceholders["appLabel"] = "GEQ"
         minSdk = 26
         targetSdk = 36
         ndk.abiFilters += androidAbis.keys
@@ -119,6 +120,7 @@ android {
         debug {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
+            manifestPlaceholders["appLabel"] = "Glacier EQ Dev"
         }
         release {
             if (hasReleaseKeystore) {
