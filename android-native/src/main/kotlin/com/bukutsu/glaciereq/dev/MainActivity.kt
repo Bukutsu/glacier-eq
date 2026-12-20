@@ -139,6 +139,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     var resetEqConfirm by remember { mutableStateOf(false) }
     var saveConfirm by remember { mutableStateOf(false) }
     var profileDialog by remember { mutableStateOf(false) }
+    var pendingProfileSave by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val stateHolder = rememberSaveableStateHolder()
     val clipboard = LocalClipboardManager.current
@@ -526,8 +527,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     }
     if (resetEqConfirm) {
         val dac = session?.dac
-        val flatBands = dac?.let { List(it.numBands) { i -> Band(isoFrequencies.getOrElse(i * 3) { 1000 }, 0, 100) } }
-            ?: editor.bands.map { it.copy(tenthsDb = 0, enabled = true) }
+        val flatBands = flatBands(dac?.numBands ?: editor.bands.size)
         ConfirmDialog(
             title = "Reset EQ to flat?",
             body = "Every band goes to 0 dB and the preamp to 0 dB. Undo can bring the current EQ back.",
@@ -540,6 +540,20 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             },
         )
     }
+    pendingProfileSave?.let { name ->
+        ConfirmDialog(
+            title = "Replace profile " + name + "?",
+            body = "A profile with this name is already stored on this device. Saving replaces it.",
+            confirmLabel = "Replace",
+            onDismiss = { pendingProfileSave = null },
+            onConfirm = {
+                pendingProfileSave = null
+                val saved = AppStores.profiles().save(name, editor.toJson())
+                editor.markSaved(saved.name)
+                editor.updateMessage("Saved profile " + saved.name + ".")
+            },
+        )
+    }
     if (profileDialog) {
         ProfileNameDialog(
             title = "Save EQ as profile",
@@ -548,9 +562,13 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             onDismiss = { profileDialog = false },
             onConfirm = { name ->
                 profileDialog = false
-                val saved = AppStores.profiles().save(name, editor.toJson())
-                editor.markSaved(saved.name)
-                editor.updateMessage("Saved profile ${saved.name}.")
+                if (AppStores.profiles().exists(name)) {
+                    pendingProfileSave = name
+                } else {
+                    val saved = AppStores.profiles().save(name, editor.toJson())
+                    editor.markSaved(saved.name)
+                    editor.updateMessage("Saved profile ${saved.name}.")
+                }
             },
         )
     }

@@ -39,7 +39,7 @@ internal fun BandControls(
             ParameterControl(Parameter.Frequency, band.hz, dac?.frequency ?: Parameter.Frequency.range, logScale = true,
             onChange = { onChange(band.copy(hz = it)) },
             onDragStart = onBeginEdit,
-            onDragLive = { onLiveEdit(band.copy(hz = snap(it))) },
+            onDragLive = { onLiveEdit(band.copy(hz = snap(it).coerceIn(dac?.frequency ?: Parameter.Frequency.range))) },
             onDragEnd = onEndEdit)
             HorizontalDivider()
             ParameterControl(Parameter.Quality, band.hundredthsQ, dac?.quality ?: Parameter.Quality.range, logScale = true,

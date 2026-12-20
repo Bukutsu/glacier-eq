@@ -490,7 +490,7 @@ internal fun ResponseGraph(
                         val dx = change.position.x - startX
                         val dy = change.position.y - startY
                         val freqFactor = 10.0.pow(dx / plotWidth * 3.0)
-                        var newHz = (start.hz * freqFactor).roundToInt().coerceIn(freqLimits)
+                        var newHz = (start.hz * freqFactor).roundToInt()
                         if (snapState) {
                             val snapped = snapToIso(newHz)
                             if (snapped != lastSnapHz) {
@@ -499,6 +499,9 @@ internal fun ResponseGraph(
                             }
                             newHz = snapped
                         }
+                        // Clamp after snapping so a snap can never push the
+                        // band outside the device's frequency range.
+                        newHz = newHz.coerceIn(freqLimits)
                         val gainDelta = (-dy / plotHeight * 2 * frozenExtent * 10).roundToInt()
                         val newBand = start.copy(
                             hz = newHz,

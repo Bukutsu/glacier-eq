@@ -191,18 +191,33 @@ internal data class StoredProfile(val name: String, val modified: Long, val json
 internal class ProfileStore(private val dir: File) {
     private val file get() = File(dir, "profiles.json")
 
+    /** True when the stored file could not be read in full. */
+    private var unreadable = false
+
     fun load(): List<StoredProfile> {
         if (!file.exists()) return emptyList()
-        return try {
-            val array = JSONArray(file.readText())
-            List(array.length()) { index ->
-                val item = array.getJSONObject(index)
-                StoredProfile(item.getString("name"), item.optLong("modified"), item.getJSONObject("data").toString())
-            }.sortedByDescending { it.modified }
+        val array = try {
+            JSONArray(file.readText())
         } catch (e: Exception) {
-            AppStores.log("error", "profiles", "Could not load profiles: ${e.message}")
-            emptyList()
+            AppStores.log("error", "profiles", "Could not read the profile file: " + e.message)
+            unreadable = true
+            return emptyList()
         }
+        val profiles = mutableListOf<StoredProfile>()
+        for (index in 0 until array.length()) {
+            // One bad entry must not hide the others, and must never let the
+            // next save rewrite the file without a copy of the original.
+            try {
+                val item = array.getJSONObject(index)
+                profiles += StoredProfile(
+                    item.getString("name"), item.optLong("modified"), item.getJSONObject("data").toString(),
+                )
+            } catch (e: Exception) {
+                AppStores.log("error", "profiles", "Skipped an unreadable profile: " + e.message)
+                unreadable = true
+            }
+        }
+        return profiles.sortedByDescending { it.modified }
     }
 
     private fun write(profiles: List<StoredProfile>) {
@@ -215,8 +230,23 @@ internal class ProfileStore(private val dir: File) {
                     .put("data", JSONObject(profile.json)),
             )
         }
-        file.writeText(array.toString())
+        if (unreadable && file.exists()) {
+            val backup = File(dir, "profiles.unreadable.json")
+            runCatching { file.copyTo(backup, overwrite = true) }
+            AppStores.log("info", "profiles", "Kept a copy of the unreadable profile file as " + backup.name)
+        }
+        // Write to a temporary file first: a crash mid-write must not leave a
+        // half-written profile library.
+        val temp = File(dir, "profiles.json.tmp")
+        temp.writeText(array.toString())
+        if (!temp.renameTo(file)) {
+            file.writeText(array.toString())
+            temp.delete()
+        }
+        unreadable = false
     }
+
+    fun exists(name: String): Boolean = load().any { it.name.equals(name, ignoreCase = true) }
 
     fun save(name: String, json: String): StoredProfile {
         val profiles = load().filterNot { it.name.equals(name, ignoreCase = true) }
@@ -233,6 +263,9 @@ internal class ProfileStore(private val dir: File) {
         val profiles = load().toMutableList()
         val index = profiles.indexOfFirst { it.name.equals(oldName, ignoreCase = true) }
         require(index >= 0) { "Profile not found" }
+        require(profiles.none { it.name.equals(newName, ignoreCase = true) }) {
+            "\"$newName\" already exists"
+        }
         val renamed = profiles[index].copy(name = newName, modified = System.currentTimeMillis())
         profiles[index] = renamed
         write(profiles)

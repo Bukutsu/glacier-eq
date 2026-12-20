@@ -148,6 +148,11 @@ internal fun EqScreen(
         onAutoSave()
     }
 
+    LaunchedEffect(dac) {
+        editor.preampLimits = dac?.preamp ?: (-160..60)
+        editor.integerPreamp = dac?.integerPreamp == true
+    }
+
     val selected = editor.selected.coerceIn(0, editor.bands.lastIndex)
     val band = editor.bands[selected]
     val maxBands = dac?.numBands ?: 10
@@ -230,7 +235,7 @@ internal fun EqScreen(
                         preampDragging = false
                         val ticks = (preampRange.first +
                             preampSlider * (preampRange.last - preampRange.first)).toInt()
-                        editor.editPreampLive(if (integerPreamp) (ticks / 10) * 10 else ticks.coerceIn(preampRange))
+                        editor.editPreampLive(if (integerPreamp) kotlin.math.round(ticks / 10.0).toInt() * 10 else ticks.coerceIn(preampRange))
                         editor.endTransientEdit()
                     },
                     valueRange = 0f..1f,
@@ -627,8 +632,7 @@ internal fun EqScreen(
     }
 
     if (resetConfirm) {
-        val flatBands = (dac?.let { List(it.numBands) { i -> Band(isoFrequencies.getOrElse(i * 3) { 1000 }, 0, 100) } }
-            ?: editor.bands.map { it.copy(tenthsDb = 0, enabled = true) })
+        val flatBands = flatBands(dac?.numBands ?: editor.bands.size)
         ConfirmDialog(
             title = "Reset EQ to flat?",
             body = "Every band goes to 0 dB and the preamp to 0 dB. Undo can bring the current EQ back.",

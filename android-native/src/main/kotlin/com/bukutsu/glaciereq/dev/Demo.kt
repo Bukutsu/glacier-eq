@@ -75,3 +75,11 @@ internal fun defaultBandFreq(index: Int, numBands: Int): Int {
     }
     return spread.getOrElse(index) { 1000 }
 }
+
+/**
+ * The original app's "Default EQ": every band off at 0 dB with the spread
+ * starting frequencies. A reset must not keep HighPass/LowPass types, since
+ * those still cut at 0 dB.
+ */
+internal fun flatBands(numBands: Int): List<Band> =
+    List(numBands) { index -> Band(defaultBandFreq(index, numBands), 0, 100, enabled = false) }

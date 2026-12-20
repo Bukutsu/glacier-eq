@@ -337,6 +337,17 @@ internal class UsbModel @JvmOverloads constructor(
         }
     }
 
+    /**
+     * An edited EQ can have a different band count than the snapshot it came
+     * from (added or removed bands, a profile or AutoEQ import, a restored
+     * draft). The device only accepts its own count, so pad with disabled
+     * bands and drop anything past it instead of failing the write.
+     */
+    private fun fitToDevice(edited: List<Band>, device: List<Band>): List<Band> =
+        List(device.size) { index ->
+            edited.getOrNull(index) ?: device[index].copy(tenthsDb = 0, enabled = false)
+        }
+
     fun save(
         session: Connection, reading: Reading, edited: List<Band>, preampTenths: Int, slot: Int,
         onDone: (Boolean) -> Unit = {},
@@ -351,7 +362,7 @@ internal class UsbModel @JvmOverloads constructor(
         session.status = if (skipVerification) "Writing EQ…" else "Writing and verifying EQ…"
         run(session) {
             val verified = core.transact(
-                session.dac, session.port(), reading.encode(edited, preampTenths), slot, skipVerification,
+                session.dac, session.port(), reading.encode(fitToDevice(edited, reading.bands), preampTenths), slot, skipVerification,
             )
             main.post {
                 if (current !== session) return@post

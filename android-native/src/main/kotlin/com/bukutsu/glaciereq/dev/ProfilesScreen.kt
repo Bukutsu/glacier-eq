@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
@@ -109,9 +110,7 @@ internal fun ProfilesScreen(
     val shown = profiles.filter {
         query.isBlank() || it.name.contains(query, ignoreCase = true)
     }
-    val flatBands = List(session?.dac?.numBands ?: 10) { index ->
-        Band(isoFrequencies.getOrElse(index * 3) { 1000 }, 0, 100)
-    }
+    val flatBands = flatBands(session?.dac?.numBands ?: 10)
     val cardState = when {
         editor.profileName == null -> "Unsaved"
         editor.dirty -> "Modified"
@@ -241,7 +240,7 @@ internal fun ProfilesScreen(
                     }
                 }
             }
-            items(shown, key = { it.name }) { profile ->
+            itemsIndexed(shown, key = { index, profile -> profile.name + "#" + index }) { _, profile ->
                 val isCurrent = editor.profileName.equals(profile.name, ignoreCase = true)
                 ListItem(
                     headlineContent = { Text(profile.name, maxLines = 1) },
