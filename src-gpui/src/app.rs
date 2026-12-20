@@ -408,6 +408,7 @@ pub struct GlacierApp {
     show_preamp: bool,
     compare_held: Option<CompareHeld>,
     compare_pending_end: bool,
+    compare_starting: bool,
     compare_focus: FocusHandle,
     debug_auto_discard: bool,
     pub(super) op_progress: Option<std::sync::Arc<crate::hardware::OpProgress>>,
@@ -1178,6 +1179,7 @@ impl GlacierApp {
             show_preamp,
             compare_held: None,
             compare_pending_end: false,
+            compare_starting: false,
             compare_focus: cx.focus_handle(),
             debug_auto_discard: false,
             op_progress: None,
@@ -2493,13 +2495,13 @@ impl GlacierApp {
             "Preparing EQ read…" => self.t("device:pullEq.preparingEqRead").to_string(),
             "Reading device preamp…" => self.t("device:pullEq.readingDevicePreamp").to_string(),
             "Read complete" => self.t("device:pullEq.readComplete").to_string(),
-            "Preparing EQ write…" => self.t("device:pullEq.preparingEqWrite").to_string(),
-            "Writing preamp…" => self.t("device:pullEq.writingPreamp").to_string(),
-            "Saving EQ to DAC…" => self.t("device:pullEq.savingEqToDac").to_string(),
+            "Preparing EQ write…" => self.t("device:pushEq.preparingEqWrite").to_string(),
+            "Writing preamp…" => self.t("device:pushEq.writingPreamp").to_string(),
+            "Saving EQ to DAC…" => self.t("device:pushEq.savingEqToDac").to_string(),
             "Saving EQ to DAC (restart expected)…" => {
                 self.t("device:progress.savingRestarting").to_string()
             }
-            "Write complete" => self.t("device:pullEq.writeComplete").to_string(),
+            "Write complete" => self.t("device:pushEq.writeComplete").to_string(),
             "Temporary EQ applied" => self
                 .t("device:applyProfileToRam.temporaryEqApplied")
                 .to_string(),
@@ -4310,7 +4312,7 @@ impl GlacierApp {
             live_title,
             live_desc,
             self.settings.live_apply,
-            true,
+            false,
             false,
             cx,
         );
@@ -5419,7 +5421,11 @@ impl GlacierApp {
             if hardware_eq {
                 let read_label = self.t("shell:header.read");
                 let write_label = self.t("shell:header.write");
-                let hide_write = self.live_apply_active_scope().is_some()
+                // Melody live preview writes RAM only (no auto-save), so
+                // its Write button must stay available to persist to flash.
+                let hide_write = self
+                    .live_apply_active_scope()
+                    .is_some_and(|(is_melody, _)| !is_melody)
                     && self.selected_real_device_index().is_some();
                 toolbar = toolbar.child(
                     Button::new("device-read")
@@ -5625,16 +5631,16 @@ impl GlacierApp {
                         .px(px(8.))
                         .rounded(px(6.))
                         .selected(held)
-                        .accessibility_label(self.t("shell:compareHold.hold"))
+                        .accessibility_label(self.t("device:compareHold.hold"))
                         .child(
                             div()
                                 .text_size(px(TYPE_SMALL))
                                 .font_semibold()
                                 .text_color(foreground)
                                 .child(if held {
-                                    self.t("shell:compareHold.off")
+                                    self.t("device:compareHold.off")
                                 } else {
-                                    self.t("shell:compareHold.label")
+                                    self.t("device:compareHold.label")
                                 }),
                         ),
                 )
@@ -6854,6 +6860,11 @@ impl Render for GlacierApp {
         self.compact = compact;
         self.window_width = window.viewport_size().width;
         self.sync_modal_focus(window, cx);
+        if self.compare_held.is_some() && !window.is_window_active() {
+            // Losing window activation mid-hold (Alt+Tab) must not leave the
+            // DAC bypassed or the hardware gate stuck.
+            self.end_compare(window, cx);
+        }
         if self.diagnostics_open && self.diag_follow {
             let count = crate::diagnostics::snapshot().len();
             if count != self.diag_seen_events {

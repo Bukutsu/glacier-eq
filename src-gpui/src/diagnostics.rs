@@ -142,6 +142,37 @@ fn append_to_log(event: &Event) {
     }
 }
 
+struct CoreLogger;
+
+impl log::Log for CoreLogger {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= log::Level::Info && metadata.target().starts_with("glacier_core")
+    }
+
+    fn log(&self, entry: &log::Record) {
+        if !self.enabled(entry.metadata()) {
+            return;
+        }
+        let level = match entry.level() {
+            log::Level::Error => Level::Error,
+            log::Level::Warn => Level::Warn,
+            _ => Level::Info,
+        };
+        record(level, "device", entry.args().to_string());
+    }
+
+    fn flush(&self) {}
+}
+
+/// Forward glacier-core log records (decoded EQ reads/writes, protocol
+/// findings) into diagnostics, matching the Tauri backend's CoreLogger.
+pub fn install_core_logger() {
+    static LOGGER: CoreLogger = CoreLogger;
+    if log::set_logger(&LOGGER).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
+}
+
 /// Records panics to the diagnostics log before the (abort) unwind path
 /// terminates the process, so crashes leave a trace like the Tauri
 /// backend's persisted log.

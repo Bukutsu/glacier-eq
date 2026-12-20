@@ -1366,6 +1366,11 @@ impl GlacierApp {
             self.confirm_binding = None;
         }
         self.melody_ui.chooser = None;
+        if self.compare_held.take().is_some() {
+            self.hardware_busy = false;
+        }
+        self.compare_starting = false;
+        self.compare_pending_end = false;
         self.stop_live_apply();
         self.reset_controls_ui();
         self.last_pushed_peq = None;
