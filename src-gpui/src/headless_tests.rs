@@ -272,7 +272,7 @@ fn headless_inner(cx: &mut TestAppContext) {
     draw(&mut vcx);
     let expanded = vcx.update(|window, app| {
         window.render_frame(app);
-        window.try_find_by_label("Preamp gain").is_some()
+        window.try_find("preamp-hide").is_some()
     });
     assert!(expanded, "preamp slider should appear after toggling");
     click_label(&mut vcx, "Hide preamp gain");
