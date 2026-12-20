@@ -30,6 +30,8 @@ import { hasUnfinishedEdits } from "@/features/eq/lib/editorDraft";
 
 import { OFFLINE_EDITOR_CAPABILITIES } from "@/features/device/lib/dacSpecs";
 
+import { autoPreampGain, withAutoPreamp } from "@/features/eq/lib/graphMath";
+
 import { profileIdentityKey } from "@/features/profiles/lib/profileIdentity";
 
 import { decodeUtf8 } from "@/lib/utf8";
@@ -42,6 +44,7 @@ export function useEqEditor(
   device: DeviceState,
   preview: GraphPreview,
   setStatus: StatusReporter,
+  autoPreamp: boolean,
 ) {
   const {
     capabilities,
@@ -114,6 +117,46 @@ export function useEqEditor(
   const handleEndChange = useCallback(() => {
     schedulePreviewDismiss(1500);
   }, [schedulePreviewDismiss]);
+
+  const {
+    global_gain_range: [preampMin, preampMax],
+    integer_preamp: integerPreamp,
+    dsp_sample_rate: dspSampleRate,
+    response_model: responseModel,
+  } = capabilities;
+
+  // Auto preamp (the default): global_gain follows the enabled filters'
+  // peak gain, so the slider stays hidden and the EQ cannot clip. Applying
+  // it here covers every edit path (band edits, loads, pulls, undo) because
+  // they all funnel through the editor PEQ. The clean baseline gets the same
+  // treatment, so a loaded profile whose stored preamp disagrees with the
+  // computed one does not immediately read as unsaved changes. Turning auto
+  // off keeps the current value as the manual starting point.
+  useEffect(() => {
+    if (!autoPreamp) return;
+    const caps = {
+      global_gain_range: [preampMin, preampMax] as [number, number],
+      integer_preamp: integerPreamp,
+      dsp_sample_rate: dspSampleRate,
+      response_model: responseModel,
+    };
+    const gain = autoPreampGain(peqRef.current, caps);
+    if (gain === peqRef.current.global_gain) return;
+    const next = { ...peqRef.current, global_gain: gain };
+    const clean = withAutoPreamp(editorCleanPeqRef.current, caps);
+    editorCleanPeqRef.current = clean;
+    setPeq(next);
+    setDirty(!peqEquals(next, clean));
+  }, [
+    autoPreamp,
+    peq.filters,
+    peq.global_gain,
+    preampMin,
+    preampMax,
+    integerPreamp,
+    dspSampleRate,
+    responseModel,
+  ]);
 
   const handlePreampStartChange = useCallback(() => {
     // Preamp is positioned directly below the graph; never trigger the floating preview

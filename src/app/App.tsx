@@ -137,7 +137,12 @@ function App() {
     mobileScrollRef,
     floatingGraphPreview: settings.floating_graph_preview,
   });
-  const editor = useEqEditor(device, preview, feedback.setStatus);
+  const editor = useEqEditor(
+    device,
+    preview,
+    feedback.setStatus,
+    settings.auto_preamp,
+  );
   const {
     peq,
     peqRef,
@@ -558,6 +563,10 @@ function App() {
       disabled={isBusy || eqOperationInFlightRef.current || recoveryPending}
       mobile={isMobile}
       snapToIso={snapToIso}
+      autoPreamp={settings.auto_preamp}
+      onAutoPreampChange={(checked) =>
+        updateSetting("auto_preamp", checked)
+      }
     />
   );
   const panelProps: WorkspacePanelsProps = {

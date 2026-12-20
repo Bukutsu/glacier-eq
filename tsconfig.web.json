@@ -5,5 +5,6 @@
       "@/*": ["./src/*"],
       "@glacier-eq/backend": ["./src/lib/backend/web.ts"]
     }
-  }
+  },
+  "exclude": ["src/lib/backend/tauri.ts"]
 }

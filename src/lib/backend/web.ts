@@ -343,6 +343,7 @@ const DEFAULT_WEB_SETTINGS: AppSettings = {
   theme: "tokyo-night",
   snap_to_iso_frequencies: true,
   floating_graph_preview: true,
+  auto_preamp: true,
 };
 
 // Retired themes map to their nearest successor instead of being carried
@@ -396,6 +397,7 @@ function parseWebSettings(value: unknown): ParsedStorage<AppSettings> {
     "live_apply",
     "snap_to_iso_frequencies",
     "floating_graph_preview",
+    "auto_preamp",
   ] as const;
   for (const field of booleanFields) {
     if (!(field in value)) continue;

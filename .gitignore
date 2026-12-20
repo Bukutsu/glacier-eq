@@ -13,6 +13,7 @@ coverage/
 dist
 dist-ssr
 dist-e2e
+dist-web
 *.dmg
 *.msi
 *.exe

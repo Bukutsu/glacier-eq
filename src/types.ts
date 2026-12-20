@@ -130,4 +130,5 @@ export interface AppSettings {
   theme: string;
   snap_to_iso_frequencies: boolean;
   floating_graph_preview: boolean;
+  auto_preamp: boolean;
 }

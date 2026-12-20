@@ -209,7 +209,7 @@ async function matchScopedCache(request) {
   // serve a cache that may still be under construction.
   if (candidates.length !== 1) return undefined;
   const cache = await caches.open(candidates[0]);
-  return cache.match(request);
+  return cache.match(request, { ignoreVary: true });
 }
 
 async function activatePendingCache() {
@@ -380,7 +380,9 @@ self.addEventListener("fetch", (event) => {
       // mix the next deploy's HTML with this release's modules if its install
       // later fails. Serve this release until a complete successor activates.
       const cache = await caches.open(activeCache);
-      const cached = await cache.match(request);
+      // The manifest pins one response per URL. Module requests can send
+      // Origin when the precache request did not, even on the same origin.
+      const cached = await cache.match(request, { ignoreVary: true });
       if (cached) return cached;
       if (request.mode === "navigate") {
         const root = await cache.match(self.registration.scope);
