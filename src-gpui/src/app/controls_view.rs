@@ -259,8 +259,8 @@ impl GlacierApp {
         let identity_for_done = identity.clone();
         let _ = self.spawn_hardware_task(
             cx,
-            move || -> Result<crate::hardware::DawnSnapshot, String> {
-                crate::hardware::dawn_state(&identity)
+            move || async move {
+                crate::hardware::dawn_state(&identity).await
             },
             move |this, result, window, cx| {
                 if !this.is_current_real(&identity_for_done, generation) {
@@ -385,8 +385,8 @@ impl GlacierApp {
         let control_owned = control.to_string();
         let started = self.spawn_hardware_task(
             cx,
-            move || -> Result<crate::hardware::DawnSnapshot, String> {
-                crate::hardware::set_dawn_control(&identity, &control_owned, value as u8)
+            move || async move {
+                crate::hardware::set_dawn_control(&identity, &control_owned, value as u8).await
             },
             move |this, result, window, cx| {
                 if !this.is_current_real(&identity_for_done, generation) {
@@ -538,8 +538,8 @@ impl GlacierApp {
         let identity_for_done = identity.clone();
         let _ = self.spawn_hardware_task(
             cx,
-            move || -> Result<crate::hardware::Ja11ReadResults, String> {
-                crate::hardware::ja11_read_all(&identity)
+            move || async move {
+                crate::hardware::ja11_read_all(&identity).await
             },
             move |this, result, window, cx| {
                 if !this.is_current_real(&identity_for_done, generation) {
@@ -743,8 +743,8 @@ impl GlacierApp {
         let identity_for_done = identity.clone();
         let started = self.spawn_hardware_task(
             cx,
-            move || -> Result<Option<u8>, String> {
-                crate::hardware::ja11_control(&identity, &key_owned, Some(target as u8))
+            move || async move {
+                crate::hardware::ja11_control(&identity, &key_owned, Some(target as u8)).await
             },
             move |this, result, window, cx| {
                 if !this.is_current_real(&identity_for_done, generation) {
@@ -906,8 +906,8 @@ impl GlacierApp {
         let identity_for_done = identity.clone();
         let _ = self.spawn_hardware_task(
             cx,
-            move || -> Result<crate::hardware::CayinReadResults, String> {
-                crate::hardware::cayin_read_all(&identity)
+            move || async move {
+                crate::hardware::cayin_read_all(&identity).await
             },
             move |this, result, window, cx| {
                 if !this.is_current_real(&identity_for_done, generation) {
@@ -1151,8 +1151,8 @@ impl GlacierApp {
         let identity_for_done = identity.clone();
         let started = self.spawn_hardware_task(
             cx,
-            move || -> Result<Option<i16>, String> {
-                crate::hardware::cayin_control(&identity, &control_owned, Some(target as i16))
+            move || async move {
+                crate::hardware::cayin_control(&identity, &control_owned, Some(target as i16)).await
             },
             move |this, result, window, cx| {
                 if !this.is_current_real(&identity_for_done, generation) {

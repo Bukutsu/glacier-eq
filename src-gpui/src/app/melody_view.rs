@@ -70,12 +70,12 @@ impl GlacierApp {
             let identity_for_done = identity.clone();
             let _ = self.spawn_hardware_task(
                 cx,
-                move || -> Result<BTreeMap<u8, String>, String> {
+                move || async move {
                     let mut names = BTreeMap::new();
                     for slot in slots {
-                        names.insert(slot, crate::hardware::melody_name(&identity, slot)?);
+                        names.insert(slot, crate::hardware::melody_name(&identity, slot).await?);
                     }
-                    Ok(names)
+                    Ok::<BTreeMap<u8, String>, String>(names)
                 },
                 move |this, result, window, cx| {
                     if !this.is_current_real(&identity_for_done, generation) {
@@ -231,8 +231,8 @@ impl GlacierApp {
             let identity_for_done = identity.clone();
             let started = self.spawn_hardware_task(
                 cx,
-                move || -> Result<(PEQData, Vec<String>), String> {
-                    crate::hardware::select_user_bank_and_read(&identity, slot, is_melody)
+                move || async move {
+                    crate::hardware::select_user_bank_and_read(&identity, slot, is_melody).await
                 },
                 move |this, result, window, cx| {
                     this.finish_melody_bank_switch(
@@ -468,8 +468,8 @@ impl GlacierApp {
             let identity_for_done = identity.clone();
             let _ = self.spawn_hardware_task(
                 cx,
-                move || -> Result<Option<u8>, String> {
-                    crate::hardware::melody_preset(&identity, Some(preset as u8))
+                move || async move {
+                    crate::hardware::melody_preset(&identity, Some(preset as u8)).await
                 },
                 move |this, result, window, cx| {
                     if !this.is_current_real(&identity_for_done, generation) {
@@ -705,8 +705,8 @@ impl GlacierApp {
             let name_for_done = name.clone();
             let started = self.spawn_hardware_task(
                 cx,
-                move || -> Result<String, String> {
-                    crate::hardware::set_melody_name(&identity, slot, &name)
+                move || async move {
+                    crate::hardware::set_melody_name(&identity, slot, &name).await
                 },
                 move |this, result, window, cx| {
                     if !this.is_current_real(&identity_for_done, generation) {

@@ -11,6 +11,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+#[cfg(not(target_family = "wasm"))]
 use fs2::FileExt;
 use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
@@ -84,6 +85,9 @@ impl Default for AppSettings {
     }
 }
 
+#[cfg(target_family = "wasm")]
+const WEB_SETTINGS_KEY: &str = "glacier-gpui-settings";
+
 impl AppSettings {
     pub fn language_preference(&self) -> &str {
         self.language.as_deref().unwrap_or("system")
@@ -97,13 +101,53 @@ impl AppSettings {
     }
 
     pub fn load() -> Self {
-        let Ok(path) = settings_path() else {
-            return Self::default();
-        };
-        load_settings_from_path(&path)
+        #[cfg(target_family = "wasm")]
+        {
+            return match crate::web_storage::read(WEB_SETTINGS_KEY) {
+                Ok(Some(raw)) => match serde_json::from_str::<JsonValue>(&raw) {
+                    Ok(JsonValue::Object(values)) => {
+                        let (mut loaded, malformed) = parse_settings_values(values);
+                        if malformed {
+                            crate::diagnostics::record(
+                                crate::diagnostics::Level::Warn,
+                                "storage",
+                                "Settings contained invalid fields; using a valid copy.",
+                            );
+                        }
+                        migrate_settings(&mut loaded);
+                        loaded
+                    }
+                    _ => Self::default(),
+                },
+                Ok(None) => Self::default(),
+                Err(error) => {
+                    crate::diagnostics::record(
+                        crate::diagnostics::Level::Error,
+                        "storage",
+                        format!("Settings load failed; using defaults: {error}"),
+                    );
+                    Self::default()
+                }
+            };
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let Ok(path) = settings_path() else {
+                return Self::default();
+            };
+            load_settings_from_path(&path)
+        }
     }
 
     pub fn save(&self) -> Result<(), String> {
+        #[cfg(target_family = "wasm")]
+        {
+            let content = serde_json::to_string_pretty(self)
+                .map_err(|error| format!("Failed to serialize settings: {error}"))?;
+            return crate::web_storage::write(WEB_SETTINGS_KEY, &content);
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
         let path = settings_path()?;
         let directory = path
             .parent()
@@ -118,6 +162,7 @@ impl AppSettings {
             .write(true)
             .open(&lock_path)
             .map_err(|error| format!("Failed to open settings lock: {error}"))?;
+        #[cfg(not(target_family = "wasm"))]
         lock.lock_exclusive()
             .map_err(|error| format!("Failed to lock settings: {error}"))?;
         let result = (|| {
@@ -125,22 +170,29 @@ impl AppSettings {
                 .map_err(|error| format!("Failed to serialize settings: {error}"))?;
             crate::fsutil::atomic_write(&path, content.as_bytes())
         })();
+        #[cfg(not(target_family = "wasm"))]
         let _ = lock.unlock();
         result
+        }
     }
 }
 
 /// Tauri-compatible app data directory. `GLACIER_EQ_HOME` overrides it for
 /// tests and portable runs, matching `src-tauri/src/profiles.rs`.
 pub fn data_dir() -> Result<PathBuf, String> {
-    let dir = if let Some(home) = std::env::var_os("GLACIER_EQ_HOME").filter(|v| !v.is_empty()) {
-        PathBuf::from(home)
-    } else {
-        default_data_dir()?
-    };
-    fs::create_dir_all(&dir)
-        .map_err(|error| format!("Failed to create {}: {error}", dir.display()))?;
-    Ok(dir)
+    #[cfg(target_family = "wasm")]
+    return Ok(PathBuf::from("/glacier-eq-web"));
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let dir = if let Some(home) = std::env::var_os("GLACIER_EQ_HOME").filter(|v| !v.is_empty()) {
+            PathBuf::from(home)
+        } else {
+            default_data_dir()?
+        };
+        fs::create_dir_all(&dir)
+            .map_err(|error| format!("Failed to create {}: {error}", dir.display()))?;
+        Ok(dir)
+    }
 }
 
 fn default_data_dir() -> Result<PathBuf, String> {
@@ -213,7 +265,6 @@ const UDEV_DEST_PATH: &str = "/etc/udev/rules.d/69-glacier-eq.rules";
 const UDEV_PACKAGE_PATH: &str = "/usr/lib/udev/rules.d/69-glacier-eq.rules";
 #[cfg(target_os = "linux")]
 const UDEV_LEGACY_PATH: &str = "/etc/udev/rules.d/99-glacier-eq.rules";
-#[cfg(target_os = "linux")]
 pub(crate) const UDEV_EXPECTED_RULES: &str = include_str!("../../udev/69-glacier-eq.rules");
 
 pub(crate) const UDEV_INSTALL_COMMAND: &str = "sudo install -m644 69-glacier-eq.rules /etc/udev/rules.d/ &&\nsudo udevadm control --reload-rules";
@@ -273,6 +324,19 @@ pub fn udev_status() -> UdevStatus {
     }
 }
 
+/// One-time migration: live apply became the default. Existing installs
+/// whose file carries the old explicit false from never touching the toggle
+/// are flipped once; later explicit choices are respected.
+fn migrate_settings(loaded: &mut AppSettings) {
+    if !loaded.extra.contains_key("live_apply_default_v2") {
+        loaded.live_apply = true;
+        loaded
+            .extra
+            .insert("live_apply_default_v2".to_string(), JsonValue::Bool(true));
+        let _ = loaded.save();
+    }
+}
+
 fn load_settings_from_path(path: &Path) -> AppSettings {
     match read_settings_recovering(path) {
         Ok((mut loaded, recovery)) => {
@@ -280,17 +344,7 @@ fn load_settings_from_path(path: &Path) -> AppSettings {
                 eprintln!("glacier-eq-gpui: {notice}");
                 crate::diagnostics::record(crate::diagnostics::Level::Warn, "storage", notice);
             }
-            // One-time migration: live apply became the default. Existing
-            // installs whose file carries the old explicit false from
-            // never touching the toggle are flipped once; later explicit
-            // choices are respected.
-            if !loaded.extra.contains_key("live_apply_default_v2") {
-                loaded.live_apply = true;
-                loaded
-                    .extra
-                    .insert("live_apply_default_v2".to_string(), JsonValue::Bool(true));
-                let _ = loaded.save();
-            }
+            migrate_settings(&mut loaded);
             loaded
         }
         Err(error) => {
@@ -488,8 +542,8 @@ fn recover_oversized_settings(path: &Path) -> Result<(), String> {
 }
 
 fn next_settings_backup(path: &Path) -> PathBuf {
-    let mut suffix = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let mut suffix = crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis();
     loop {
@@ -559,8 +613,8 @@ impl Drop for StagedRules {
 fn stage_rules() -> Result<StagedRules, String> {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     for _ in 0..10 {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let nonce = crate::clock::SystemTime::now()
+            .duration_since(crate::clock::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
         let dir =
@@ -757,8 +811,8 @@ mod tests {
         let directory = std::env::temp_dir().join(format!(
             "glacier-eq-settings-malformed-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            crate::clock::SystemTime::now()
+                .duration_since(crate::clock::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));
@@ -787,8 +841,8 @@ mod tests {
         let directory = std::env::temp_dir().join(format!(
             "glacier-eq-settings-large-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            crate::clock::SystemTime::now()
+                .duration_since(crate::clock::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));

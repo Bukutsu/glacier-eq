@@ -433,6 +433,18 @@ impl OnlineDatabase {
 
     pub fn load_cached() -> Result<Option<Self>, String> {
         let path = cache_path()?;
+        #[cfg(target_family = "wasm")]
+        {
+            if !crate::platform_fs::exists(&path) {
+                return Ok(None);
+            }
+            let bytes = crate::platform_fs::read(&path)
+                .map_err(|error| format!("Could not read database cache: {error}"))?;
+            if bytes.len() as u64 > MAX_DATABASE_BYTES {
+                return Err("Online database cache is too large".to_string());
+            }
+            return Self::from_reader(std::io::Cursor::new(bytes)).map(Some);
+        }
         if !path.is_file() {
             return Ok(None);
         }
@@ -447,11 +459,22 @@ impl OnlineDatabase {
     }
 
     pub fn is_downloaded() -> bool {
+        #[cfg(target_family = "wasm")]
+        return cache_path().is_ok_and(|path| crate::platform_fs::exists(&path));
+        #[cfg(not(target_family = "wasm"))]
         cache_path().is_ok_and(|path| path.is_file())
     }
 
     pub fn clear_cache() -> Result<(), String> {
         let path = cache_path()?;
+        #[cfg(target_family = "wasm")]
+        {
+            return match crate::platform_fs::remove(&path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(format!("Could not delete database cache: {error}")),
+            };
+        }
         match fs::remove_file(&path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -625,7 +648,11 @@ impl DownloadProgress {
     }
 }
 
-pub fn download_database(progress: &DownloadProgress) -> Result<OnlineDatabase, String> {
+#[cfg(target_family = "wasm")]
+use wasm_bindgen::JsCast as _;
+
+#[cfg(not(target_family = "wasm"))]
+fn download_database_blocking(progress: &DownloadProgress) -> Result<OnlineDatabase, String> {
     let agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(20)))
         .timeout_global(Some(Duration::from_secs(180)))
@@ -674,6 +701,55 @@ pub fn download_database(progress: &DownloadProgress) -> Result<OnlineDatabase, 
     temporary.commit(false)?;
     progress.received.store(received, Ordering::Relaxed);
     progress.total.store(received, Ordering::Relaxed);
+    Ok(database)
+}
+
+pub async fn download_database(
+    progress: &DownloadProgress,
+) -> Result<OnlineDatabase, String> {
+    #[cfg(target_family = "wasm")]
+    {
+        download_database_web(progress).await
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        download_database_blocking(progress)
+    }
+}
+
+#[cfg(target_family = "wasm")]
+async fn download_database_web(
+    progress: &DownloadProgress,
+) -> Result<OnlineDatabase, String> {
+    let object = crate::hardware::web_hid::object()?;
+    let promise: js_sys::Promise = wasm_bindgen::JsCast::dyn_into(
+        crate::hardware::web_hid::call(&object, "fetchText", &[DATABASE_URL.into()])?,
+    )
+    .map_err(|_| "Database fetch did not return a promise".to_string())?;
+    let value = wasm_bindgen_futures::JsFuture::from(promise)
+        .await
+        .map_err(|error| format!("Failed to fetch database: {error:?}"))?;
+    let text = value
+        .as_string()
+        .ok_or_else(|| "Database fetch returned non-text data".to_string())?;
+    let bytes = text.into_bytes();
+    if bytes.len() as u64 > MAX_DATABASE_BYTES {
+        return Err("Online database response is too large".to_string());
+    }
+    progress.total.store(bytes.len() as u64, Ordering::Relaxed);
+    let database = OnlineDatabase::from_reader(std::io::Cursor::new(bytes.clone()))?;
+    let path = cache_path()?;
+    // localStorage quota (~5 MB) is smaller than this database, so a failed
+    // cache write must not fail the download; the parsed database still
+    // serves this session.
+    if let Err(error) = crate::platform_fs::write(&path, &bytes) {
+        crate::diagnostics::record(
+            crate::diagnostics::Level::Warn,
+            "traces",
+            format!("Online database cache write failed: {error}"),
+        );
+    }
+    progress.received.store(bytes.len() as u64, Ordering::Relaxed);
     Ok(database)
 }
 

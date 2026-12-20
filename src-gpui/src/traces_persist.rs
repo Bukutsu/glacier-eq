@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use crate::clock::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -77,7 +77,7 @@ pub fn load(builtin_ids: &BTreeSet<String>) -> (PersistedTraces, LoadReport) {
 }
 
 pub fn load_from(path: &Path, builtin_ids: &BTreeSet<String>) -> (PersistedTraces, LoadReport) {
-    let raw = match std::fs::read(path) {
+    let raw = match crate::platform_fs::read(path) {
         Ok(raw) => raw,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return (PersistedTraces::default(), LoadReport::default());
