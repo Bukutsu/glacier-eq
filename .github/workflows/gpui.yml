@@ -64,5 +64,5 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: glacier-eq-gpui-windows
-          path: target/release/glacier-eq-gpui.exe
+          path: src-gpui/target/release/glacier-eq-gpui.exe
           if-no-files-found: error
