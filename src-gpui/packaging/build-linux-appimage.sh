@@ -21,11 +21,12 @@ GLACIER_EQ_UPDATE_KIND=appimage RUSTFLAGS="-C link-arg=-Wl,-z,pack-relative-relo
 rm -rf "$appdir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/128x128/apps" "$dist"
 install -m 0755 "$crate/target/release/glacier-eq-gpui" "$appdir/usr/bin/glacier-eq-gpui"
-install -m 0644 "$crate/packaging/glacier-eq-gpui.desktop" "$appdir/usr/share/applications/glacier-eq-gpui.desktop"
-install -m 0644 "$crate/../src-tauri/icons/128x128.png" "$appdir/usr/share/icons/hicolor/128x128/apps/glacier-eq-gpui.png"
+install -m 0644 "$crate/packaging/com.bukutsu.glaciereq.desktop" "$appdir/usr/share/applications/com.bukutsu.glaciereq.desktop"
+install -m 0644 "$crate/../src-tauri/icons/128x128.png" "$appdir/usr/share/icons/hicolor/128x128/apps/com.bukutsu.glaciereq.png"
 install -m 0755 "$crate/packaging/AppRun" "$appdir/AppRun"
-ln -sf usr/share/icons/hicolor/128x128/apps/glacier-eq-gpui.png "$appdir/glacier-eq-gpui.png"
-ln -sf usr/share/applications/glacier-eq-gpui.desktop "$appdir/glacier-eq-gpui.desktop"
+ln -sf usr/share/icons/hicolor/128x128/apps/com.bukutsu.glaciereq.png "$appdir/com.bukutsu.glaciereq.png"
+ln -sf usr/share/icons/hicolor/128x128/apps/com.bukutsu.glaciereq.png "$appdir/.DirIcon"
+ln -sf usr/share/applications/com.bukutsu.glaciereq.desktop "$appdir/com.bukutsu.glaciereq.desktop"
 
 cargo_version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$crate/Cargo.toml" | head -n1)"
 if [ -n "${VERSION:-}" ] && [ "$VERSION" != "$cargo_version" ]; then
