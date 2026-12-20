@@ -962,8 +962,10 @@ impl GlacierApp {
             cx.new(|cx| InputState::new(window, cx).default_value(format!("{:.2}", active.gain)));
         let q_input =
             cx.new(|cx| InputState::new(window, cx).default_value(format!("{:.2}", active.q)));
-        let preamp_input = cx
-            .new(|cx| InputState::new(window, cx).default_value(format!("{:.2}", peq.global_gain)));
+        let preamp_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(format!("{:.2}", normalize_zero(peq.global_gain)))
+        });
         let profile_search_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(translator.t("library:profilesView.searchPlaceholder"))
@@ -3420,7 +3422,7 @@ impl GlacierApp {
         self.peq.global_gain = gain;
         if sync_input {
             self.preamp_input.update(cx, |input, cx| {
-                input.set_value(format!("{gain:.2}"), window, cx);
+                input.set_value(format!("{:.2}", normalize_zero(gain)), window, cx);
             });
         }
         if sync_slider {
@@ -5847,11 +5849,7 @@ impl GlacierApp {
             }
         }
         // Normalize negative zero so the readout never shows "-0".
-        let gain = if self.peq.global_gain.abs() < 0.005 {
-            0.0
-        } else {
-            self.peq.global_gain
-        };
+        let gain = normalize_zero(self.peq.global_gain);
         let value_text = if self.active_caps().integer_preamp {
             format!("{} dB", gain.round() as i64)
         } else {
@@ -5956,7 +5954,6 @@ impl GlacierApp {
                                 .text_color(foreground)
                                 .child(self.t("editor:preamp.title")),
                         )
-                        .child(value_chip)
                         .child(mode_badge(self.t("editor:preamp.manual")))
                         .child(div().flex_1())
                         .child(
@@ -7142,6 +7139,11 @@ fn parse_numeric_input(text: &str) -> Option<f64> {
         .parse::<f64>()
         .ok()
         .filter(|value| value.is_finite())
+}
+
+/// Avoid displaying negative zero ("-0.00") for values that round to 0.
+fn normalize_zero(value: f64) -> f64 {
+    if value.abs() < 0.005 { 0.0 } else { value }
 }
 
 fn round2(value: f64) -> f64 {
