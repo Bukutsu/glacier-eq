@@ -89,4 +89,18 @@ class CoreTest {
         assertTrue(warnings.isEmpty())
         assertNull(name)
     }
+    @Test fun autoEqTextExportRoundTrips() {
+        val core = Core()
+        val text = core.autoEqText(demoBands, -25)
+        assertTrue(text.contains("Preamp:"))
+        assertTrue(text.contains("Filter 1:"))
+        val (reading, _, _) = core.parseAutoEqText(text)
+        assertEquals(demoBands.size, reading.bands.size)
+        assertEquals(-25, reading.preampTenths)
+        demoBands.zip(reading.bands).forEach { (expected, actual) ->
+            assertEquals(expected.hz, actual.hz)
+            assertEquals(expected.tenthsDb, actual.tenthsDb)
+        }
+    }
+
 }

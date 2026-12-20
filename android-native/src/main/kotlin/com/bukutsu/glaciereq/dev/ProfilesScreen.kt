@@ -244,13 +244,26 @@ internal fun ProfilesScreen(
                                     text = { Text("Copy EQ text") },
                                     onClick = {
                                         menuFor = null
-                                        clipboard.setText(AnnotatedString(profile.json))
-                                        editor.updateMessage("Copied ${profile.name}.")
+                                        runCatching {
+                                            val (bands, preamp) = bandsFromJson(JSONObject(profile.json))
+                                            clipboard.setText(AnnotatedString(AppStores.core.autoEqText(bands, preamp)))
+                                            editor.updateMessage("Copied ${profile.name}.")
+                                        }.onFailure {
+                                            editor.updateMessage("Could not copy ${profile.name}: ${it.message}")
+                                        }
                                     },
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Export file") },
-                                    onClick = { menuFor = null; exportFile(profile.json) },
+                                    onClick = {
+                                        menuFor = null
+                                        runCatching {
+                                            val (bands, preamp) = bandsFromJson(JSONObject(profile.json))
+                                            exportFile(AppStores.core.autoEqText(bands, preamp))
+                                        }.onFailure {
+                                            editor.updateMessage("Could not export ${profile.name}: ${it.message}")
+                                        }
+                                    },
                                 )
                                 HorizontalDivider()
                                 DropdownMenuItem(

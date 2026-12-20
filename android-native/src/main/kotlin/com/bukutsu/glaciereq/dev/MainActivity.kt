@@ -236,17 +236,17 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                             text = { Text("Copy EQ text") },
                             onClick = {
                                 eqMenu = false
-                                clipboard.setText(AnnotatedString(editor.toJson()))
+                                clipboard.setText(AnnotatedString(editor.autoEqText()))
                                 editor.updateMessage("EQ text copied to the clipboard.")
                             },
                         )
                         DropdownMenuItem(
                             text = { Text("Save EQ file") },
-                            onClick = { eqMenu = false; exportFile(editor.toJson()) },
+                            onClick = { eqMenu = false; exportFile(editor.autoEqText()) },
                         )
                         DropdownMenuItem(
                             text = { Text("Share EQ text") },
-                            onClick = { eqMenu = false; shareText(context, editor.toJson(), "Glacier EQ") },
+                            onClick = { eqMenu = false; shareText(context, editor.autoEqText(), "Glacier EQ") },
                         )
                         HorizontalDivider()
                         DropdownMenuItem(

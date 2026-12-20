@@ -1,6 +1,6 @@
 use glacier_core::device::session::DeviceCommand;
 use glacier_core::{
-    autoeq::{parse_autoeq_text, parse_curve_text, run_autoeq_with_target, AutoEqTarget},
+    autoeq::{parse_autoeq_text, parse_curve_text, peq_to_autoeq, run_autoeq_with_target, AutoEqTarget},
     device::{
         block_on, dawn_pro::DawnProIo, get_supported_device_with_name, session::BlockingIo,
         BlockingDeviceIo, DeviceSession, SupportedDeviceInfo, SUPPORTED_DEVICES,
@@ -412,6 +412,18 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_autoEq<'local>(
             )
         }?;
         Ok(serde_json::to_string(&peq).map_err(|e| e.to_string())?)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_peqToAutoEq<'local>(
+    env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    json: JString<'local>,
+) -> jstring {
+    guarded(env, |env| {
+        let peq: PEQData = serde_json::from_str(&string_arg(env, &json)?).map_err(|e| e.to_string())?;
+        Ok(peq_to_autoeq(&peq))
     })
 }
 

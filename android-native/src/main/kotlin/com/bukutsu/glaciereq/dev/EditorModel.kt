@@ -306,6 +306,7 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toJson(): String = bandsToJson(bands, preampTenths).toString()
+    fun autoEqText(): String = AppStores.core.autoEqText(bands, preampTenths)
 }
 
 internal fun mutableIntStateOfCompat(initial: Int) =

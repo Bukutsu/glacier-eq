@@ -187,6 +187,7 @@ internal class Core {
 
     external fun parseCurve(text: String): String?
     external fun parseAutoEq(text: String): String?
+    external fun peqToAutoEq(json: String): String
 
     private fun checked(text: String?) =
         checkNotNull(text?.takeIf { it.isNotEmpty() }) { "Unknown USB device" }
@@ -274,4 +275,6 @@ internal class Core {
         val name = if (result.isNull("name")) null else result.optString("name").takeIf { it.isNotEmpty() }
         return Triple(reading, name, warnings)
     }
+    fun autoEqText(bands: List<Band>, preampTenths: Int): String =
+        checked(peqToAutoEq(bandsToJson(bands, preampTenths).toString()))
 }
