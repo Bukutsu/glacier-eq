@@ -300,6 +300,7 @@
     "searching": "検索中…",
     "adding": "追加中…",
     "downloadProgress": "ダウンロード中… {{percent}}%",
+    "downloadingIndex": "測定データベースをダウンロードしています…",
     "clearCacheMessage": "キャッシュ済みの測定データベース（約16 MB）を削除しますか？",
     "loadingIndex": "検索インデックスを読み込み中…",
     "limitedMatches": "一致する{{total}}件中{{shown}}件を表示しています。検索を絞り込むと他の結果も表示できます。",

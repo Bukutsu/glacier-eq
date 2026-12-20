@@ -1,8 +1,7 @@
-// Runtime-selected application interface.
-// Vite and TypeScript map this module to the desktop or web adapter per build.
-export * from "@glacier-eq/backend";
+// Web backend application interface.
+export * from "@/lib/backend/web";
 
-import { invoke as invokeBackend } from "@glacier-eq/backend";
+import { invoke as invokeBackend } from "@/lib/backend/web";
 import {
   isDevDummyPath,
   invokeDevDummy,

@@ -10,8 +10,8 @@ export type ThemeOption = {
  * The themes Settings offers, in display order.
  *
  * Material You reads the Android system palette, so it is listed only on
- * Android. It used to be listed everywhere and honoured everywhere: off
- * Tauri the palette read failed and useThemeSync silently fell back to Tokyo
+ * Android. It used to be listed everywhere and honoured everywhere: in
+ * the browser the palette read failed and useThemeSync fell back to Tokyo
  * Night, so a desktop or web user could pick "System (Material You)" and get a
  * different theme with no explanation. The platform arrives as an argument so
  * the list is a total function of its input rather than of a global the test

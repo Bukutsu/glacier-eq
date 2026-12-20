@@ -1,14 +1,13 @@
 import { ErrorNotice } from "@/components/feedback/ErrorNotice";
 import { useTranslation } from "react-i18next";
 import { Link } from "@/lib/router";
-import { openExternalLink } from "@/lib/externalLinks";
 import { groupDeviceProfiles } from "../lib/deviceCatalog";
 import { invoke, requestWebHidDevice } from "@/lib/rpc";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 import { isDevDummyDevice } from "@/features/device/lib/devDevice";
-import { isLinux, isTauri } from "@/lib/platform";
+import { isLinux } from "@/lib/platform";
 import type { DeviceInfo, SupportedDeviceInfo } from "@/types";
 
 const LinuxUdevGuide = lazy(() =>
@@ -78,7 +77,7 @@ export function DeviceChooser({
   const handleScanClick = async () => {
     setAuthorizationError(null);
     try {
-      if (!isTauri()) await requestWebHidDevice();
+      await requestWebHidDevice();
       const found = (await onScan()).filter(
         (device) => !isDevDummyDevice(device.path),
       );
@@ -117,7 +116,7 @@ export function DeviceChooser({
           <p>{t("deviceChooser.introduction")}</p>
         </div>
 
-        {!isTauri() && !("hid" in navigator) && (
+        {!("hid" in navigator) && (
           <div className="leg:p-[var(--space-3)] leg:[border-left:3px_solid_var(--yellow)] leg:[background:var(--bg-dark)] leg:text-[color:var(--text)] leg:text-[length:var(--type-small)]">
             {t("deviceChooser.browserRequirement")}
           </div>
@@ -226,14 +225,6 @@ export function DeviceChooser({
             to="/supported-devices"
             target="_blank"
             rel="noreferrer"
-            onClick={(event) => {
-              if (isTauri()) {
-                event.preventDefault();
-                void openExternalLink(
-                  "https://bukutsu.github.io/glacier-eq/#/supported-devices",
-                );
-              }
-            }}
           >
             {t("catalog.browse")}
           </Link>
@@ -246,14 +237,10 @@ export function DeviceChooser({
           </summary>
           <ul>
             <li>{t("deviceChooser.reconnectHelp")}</li>
-            {!isTauri() && <li>{t("deviceChooser.browserHelp")}</li>}
-            {isTauri() ? (
-              <li>{t("deviceChooser.linuxSettingsHelp")}</li>
-            ) : !isLinux() ? (
-              <li>{t("deviceChooser.linuxHelp")}</li>
-            ) : null}
+            <li>{t("deviceChooser.browserHelp")}</li>
+            {!isLinux() && <li>{t("deviceChooser.linuxHelp")}</li>}
           </ul>
-          {!isTauri() && isLinux() && (
+          {isLinux() && (
             <Suspense fallback={null}>
               <LinuxUdevGuide />
             </Suspense>

@@ -2,7 +2,7 @@ package com.bukutsu.glaciereq.dev
 
 import org.junit.Assert.*
 import org.junit.Test
-import uk.redfern.tauri.plugin.hid.outputReport
+import com.bukutsu.glaciereq.dev.hid.outputReport
 
 class TransportTest {
     @Test fun blackPearlPadsOnlyShortNumberedReports() {

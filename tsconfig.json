@@ -6,8 +6,7 @@
     "types": ["vite/client", "w3c-web-hid"],
     "module": "ESNext",
     "paths": {
-      "@/*": ["./src/*"],
-      "@glacier-eq/backend": ["./src/lib/backend/tauri.ts"]
+      "@/*": ["./src/*"]
     },
     "skipLibCheck": true,
 

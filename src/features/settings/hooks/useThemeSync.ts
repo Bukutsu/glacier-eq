@@ -1,11 +1,6 @@
 import { useEffect, useState } from "react";
-import {
-  applyMaterialYouVars,
-  clearMaterialYouVars,
-  getMaterialYouColors,
-  materialYouToCssVars,
-} from "@/features/settings/lib/materialYou";
-import { isAndroidDevice, isTauri } from "@/lib/platform";
+import { clearMaterialYouVars } from "@/features/settings/lib/materialYou";
+import { isAndroidDevice } from "@/lib/platform";
 import { systemThemeName } from "@/features/settings/lib/theme";
 import { writeLocalStorage } from "@/lib/safeStorage";
 
@@ -43,7 +38,7 @@ function getInitialTheme(theme: string): string {
   return "tokyo-night";
 }
 
-export function useThemeSync(theme: string, appearanceReady = true): string {
+export function useThemeSync(theme: string, _appearanceReady = true): string {
   const [resolvedTheme, setResolvedTheme] = useState(() =>
     getInitialTheme(theme),
   );
@@ -69,48 +64,6 @@ export function useThemeSync(theme: string, appearanceReady = true): string {
         }),
       );
       root.style.removeProperty("--boot-background");
-      if (!isAndroid || !isTauri()) return;
-      const dark =
-        getComputedStyle(document.documentElement).colorScheme === "dark";
-      void import("@/lib/rpc")
-        .then(async ({ invoke }) => {
-          try {
-            await invoke("plugin:material-you|set_system_bar_appearance", {
-              dark,
-            });
-          } finally {
-            // React has committed the editor and essential preferences are ready.
-            // Release even if system-bar sync fails; the native deadline also fails open.
-            if (active && appearanceReady)
-              await invoke("plugin:material-you|release_startup_splash");
-          }
-        })
-        .catch((error) =>
-          console.error("Failed to sync Android system bars:", error),
-        );
-    };
-
-    // Try Material You; returns true when dynamic colors were applied.
-    const applyMaterialYou = async (): Promise<boolean> => {
-      if (!isTauri()) return false;
-      try {
-        const colors = await getMaterialYouColors();
-        if (!active || !colors) return false;
-        const vars = materialYouToCssVars(colors);
-        applyMaterialYouVars(vars);
-        document.documentElement.style.colorScheme = colors.dark
-          ? "dark"
-          : "light";
-        syncSystemBars();
-        updateThemeColorMeta("material-you", vars["--bg"]);
-        console.info(
-          `[theme] Material You applied (dark=${colors.dark} primary=${vars["--cyan"]})`,
-        );
-        return true;
-      } catch (e) {
-        console.error("Failed to read Material You colors:", e);
-        return false;
-      }
     };
 
     const applyTheme = async () => {
@@ -127,8 +80,7 @@ export function useThemeSync(theme: string, appearanceReady = true): string {
         if (!active) return;
         setResolvedTheme("material-you");
         document.documentElement.setAttribute("data-theme", "material-you");
-        if (await applyMaterialYou()) return;
-        // Unavailable (desktop, web, or pre-Android-12): fall back to auto.
+        // The browser cannot read the Android system palette, so fall back to auto.
         clearMaterialYouVars();
         const prefersDark = window.matchMedia(
           "(prefers-color-scheme: dark)",
@@ -149,20 +101,6 @@ export function useThemeSync(theme: string, appearanceReady = true): string {
           "(prefers-color-scheme: dark)",
         ).matches;
 
-        if (!isAndroid && isTauri()) {
-          try {
-            const { getCurrentWindow } = await import("@tauri-apps/api/window");
-            const appWindow = getCurrentWindow();
-            const tauriTheme = await appWindow.theme();
-            if (tauriTheme === "dark") {
-              prefersDark = true;
-            } else if (tauriTheme === "light") {
-              prefersDark = false;
-            }
-          } catch (e) {
-            console.error("Failed to query Tauri window theme:", e);
-          }
-        }
         resolved = systemThemeName(prefersDark);
       }
 
@@ -186,42 +124,11 @@ export function useThemeSync(theme: string, appearanceReady = true): string {
       mediaQuery.removeEventListener("change", handleMediaChange),
     );
 
-    // Tauri window theme change listener (for instant system theme events)
-    if (theme === "auto" && isTauri()) {
-      let listenerActive = true;
-      let tauriUnlisten: (() => void) | null = null;
-
-      (async () => {
-        try {
-          const { getCurrentWindow } = await import("@tauri-apps/api/window");
-          const appWindow = getCurrentWindow();
-          if (!listenerActive) return;
-          const unlisten = await appWindow.onThemeChanged(() => {
-            applyTheme();
-          });
-          if (!listenerActive) {
-            unlisten();
-          } else {
-            tauriUnlisten = unlisten;
-          }
-        } catch (e) {
-          console.error("Failed to listen to Tauri theme change:", e);
-        }
-      })();
-
-      cleanups.push(() => {
-        listenerActive = false;
-        if (tauriUnlisten) {
-          tauriUnlisten();
-        }
-      });
-    }
-
     return () => {
       active = false;
       cleanups.forEach((cleanup) => cleanup());
     };
-  }, [theme, appearanceReady]);
+  }, [theme]);
 
   return resolvedTheme;
 }

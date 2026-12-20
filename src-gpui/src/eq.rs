@@ -4,7 +4,7 @@
 //! Pure EQ helpers for the GPUI desktop spike.
 //!
 //! Everything here is UI-agnostic and unit-tested. Response curves are computed
-//! by `glacier-core`'s IIR math so the graph uses the same model as the Tauri
+//! by `glacier-core`'s IIR math so the graph uses the same model as the previous
 //! app, just called natively instead of through WASM.
 
 use std::f64::consts::TAU;

@@ -1,11 +1,12 @@
 # Glacier EQ Dev (native Android)
 
 A standalone Kotlin + Jetpack Compose + Material 3 app for Glacier EQ.
-It installs alongside the shipping Tauri app as com.bukutsu.glaciereq.dev
-and does not replace it. There is no Tauri runtime and no WebView.
+Debug builds install as com.bukutsu.glaciereq.dev alongside the previous
+Android app; release builds use com.bukutsu.glaciereq and install over it
+in place. There is no WebView.
 
 The app talks to supported USB DACs directly: Kotlin owns USB permissions
-and the HID transport (shared with the Tauri plugin), and a small Rust JNI
+and the HID transport (in dev/hid), and a small Rust JNI
 bridge runs glacier-core sessions for identification, capabilities,
 EQ read/write/verify, device controls, response calculation and AutoEQ.
 
@@ -78,8 +79,8 @@ pkg-config and libudev headers (same as glacier-core).
 
 The APK is ARM64-only (arm64-v8a). On an x86_64 emulator it runs through
 Android ARM translation, which is slow but works. Gradle compiles the
-shared HID transport from ../tauri-plugin-hid/android/src/main/java/transport/
-without the Tauri plugin classes, and compiles bridge/ (glacier-core over
+Kotlin HID transport in src/main/kotlin/com/bukutsu/glaciereq/dev/hid/ and
+compiles bridge/ (glacier-core over
 JNI) with the NDK linker for arm64-v8a. The bridge library uses a 16 KB
 page size.
 
@@ -109,5 +110,4 @@ page size.
   Localizing the native strings is still outstanding.
 - Signed in-place upgrade from the previous release without uninstalling,
   WebView data migration, and release signing/packaging/rollback in the
-  existing release workflow. The shipping Tauri app and its pipeline stay
-  intact until these gates pass.
+  existing release workflow (see docs/release-rehearsal.md).

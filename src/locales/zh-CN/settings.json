@@ -101,7 +101,7 @@
     "version": "版本",
     "platform": "平台",
     "android": "Android（USB HID）",
-    "desktop": "桌面（Tauri）",
+    "desktop": "桌面应用",
     "web": "网页（WebHID）",
     "hardware": "目标硬件",
     "license": "许可证",

@@ -8,7 +8,7 @@ Unicode true
 
 Name "Glacier EQ"
 OutFile "Glacier-EQ-${APP_VERSION}-x64-setup.exe"
-; Our own per-user location. .onInit switches to the Tauri install when one exists
+; Our own per-user location. .onInit switches to the previous desktop install when one exists
 ; so an updater handover upgrades in place instead of installing a second copy.
 InstallDir "$LOCALAPPDATA\Programs\Glacier EQ"
 RequestExecutionLevel user
@@ -21,15 +21,15 @@ UninstPage uninstConfirm
 UninstPage instfiles
 
 Function .onInit
-  ; Tauri's NSIS bundle installs per-user under $LOCALAPPDATA\<product name>
+  ; The previous NSIS bundle installs per-user under $LOCALAPPDATA\<product name>
   ; and registers its uninstaller under the product name. Adopt that layout
-  ; when present so the GPUI build replaces the Tauri build.
+  ; when present so the GPUI build replaces the previous build.
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Glacier EQ" "InstallLocation"
-  StrCmp $0 "" 0 tauri_dir
+  StrCmp $0 "" 0 legacy_dir
   IfFileExists "$LOCALAPPDATA\Glacier EQ\Glacier EQ.exe" 0 done
   StrCpy $INSTDIR "$LOCALAPPDATA\Glacier EQ"
   Goto done
-tauri_dir:
+legacy_dir:
   StrCpy $INSTDIR $0
 done:
 FunctionEnd
@@ -39,7 +39,7 @@ Section "Install"
   Sleep 400
   SetOutPath "$INSTDIR"
   File "${SOURCE_EXE}"
-  ; Remove the Tauri executable and leftovers so shortcuts cannot relaunch it.
+  ; Remove the previous executable and leftovers so shortcuts cannot relaunch it.
   Delete "$INSTDIR\Glacier EQ.exe"
   Delete "$INSTDIR\WebView2Loader.dll"
   RMDir /r "$INSTDIR\resources"
@@ -55,7 +55,7 @@ Section "Install"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\GlacierEQ" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\GlacierEQ" "Publisher" "Bukutsu"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\GlacierEQ" "UninstallString" "$INSTDIR\uninstall.exe"
-  ; Replace Tauri's uninstall entry (its uninstaller no longer matches the files).
+  ; Replace the previous uninstall entry (its uninstaller no longer matches the files).
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Glacier EQ" "DisplayName" "Glacier EQ"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Glacier EQ" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Glacier EQ" "Publisher" "Bukutsu"

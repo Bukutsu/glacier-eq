@@ -22,7 +22,7 @@ export function openExternalLink(href: string): Promise<void> {
 
 /**
  * Document-level click handler that opens http(s) anchors in the default
- * browser (Tauri webviews navigate in-place otherwise).
+ * browser (embedded webviews navigate in-place otherwise).
  *
  * Components may handle a link themselves first (ExternalLinkRow calls
  * preventDefault in its React onClick, which runs at the React root before

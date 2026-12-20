@@ -22,7 +22,6 @@ import { loadProfile } from "@/features/profiles/lib/loadProfile";
 import { profileTitle } from "@/features/profiles/lib/pulledProfile";
 import { readTextFile } from "@/lib/textFile";
 import { fuzzyMatch } from "@/lib/search";
-import { isTauri } from "@/lib/platform";
 import {
   DEFAULT_PROFILE_NAME,
   formatDb,
@@ -264,15 +263,7 @@ export const ProfilesView = memo(function ProfilesView({
       );
     } catch (err) {
       if (request === parseRequestRef.current) {
-        if (!isTauri()) {
-          setManualPaste("");
-        } else {
-          setStatus(
-            t("profilesView.couldNotReadClipboard", { error: err }),
-            "error",
-          );
-          console.error(err);
-        }
+        setManualPaste("");
       }
     }
   };

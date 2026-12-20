@@ -13,6 +13,7 @@ gpui-kit = { version = "1.0.0", default-features = false, features = ["gpui-pre"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
+minisign = { version = "0.11", optional = true }
 semver = "1"
 log = "0.4"
 [target.'cfg(target_family = "wasm")'.dependencies]
@@ -50,3 +51,14 @@ panic = "abort"
 [features]
 # In-process UI driver for manual/scripted verification; never enabled in releases.
 driver = ["gpui-kit/driver"]
+# CI-only update artifact signer (src/bin/update_sign.rs); never in releases.
+signer = ["dep:minisign"]
+
+[[bin]]
+name = "glacier-eq-update-sign"
+path = "src/bin/update_sign.rs"
+required-features = ["signer"]
+
+[patch.crates-io]
+# Vendored notify-rust without its Windows toast backend; see vendor/notify-rust/README.vendor.md.
+notify-rust = { path = "vendor/notify-rust" }

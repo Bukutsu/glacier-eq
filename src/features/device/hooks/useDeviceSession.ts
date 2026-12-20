@@ -27,7 +27,6 @@ import {
 import {
   peqEquals,
 } from "@/features/eq/lib/peq";
-import { isTauri } from "@/lib/platform";
 import { isDisconnectionError } from "@/lib/errors";
 import { asyncContextEquals, isDisconnectSuperseded } from "@/lib/asyncContext";
 
@@ -426,7 +425,7 @@ export function useDeviceSession(
           });
         } else {
           const errorMsg = String(error);
-          if (errorMsg.includes("NotAllowedError") && !isTauri()) {
+          if (errorMsg.includes("NotAllowedError")) {
             reportStatus({
               level: "Error",
               message: i18n.t("device:useDeviceSession.permissionDenied"),
@@ -486,7 +485,7 @@ export function useDeviceSession(
           setIsReconnecting(false);
         },
         authorize: async () => {
-          if (!isTauri()) await requestWebHidDevice();
+          await requestWebHidDevice();
         },
         scan: () => scanDevices(false),
         connect: (path, target) =>

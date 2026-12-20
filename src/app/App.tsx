@@ -34,7 +34,7 @@ import { Modal } from "@/components/ui/Modal";
 import { SidebarDevice } from "@/features/device/components/SidebarDevice";
 import { isDevDummyDevice } from "@/features/device/lib/devDevice";
 import { DEFAULT_PROFILE_NAME, peqEquals } from "@/features/eq/lib/peq";
-import { isAndroidDevice, isTauri } from "@/lib/platform";
+import { isAndroidDevice } from "@/lib/platform";
 
 import type {
   DeviceInfo,
@@ -52,7 +52,6 @@ import { useTraces } from "@/features/traces/hooks/useTraces";
 
 import { profileIdentityKey } from "@/features/profiles/lib/profileIdentity";
 import { readLocalStorage } from "@/lib/safeStorage";
-import { exportLegacyWebviewData } from "@/lib/legacyWebviewExport";
 
 import { AppEffects } from "./components/AppEffects";
 import { DesktopWorkspace } from "./components/DesktopWorkspace";
@@ -102,10 +101,6 @@ function App() {
     selectTab: handleSelectWorkspaceTab,
   } = navigation;
   const isAndroid = isAndroidDevice();
-  // One-time hand-off for the native Android app; no-op on the web build.
-  useEffect(() => {
-    void exportLegacyWebviewData();
-  }, []);
   const {
     dispatchConnection,
     devices,
@@ -165,7 +160,6 @@ function App() {
     saveProfile,
     deleteProfile,
     renameProfile,
-    openProfilesDir,
     applyProfile,
     importPeq,
     runProfileMutation,
@@ -190,7 +184,6 @@ function App() {
     resetDeviceEq: resetDeviceEqRaw,
     runDeviceMaintenance,
     handlePreviewChange,
-    handleUdevInstalled,
     pushEq,
     applyProfileToRam,
     disconnectDevice,
@@ -592,8 +585,6 @@ function App() {
           : undefined,
       onUseOnDac: connected && hardwareEq ? handleUseProfileOnDac : undefined,
       onReloadProfiles: reloadProfiles,
-      onOpenProfilesDir: isTauri() && !isAndroid ? openProfilesDir : undefined,
-      profilesOnDisk: isTauri(),
       onReset: reset,
       onSave: saveProfile,
       onDelete: deleteProfile,
@@ -665,7 +656,6 @@ function App() {
       showGraph,
       onShowGraphChange: setShowGraph,
       setStatus,
-      onUdevInstalled: handleUdevInstalled,
       liveApplySupported,
     },
   };

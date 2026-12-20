@@ -4,7 +4,6 @@ on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -31,14 +30,14 @@ jobs:
 
       - name: Require updater signing key
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          UPDATER_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_SIGNING_PRIVATE_KEY }}
+          UPDATER_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           # Without the key every desktop build fails late, after compiling.
           # Installed apps accept updates only if signed by the matching key.
-          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || [ -z "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ]; then
-            echo "❌ Set the TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD repository secrets."
+          if [ -z "$UPDATER_SIGNING_PRIVATE_KEY" ] || [ -z "$UPDATER_SIGNING_PRIVATE_KEY_PASSWORD" ]; then
+            echo "❌ Set the UPDATER_SIGNING_PRIVATE_KEY and UPDATER_SIGNING_PRIVATE_KEY_PASSWORD repository secrets."
             exit 1
           fi
 
@@ -55,13 +54,10 @@ jobs:
             echo "❌ Unsupported prerelease suffix"
             exit 1
           fi
-          CARGO_VERSION=$(grep '^version' src-tauri/Cargo.toml | head -1 | sed 's/.*"\(.*\)"/\1/')
-          PACKAGE_VERSION=$(node -p "require('./package.json').version")
-          TAURI_VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           GPUI_VERSION=$(grep '^version' src-gpui/Cargo.toml | head -1 | sed 's/.*"\(.*\)"/\1/')
-          if [ "$TAG_VERSION" != "$CARGO_VERSION" ] || [ "$TAG_VERSION" != "$PACKAGE_VERSION" ] || [ "$TAG_VERSION" != "$TAURI_VERSION" ] || [ "$TAG_VERSION" != "$GPUI_VERSION" ]; then
+          if [ "$TAG_VERSION" != "$PACKAGE_VERSION" ] || [ "$TAG_VERSION" != "$GPUI_VERSION" ]; then
             echo "❌ Tag version ($TAG_VERSION) does not match one or more release manifests"
-            echo "Update src-tauri/Cargo.toml, src-tauri/tauri.conf.json, package.json, and src-gpui/Cargo.toml before tagging."
+            echo "Update package.json and src-gpui/Cargo.toml before tagging."
             exit 1
           fi
           echo "version=$RELEASE_VERSION" >> "$GITHUB_OUTPUT"
@@ -93,16 +89,12 @@ jobs:
       - name: Cache Rust build artifacts
         uses: swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
         with:
-          workspaces: glacier-core|src-tauri|tauri-plugin-hid|tauri-plugin-material-you
+          workspaces: glacier-core
 
-      - name: Install Linux Tauri dependencies
+      - name: Install Linux build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf \
             libudev-dev \
             pkg-config \
             minisign
@@ -131,18 +123,17 @@ jobs:
       # against the public key baked into the app before building release assets.
       - name: Verify updater signing key matches the embedded public key
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          UPDATER_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_SIGNING_PRIVATE_KEY }}
+          UPDATER_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           challenge=$(mktemp)
           signature="$challenge.minisig"
           trap 'rm -f "$challenge" "$challenge.sig" "$signature"' EXIT
           printf 'Glacier EQ updater key check\n' > "$challenge"
-          npx tauri signer sign "$challenge" >/dev/null
+          cargo run --quiet --locked --features signer --manifest-path src-gpui/Cargo.toml --bin glacier-eq-update-sign -- "$challenge"
           base64 --decode "$challenge.sig" > "$signature"
-          public_key=$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync("src-tauri/tauri.conf.json", "utf8")).plugins.updater.pubkey)')
-          public_key=$(printf '%s' "$public_key" | base64 --decode | tail -n 1)
+          public_key=$(awk -F"'"' '/UPDATE_PUBLIC_KEY/{print $2}' src-gpui/src/updater.rs)
           minisign -Vm "$challenge" -x "$signature" -P "$public_key"
 
       - name: Cache Playwright Chromium
@@ -160,369 +151,9 @@ jobs:
       - name: Verify Rust
         run: npm run verify:rust
 
-  frontend:
-    name: Build shared desktop frontend
-    needs: [check-tag]
-    runs-on: ubuntu-22.04
-    if: startsWith(github.ref, 'refs/tags/')
-    timeout-minutes: 15
-    env:
-      VITE_APP_VERSION: ${{ needs.check-tag.outputs.release-version }}
-      GLACIER_EQ_RELEASE_VERSION: ${{ needs.check-tag.outputs.release-version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: lts/*
-          cache: npm
-      - name: Restore shared Node dependencies
-        id: node-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: node_modules
-          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      - name: Install Node dependencies on cache miss
-        if: steps.node-cache.outputs.cache-hit != 'true'
-        run: npm ci
-      - name: Restore content-addressed desktop frontend
-        id: frontend-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: dist
-          key: desktop-frontend-${{ hashFiles('package.json', 'package-lock.json', 'index.html', 'vite.config.ts', 'tsconfig.desktop.json', 'src/**', 'public/**') }}
-      - name: Build desktop frontend on cache miss
-        if: steps.frontend-cache.outputs.cache-hit != 'true'
-        run: npm run build:desktop
-      - name: Reuse cached desktop frontend
-        if: steps.frontend-cache.outputs.cache-hit == 'true'
-        run: test -f dist/index.html
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: desktop-frontend
-          path: dist
-          if-no-files-found: error
-          retention-days: 1
-
-  desktop:
-    name: Desktop build (${{ matrix.name }})
-    # Deliberately not gated on `verify`: the builds already run in parallel, so
-    # waiting for a 4-minute gate only adds its duration to the critical path.
-    # `release` below requires `verify` too, so nothing is published unless the
-    # gate passed.
-    needs: [check-tag, frontend]
-    runs-on: ${{ matrix.os }}
-    if: startsWith(github.ref, 'refs/tags/')
-    timeout-minutes: 60
-    env:
-      VITE_APP_VERSION: ${{ needs.check-tag.outputs.release-version }}
-      GLACIER_EQ_RELEASE_VERSION: ${{ needs.check-tag.outputs.release-version }}
-      APPIMAGE_UPDATE_INFO: "gh-releases-zsync|${{ github.repository_owner }}|${{ github.event.repository.name }}|latest|Glacier-EQ_*_amd64.AppImage.zsync"
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: linux-x64
-            os: ubuntu-22.04
-            args: "--bundles appimage"
-            rust-targets: ""
-            required-assets: "linux-x64"
-          - name: windows-x64
-            # Tauri supports cross-compiling Windows NSIS installers from Linux.
-            # MSI remains Windows-only (WiX), so this removes an entire hosted
-            # Windows build while keeping the updater-capable installer.
-            os: ubuntu-22.04
-            args: "--bundles nsis --target x86_64-pc-windows-msvc --runner cargo-xwin"
-            rust-targets: "x86_64-pc-windows-msvc"
-            cross-windows: true
-            required-assets: "windows-x64"
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-
-      - name: Install Linux Tauri dependencies
-        if: matrix.name == 'linux-x64'
-        run: |
-          sudo apt-get update
-          # appstream provides appstreamcli, which validates its metainfo.
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf \
-            libudev-dev \
-            pkg-config \
-            desktop-file-utils \
-            zsync \
-            appstream
-
-      - name: Install Windows cross-build dependencies
-        if: matrix.cross-windows == true
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang lld llvm nsis zip unzip
-          # Ubuntu's nsis package omits the Tauri-required Stubs and Plugins.
-          # Seed the official Tauri NSIS distribution so cross-built installers
-          # have RestartManager.nsh and the other standard extension files.
-          nsis_dir=$(mktemp -d)
-          curl -fsSL --retry 5 \
-            -o "$nsis_dir/nsis-3.zip" \
-            https://github.com/tauri-apps/binary-releases/releases/download/nsis-3/nsis-3.zip
-          unzip -q "$nsis_dir/nsis-3.zip" -d "$nsis_dir/unpacked"
-          stubs=$(find "$nsis_dir/unpacked" -type d -name Stubs -print -quit)
-          plugins=$(find "$nsis_dir/unpacked" -type d -name Plugins -print -quit)
-          test -n "$stubs" -a -n "$plugins"
-          sudo mkdir -p /usr/share/nsis/Stubs /usr/share/nsis/Plugins
-          sudo cp -f "$stubs"/* /usr/share/nsis/Stubs/
-          sudo cp -Rf "$plugins"/. /usr/share/nsis/Plugins/
-          # Tauri 2.12 also includes RestartManager.nsh, which first shipped
-          # after the distro's NSIS 3.08. The compiler remains the distro
-          # Linux binary; only this newer header is overlaid.
-          curl -fsSL --retry 5 \
-            -o "$nsis_dir/nsis-3.11.zip" \
-            https://downloads.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11.zip
-          sudo mkdir -p /usr/share/nsis/Include/Win
-          unzip -p "$nsis_dir/nsis-3.11.zip" \
-            'nsis-3.11/Include/Win/RestartManager.nsh' \
-            | sudo tee /usr/share/nsis/Include/Win/RestartManager.nsh >/dev/null
-
-      - name: Cache cargo-xwin and Windows SDK
-        if: matrix.cross-windows == true
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: |
-            ~/.cargo/bin/cargo-xwin
-            ~/.xwin
-          key: cargo-xwin-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            cargo-xwin-${{ runner.os }}-
-
-      - name: Install cargo-xwin
-        if: matrix.cross-windows == true
-        run: |
-          echo "XWIN_CACHE_DIR=$HOME/.xwin" >> "$GITHUB_ENV"
-          command -v cargo-xwin >/dev/null || cargo install --locked cargo-xwin
-
-      - name: Cache linuxdeploy
-        if: matrix.name == 'linux-x64'
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: ~/.cache/tauri
-          key: linuxdeploy-1-alpha-20251107-1-c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
-
-      - name: Seed modern linuxdeploy (excludes stale libwayland-client)
-        if: matrix.name == 'linux-x64'
-        run: |
-          set -euo pipefail
-          cache_dir="$HOME/.cache/tauri"
-          target="$cache_dir/linuxdeploy-x86_64.AppImage"
-          mkdir -p "$cache_dir"
-          if [ ! -f "$target" ]; then
-            curl -fsSL --retry 3 \
-              -o "$target" \
-              "https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage"
-          fi
-          echo "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  $target" | sha256sum -c -
-          chmod +x "$target"
-
-      - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: lts/*
-          cache: npm
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
-        with:
-          targets: ${{ matrix.rust-targets }}
-
-      - name: Cache Rust build outputs
-        uses: swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
-        with:
-          workspaces: ". -> target"
-          shared-key: "tauri-desktop-${{ matrix.name }}"
-
-      - name: Restore shared Node dependencies
-        id: node-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: node_modules
-          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      - name: Install frontend dependencies on cache miss
-        if: steps.node-cache.outputs.cache-hit != 'true'
-        run: npm ci
-
-      - name: Enable shared Rust compiler cache
-        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
-        with:
-          version: v0.16.0
-      - name: Configure Rust compiler cache
-        run: |
-          echo 'RUSTC_WRAPPER=sccache' >> "$GITHUB_ENV"
-          echo 'SCCACHE_GHA_ENABLED=true' >> "$GITHUB_ENV"
-
-      - name: Download shared desktop frontend
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          name: desktop-frontend
-          path: dist
-
-      - name: Write release version config
-        shell: bash
-        env:
-          RELEASE_VERSION: ${{ needs.check-tag.outputs.release-version }}
-        run: |
-          set -euo pipefail
-          # createUpdaterArtifacts lives here, not in tauri.conf.json, so local
-          # and test builds do not need the updater signing key. The frontend is
-          # built once by the shared frontend job, so every target reuses it.
-          PACKAGE_VERSION="${RELEASE_VERSION%%-*}"
-          # RPM does not accept prerelease hyphens in its package version. The
-          # GitHub tag still carries the full prerelease identity; native bundle
-          # metadata uses the stable base version for package-manager syntax.
-          printf '{"version":"%s","build":{"beforeBuildCommand":""},"bundle":{"createUpdaterArtifacts":true}}\n' "$PACKAGE_VERSION" > release-config.json
-
-      - name: Add AppStream release notes
-        if: matrix.name == 'linux-x64'
-        shell: python
-        run: |
-          import os
-          import re
-          import xml.etree.ElementTree as ET
-          from datetime import datetime, timezone
-          from pathlib import Path
-
-          version = os.environ["GLACIER_EQ_RELEASE_VERSION"]
-          path = Path("desktop/com.bukutsu.glaciereq.metainfo.xml")
-          tree = ET.parse(path)
-          releases = ET.SubElement(tree.getroot(), "releases")
-          release = ET.SubElement(releases, "release", version=version,
-                                  date=datetime.now(timezone.utc).date().isoformat(),
-                                  type="development" if "-" in version else "stable")
-          url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/tag/{os.environ['GITHUB_REF_NAME']}"
-          ET.SubElement(release, "url", type="details").text = url
-          changelog = Path("CHANGELOG.md").read_text()
-          section = re.search(rf"^## \[{re.escape(version)}\].*?\n(.*?)(?=^## |\Z)", changelog, re.M | re.S)
-          notes = re.findall(r"^- (.+)$", section[1], re.M) if section else []
-          if notes:
-              items = ET.SubElement(ET.SubElement(release, "description"), "ul")
-              for note in notes:
-                  ET.SubElement(items, "li").text = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", note).replace("`", "")
-          ET.indent(tree)
-          tree.write(path, encoding="utf-8", xml_declaration=True)
-
-      - name: Build Linux app
-        if: matrix.name == 'linux-x64'
-        # NOTE: no GITHUB_TOKEN here on purpose. tauri-action would otherwise
-        # create its own release (per matrix OS) and collide with the single
-        # release published by the `release` job below. It only builds here;
-        # bundles are collected as artifacts and published once by softprops.
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # Read by linuxdeploy-plugin-appimage (appimagetool). LDAI_VERSION is
-          # written to the desktop file as X-AppImage-Version.
-          LDAI_VERSION: ${{ needs.check-tag.outputs.release-version }}
-          LDAI_UPDATE_INFORMATION: ${{ env.APPIMAGE_UPDATE_INFO }}
-          # appimagetool wants <desktop name>.appdata.xml; ours is named after
-          # its AppStream id, so it checks the tree itself in "Verify AppImage".
-          LDAI_NO_APPSTREAM: "1"
-        with:
-          args: ${{ matrix.args }} --config release-config.json -- --locked
-          releaseAssetNamePattern: "glacier-eq_[version]_[platform]_[arch].[ext]"
-          retryAttempts: 1
-
-      - name: Verify AppImage contents and metadata
-        if: matrix.name == 'linux-x64'
-        run: |
-          set -euo pipefail
-          shopt -s nullglob globstar
-          images=(target/**/release/bundle/appimage/*.AppImage)
-          if (( ${#images[@]} != 1 )); then
-            echo "Expected one AppImage, found: ${images[*]}"
-            exit 1
-          fi
-          appimage=${images[0]}
-          readelf --string-dump=.upd_info --wide "$appimage" | grep -F -- "$APPIMAGE_UPDATE_INFO"
-          workdir=$(mktemp -d)
-          trap 'rm -rf "$workdir"' EXIT
-          cp "$appimage" "$workdir/app.AppImage"
-          chmod +x "$workdir/app.AppImage"
-          (cd "$workdir" && ./app.AppImage --appimage-extract >/dev/null)
-          found=$(find "$workdir/squashfs-root" -name 'libwayland-client.so*' -print -quit)
-          if [ -n "$found" ]; then
-            echo "❌ Error: $(basename "$appimage") bundles $found (shadows host Mesa and causes white screen)"
-            exit 1
-          fi
-          echo "✅ Verified: $(basename "$appimage") does not bundle libwayland-client"
-
-          root="$workdir/squashfs-root"
-          entries=("$root"/*.desktop)
-          if (( ${#entries[@]} != 1 )); then
-            echo "Expected one root desktop entry, found: ${entries[*]}"
-            exit 1
-          fi
-          desktop=${entries[0]}
-          desktop-file-validate "$desktop"
-          grep -Fx "X-AppImage-Version=$GLACIER_EQ_RELEASE_VERSION" "$desktop"
-          grep -Fx 'Name=Glacier EQ' "$desktop"
-          grep -Fx 'Exec=glacier-eq' "$desktop"
-          grep -Fx 'StartupWMClass=glacier-eq' "$desktop"
-          grep -Fx 'Icon=glacier-eq' "$desktop"
-          test -x "$root/AppRun"
-          test -x "$root/usr/bin/glacier-eq"
-          for icon in "$root/.DirIcon" "$root/usr/share/icons/hicolor/512x512/apps/glacier-eq.png"; do
-            file -Lb --mime-type "$icon" | grep -Fx image/png
-          done
-          metainfo="$root/usr/share/metainfo/com.bukutsu.glaciereq.metainfo.xml"
-          grep -F "<launchable type=\"desktop-id\">$(basename "$desktop")</launchable>" "$metainfo"
-          grep -F "<release version=\"$GLACIER_EQ_RELEASE_VERSION\"" "$metainfo"
-          appstreamcli validate-tree --no-net "$root"
-
-      - name: Build Windows app
-        if: matrix.cross-windows == true
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          args: ${{ matrix.args }} --config release-config.json -- --locked
-          releaseAssetNamePattern: "glacier-eq_[version]_[platform]_[arch].[ext]"
-          retryAttempts: 1
-
-      - name: Collect and verify release assets
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p release-assets
-
-          find target -path '*/release/bundle/*' -type f \
-            \( -name '*.AppImage' \
-            -o -name '*-setup.exe' \
-            -o -name '*.sig' \) \
-            -exec cp '{}' release-assets/ \;
-
-          if ! find release-assets -maxdepth 1 -type f | grep -q .; then
-            echo "❌ No Tauri bundle assets were produced for ${{ matrix.name }}."
-            find target -path '*/bundle/*' -type f -print || true
-            exit 1
-          fi
-
-          echo "✅ Assets collected for ${{ matrix.name }}:"
-          find release-assets -maxdepth 1 -type f -print | sort
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: glacier-eq-${{ matrix.name }}
-          path: release-assets/*
-          if-no-files-found: error
-          retention-days: 90
-
   gpui-linux:
     name: GPUI Linux AppImage
-    # Parallel with the Tauri builds; `release` below requires this job, so
+    # `release` below requires this job, so
     # nothing publishes unless the GPUI AppImage built and signed.
     needs: [check-tag]
     runs-on: ubuntu-latest
@@ -551,13 +182,13 @@ jobs:
         run: bash src-gpui/packaging/build-linux-appimage.sh
       - name: Sign GPUI AppImage
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          UPDATER_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_SIGNING_PRIVATE_KEY }}
+          UPDATER_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           appimage=$(find src-gpui/dist -maxdepth 1 -name 'Glacier-EQ-*-x86_64.AppImage' -print -quit)
           test -n "$appimage"
-          npx --yes @tauri-apps/cli@^2.12.1 signer sign "$appimage"
+          cargo run --quiet --locked --release --features signer --manifest-path src-gpui/Cargo.toml --bin glacier-eq-update-sign -- "$appimage"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: glacier-eq-gpui-linux-x64
@@ -595,12 +226,12 @@ jobs:
       - name: Sign GPUI installer
         shell: pwsh
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          UPDATER_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_SIGNING_PRIVATE_KEY }}
+          UPDATER_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           $exe = Get-ChildItem src-gpui -Filter 'Glacier-EQ-*-x64-setup.exe' -Recurse | Select-Object -First 1
           if (-not $exe) { throw 'GPUI installer not found' }
-          npx --yes @tauri-apps/cli@^2.12.1 signer sign $exe.FullName
+          cargo run --quiet --locked --release --features signer --manifest-path src-gpui/Cargo.toml --bin glacier-eq-update-sign -- $exe.FullName
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: glacier-eq-gpui-windows-x64
@@ -612,276 +243,13 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  android:
-    name: Android APK
-    # Overlaps the verify gate on purpose; see the note on `desktop`.
-    needs: [check-tag, frontend]
-    if: startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
-    env:
-      # GitHub-hosted Ubuntu runners ship a full Android SDK at this path.
-      # Set explicitly so the build is deterministic regardless of how setup actions mutate env.
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-      VITE_APP_VERSION: ${{ needs.check-tag.outputs.release-version }}
-      GLACIER_EQ_RELEASE_VERSION: ${{ needs.check-tag.outputs.release-version }}
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-
-      - uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c
-        with:
-          distribution: "zulu"
-          java-version: "17"
-
-      - name: Cache Android SDK and NDK
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: |
-            /usr/local/lib/android/sdk/ndk/26.1.10909125
-            /usr/local/lib/android/sdk/platforms/android-36
-          key: android-sdk-ndk-26.1.10909125-platform-36-${{ runner.os }}
-
-      - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb
-        with:
-          cache-read-only: false
-
-      - name: Install pinned Android NDK + platform
-        # NOTE: we intentionally do NOT use android-actions/setup-android.
-        # That action detects a "wrong version" preinstalled cmdline-tools and runs
-        # `sdkmanager tools`, which downloads the Android Emulator — a large package
-        # whose download frequently corrupts on runners ("Error reading Zip content").
-        # The runner already has cmdline-tools + a preinstalled SDK, so we install
-        # only the packages we actually need via the preinstalled sdkmanager.
-        # cargo-mobile2 (Tauri) reads ONLY `$NDK_HOME`, never scans the SDK dir,
-        # so pointing NDK_HOME at the pinned NDK guarantees it is the one used.
-        run: |
-          set -euo pipefail
-          SDKMANAGER="$(command -v sdkmanager || true)"
-          [ -x "$SDKMANAGER" ] || SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)"
-          if [ -z "${SDKMANAGER:-}" ] || [ ! -x "$SDKMANAGER" ]; then
-            echo "No sdkmanager found"; exit 1
-          fi
-          echo "Using sdkmanager: $SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          set +e
-          packages=()
-          [ -d "$ANDROID_HOME/ndk/26.1.10909125" ] || packages+=("ndk;26.1.10909125")
-          [ -d "$ANDROID_HOME/platforms/android-36" ] || packages+=("platforms;android-36")
-          if (( ${#packages[@]} > 0 )); then
-            yes | "$SDKMANAGER" --install "${packages[@]}" 2>&1 | tail -8
-            sdk_status=${PIPESTATUS[1]}
-            if [ "$sdk_status" -ne 0 ]; then
-              echo "Android SDK installation failed (status $sdk_status)" >&2
-              exit "$sdk_status"
-            fi
-          else
-            echo "Android SDK and NDK cache hit; skipping sdkmanager downloads."
-          fi
-          set -e
-          NDK_DIR="$ANDROID_HOME/ndk/26.1.10909125"
-          test -d "$NDK_DIR" || { echo "NDK install failed: $NDK_DIR missing"; exit 1; }
-          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
-          test -d "$ANDROID_HOME"/platforms/android-36 || { echo "android-36 platform missing"; exit 1; }
-          echo "NDK + platform ready: $NDK_DIR"
-
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: lts/*
-          cache: npm
-
-      - name: Install Rust (aarch64-linux-android)
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
-        with:
-          targets: aarch64-linux-android
-
-      - uses: swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
-        with:
-          workspaces: ". -> target"
-          shared-key: "tauri-android"
-
-      - name: Restore shared Node dependencies
-        id: node-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: node_modules
-          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      - name: Install frontend dependencies on cache miss
-        if: steps.node-cache.outputs.cache-hit != 'true'
-        run: npm ci
-
-      - name: Enable shared Rust compiler cache
-        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
-        with:
-          version: v0.16.0
-      - name: Configure Rust compiler cache
-        run: |
-          echo 'RUSTC_WRAPPER=sccache' >> "$GITHUB_ENV"
-          echo 'SCCACHE_GHA_ENABLED=true' >> "$GITHUB_ENV"
-
-      - name: Download shared desktop frontend
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          name: desktop-frontend
-          path: dist
-
-      - name: Verify Cargo lock is current
-        run: cargo metadata --locked --no-deps
-
-      - name: Init Android project and apply the tracked Android overlay (buildSrc + signing fixes)
-        run: |
-          set -e
-          buildtask=src-tauri/gen/android/buildSrc/src/main/java/com/bukutsu/glaciereq/kotlin/BuildTask.kt
-          buildtask_backup=$(mktemp)
-          cp "$buildtask" "$buildtask_backup"
-          trap 'cp "$buildtask_backup" "$buildtask" 2>/dev/null || true; rm -f "$buildtask_backup"' EXIT
-          rm -rf src-tauri/gen/android
-          npm run android:prepare
-          cp -R src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
-          # Preserve the tracked npm fallback after Tauri regenerates buildSrc.
-          cp "$buildtask_backup" "$buildtask"
-          # app/build.gradle.kts with release-keystore signing support
-          cp scripts/android-app/build.gradle.kts src-tauri/gen/android/app/build.gradle.kts
-          wrapper=src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
-          checksum=9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14
-          if grep -q '^distributionSha256Sum=' "$wrapper"; then
-            grep -q "^distributionSha256Sum=$checksum$" "$wrapper"
-          else
-            printf '\ndistributionSha256Sum=%s\n' "$checksum" >> "$wrapper"
-          fi
-          # NOTE: do NOT modify the generated gradle.properties. It already contains
-          # android.useAndroidX=true and JVM args; appending risked concatenating onto
-          # a line with no trailing newline ("AndroidX trueorg.gradle.caching=true").
-          # Build caching is handled by gradle/actions/setup-gradle@v4.
-
-      - name: Compute Android release version
-        id: android-version
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
-          raw_version="${RELEASE_TAG#v}"
-          base_version="${raw_version%%-*}"
-          IFS='.' read -r major minor patch <<< "$base_version"
-          # Finals occupy slot 50; prereleases stay below it. Only numeric
-          # 1..9 and alpha/beta/rc with an optional .1..9 are accepted so two
-          # distinct release tags cannot map to the same versionCode.
-          prerelease_code=50
-          if [[ "$raw_version" != "$base_version" ]]; then
-            pre="${raw_version#*-}"
-            if [[ "$pre" =~ ^[1-9]$ ]]; then
-              if (( 10#$pre < 1 || 10#$pre > 9 )); then
-                echo "Refusing tag: numeric prerelease '$pre' must be in 1..9" >&2
-                exit 1
-              fi
-              prerelease_code=$pre
-            elif [[ "$pre" =~ ^(alpha|beta|rc)(\.[1-9])?$ ]]; then
-              case "${pre%%.*}" in
-                alpha) prerelease_code=10 ;;
-                beta) prerelease_code=20 ;;
-                rc) prerelease_code=30 ;;
-              esac
-              if [[ "$pre" == *.* ]]; then
-                prerelease_code=$(( prerelease_code + ${pre##*.} ))
-              fi
-            else
-              echo "Refusing tag: prerelease must be 1..9, alpha[.1..9], beta[.1..9], or rc[.1..9]" >&2
-              exit 1
-            fi
-          fi
-          # Keep the arithmetic collision-free and below Android's limit.
-          if (( major > 2097 || minor > 99 || patch > 99 )); then
-            echo "Refusing tag: version components must fit major<=2097, minor<=99, patch<=99" >&2
-            exit 1
-          fi
-          version_code=$(( major*1000000 + minor*10000 + patch*100 + prerelease_code ))
-          android_config=$(printf '{"version":"%s","build":{"beforeBuildCommand":""},"bundle":{"android":{"versionCode":%s}}}' \
-            "$raw_version" "$version_code")
-          echo "config=$android_config" >> "$GITHUB_OUTPUT"
-          echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
-          echo "Android release version: $raw_version (code $version_code)"
-
-      - name: Setup Android keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-        run: |
-          set -e
-          umask 077
-          mkdir -p src-tauri/gen/android/app
-          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -n "${KEYSTORE_PASSWORD:-}" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > src-tauri/gen/android/app/glacier-eq.keystore
-            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=%s\n' \
-              "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" "glacier-eq" "glacier-eq.keystore" \
-              > src-tauri/gen/android/app/keystore.properties
-            chmod 600 src-tauri/gen/android/app/glacier-eq.keystore src-tauri/gen/android/app/keystore.properties
-          else
-            echo "KEYSTORE_BASE64 and KEYSTORE_PASSWORD secrets are required for release APKs" >&2
-            exit 1
-          fi
-
-      - name: Build APK
-        env:
-          ANDROID_CONFIG: ${{ steps.android-version.outputs.config }}
-        run: npm exec -- tauri android build --apk --target aarch64 --config "$ANDROID_CONFIG" -- --locked
-
-      - name: Collect APK artifact
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-          EXPECTED_VERSION_CODE: ${{ steps.android-version.outputs.version_code }}
-          EXPECTED_VERSION_NAME: ${{ needs.check-tag.outputs.release-version }}
-        run: |
-          set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
-          apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -print -quit 2>/dev/null)
-          if [ -z "${apk:-}" ]; then echo "No APK found"; exit 1; fi
-          metadata="$(dirname "$apk")/output-metadata.json"
-          if [ ! -f "$metadata" ]; then echo "No APK metadata found: $metadata"; exit 1; fi
-          metadata_values=$(python3 - "$metadata" <<'PY'
-          import json
-          import sys
-          with open(sys.argv[1], encoding="utf-8") as handle:
-              element = json.load(handle)["elements"][0]
-          print(f"{element['versionCode']}\t{element['versionName']}")
-          PY
-          )
-          IFS=$'\t' read -r actual_version_code actual_version_name <<< "$metadata_values"
-          if [ "$actual_version_code" != "$EXPECTED_VERSION_CODE" ]; then
-            echo "Android versionCode mismatch: expected $EXPECTED_VERSION_CODE, got $actual_version_code" >&2
-            exit 1
-          fi
-          if [ "$actual_version_name" != "$EXPECTED_VERSION_NAME" ]; then
-            echo "Android versionName mismatch: expected $EXPECTED_VERSION_NAME, got $actual_version_name" >&2
-            exit 1
-          fi
-          apksigner_path=$(command -v apksigner || true)
-          if [ -z "$apksigner_path" ]; then
-            apksigner_path=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print 2>/dev/null | sort -V | tail -1)
-          fi
-          if [ -z "$apksigner_path" ] || [ ! -x "$apksigner_path" ]; then
-            echo "No apksigner found"; exit 1
-          fi
-          "$apksigner_path" verify --verbose "$apk"
-          version="$RELEASE_TAG"
-          version="${version#v}"
-          cp "$apk" "glacier-eq_v${version}_android-arm64.apk"
-          echo "APK: glacier-eq_v${version}_android-arm64.apk ($(du -h "$apk" | cut -f1))"
-
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: glacier-eq-android-apk
-          path: glacier-eq_v*_android-arm64.apk
-          if-no-files-found: error
-
   native-android:
-    name: Native Android APK (signed rehearsal)
-    # Manual dispatch only: proves the release key signs the native app and
-    # publishes a build artifact for the owner to rehearse the in-place
-    # upgrade. It never joins the production release job below.
-    if: github.event_name == 'workflow_dispatch'
+    name: Native Android APK
+    # Tag-triggered signed release build (promoted from the manual rehearsal
+    # job). The `release` job below requires this job, so nothing publishes
+    # unless the signed APK built and verified.
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [check-tag]
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     env:
@@ -983,7 +351,7 @@ jobs:
     name: Create release and upload assets
     # The builds no longer wait on `verify`, so require it here: this is the
     # single gate that stops a failing tag from publishing.
-    needs: [check-tag, verify, desktop, android, gpui-linux, gpui-windows]
+    needs: [check-tag, verify, gpui-linux, gpui-windows, native-android]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
     permissions:
@@ -1021,16 +389,12 @@ jobs:
             fi
           }
 
-          require_glob "Linux AppImage" 'artifacts/*.AppImage'
-          require_glob "Windows installer" 'artifacts/*-setup.exe'
-          require_glob "Android ARM64 APK" 'artifacts/*android-arm64.apk'
           # The in-app updater only installs signed payloads.
-          require_glob "Linux AppImage signature" 'artifacts/*.AppImage.sig'
-          require_glob "Windows NSIS signature" 'artifacts/*-setup.exe.sig'
           require_glob "GPUI Linux AppImage" 'artifacts/Glacier-EQ-*-x86_64.AppImage'
           require_glob "GPUI Windows installer" 'artifacts/Glacier-EQ-*-x64-setup.exe'
           require_glob "GPUI Linux AppImage signature" 'artifacts/Glacier-EQ-*-x86_64.AppImage.sig'
           require_glob "GPUI Windows installer signature" 'artifacts/Glacier-EQ-*-x64-setup.exe.sig'
+          require_glob "Native Android APK" 'artifacts/glacier-eq-native_v*_android.apk'
 
           echo "✅ All expected OS release assets are present."
 
@@ -1043,8 +407,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          public_key=$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync("src-tauri/tauri.conf.json", "utf8")).plugins.updater.pubkey)')
-          public_key=$(printf '%s' "$public_key" | base64 --decode | tail -n 1)
+          public_key=$(awk -F"'"' '/UPDATE_PUBLIC_KEY/{print $2}' src-gpui/src/updater.rs)
           decoded_signature=$(mktemp)
           trap 'rm -f "$decoded_signature"' EXIT
           shopt -s nullglob
@@ -1068,7 +431,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          images=(Glacier-EQ_*_amd64.AppImage)
+          images=(Glacier-EQ-*-x86_64.AppImage)
           if (( ${#images[@]} != 1 )); then
             echo "Expected one AppImage matching the embedded update pattern, found: ${images[*]}"
             exit 1
@@ -1086,12 +449,10 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            artifacts/*.AppImage
-            artifacts/*.AppImage.zsync
-            artifacts/*-setup.exe
-            artifacts/*android-arm64.apk
             artifacts/Glacier-EQ-*-x86_64.AppImage
+            artifacts/Glacier-EQ-*-x86_64.AppImage.zsync
             artifacts/Glacier-EQ-*-x64-setup.exe
+            artifacts/glacier-eq-native_v*_android.apk
 
       - name: Extract release notes from CHANGELOG.md
         env:
@@ -1110,21 +471,8 @@ jobs:
             echo "Automated Glacier EQ build. See assets below for installers." > RELEASE_NOTES.md
           fi
 
-      # latest.json is what installed apps poll at
-      # releases/latest/download/latest.json. Stable releases become available
-      # to installed apps as soon as the workflow completes (and never for
-      # prereleases, which `latest` skips).
-      - name: Generate updater manifest
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-          RELEASE_VERSION: ${{ needs.check-tag.outputs.release-version }}
-          REPO: ${{ github.repository }}
-        run: node scripts/make-update-manifest.mjs artifacts "$RELEASE_VERSION" "$RELEASE_TAG" "$REPO" RELEASE_NOTES.md
-
-      # GPUI builds poll latest-gpui.json instead (platform keys
-      # linux-x86_64-gpui-appimage / windows-x86_64-gpui-nsis). This stays
-      # additive: latest.json above still hands Tauri installs to Tauri
-      # builds until the bridge cutover release.
+      # GPUI builds poll latest-gpui.json (platform keys
+      # linux-x86_64-gpui-appimage / windows-x86_64-gpui-nsis).
       - name: Generate GPUI updater manifest
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -1144,13 +492,11 @@ jobs:
           prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') || contains(github.ref_name, '-') }}
           generate_release_notes: true
           fail_on_unmatched_files: true
-          # AppImage managers use .zsync. Tauri reads signatures from latest.json.
+          # AppImage managers use .zsync; the in-app updater reads
+          # signatures from latest-gpui.json.
           files: |
-            artifacts/*.AppImage
-            artifacts/*.AppImage.zsync
-            artifacts/*-setup.exe
-            artifacts/*android-arm64.apk
-            artifacts/latest.json
             artifacts/Glacier-EQ-*-x86_64.AppImage
+            artifacts/Glacier-EQ-*-x86_64.AppImage.zsync
             artifacts/Glacier-EQ-*-x64-setup.exe
+            artifacts/glacier-eq-native_v*_android.apk
             artifacts/latest-gpui.json

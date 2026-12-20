@@ -23,7 +23,6 @@
 @import "./configuration.css" layer(utilities.components);
 @import "./dialogs.css" layer(utilities.components);
 @import "./mobile.css" layer(utilities.components);
-@import "./titlebar.css" layer(utilities.components);
 @import "tailwindcss/utilities.css" layer(utilities);
 
 @custom-variant leg { @layer legacy { @slot; } }

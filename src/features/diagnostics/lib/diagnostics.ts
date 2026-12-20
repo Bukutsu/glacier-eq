@@ -38,11 +38,11 @@ export interface DiagnosticContext {
 
 const DIAGNOSTIC_EVENT_LIMIT = 3_000;
 
-/** Mirrors the desktop `sanitize_message` cap (diagnostics.rs). */
+/** Cap mirrored from the desktop diagnostics exporter. */
 const MAX_DIAGNOSTIC_MESSAGE_CHARS = 2_000;
 
 /**
- * Mirrors the desktop `sanitize_message` (src-tauri/src/diagnostics.rs):
+ * Mirrors the desktop `sanitize_message`:
  * flatten newlines so a crafted message cannot forge additional entries in
  * the line-oriented report exporter, and cap length so the retained store
  * stays bounded. Without this, the same event exports as different bytes on

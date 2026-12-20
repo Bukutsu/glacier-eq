@@ -1,5 +1,5 @@
-//! Opt-in polkit-elevated HID backend for Linux (port of the Tauri helper
-//! in src-tauri/src/hid_helper.rs; protocol and guards are unchanged).
+//! Opt-in polkit-elevated HID backend for Linux (ported from the previous
+//! desktop helper; protocol and guards are unchanged).
 //!
 //! The udev rule stays the primary permission path: direct hidapi access is
 //! always tried first. Only when that fails with a permission error and the
@@ -13,7 +13,7 @@
 //! writable), so in practice this needs a system-installed build.
 //!
 //! Not yet exercised against real hardware in the GPUI build (no host here
-//! lacks the udev rule); the protocol and guards mirror the Tauri version.
+//! lacks the udev rule); the protocol and guards mirror the previous version.
 
 use glacier_core::device::HID_READ_BUFFER_BYTES;
 use serde::{Deserialize, Serialize};
@@ -712,7 +712,7 @@ mod tests {
     }
 
     #[test]
-    fn ipc_open_message_shape_matches_tauri_protocol() {
+    fn ipc_open_message_shape_matches_legacy_protocol() {
         let msg = IpcMessage {
             id: 7,
             payload: IpcPayload::Open {

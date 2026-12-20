@@ -3,7 +3,7 @@
 
 //! Native in-app update support, check, verified download and install.
 //!
-//! Talks to the same Tauri updater endpoint and verifies artifacts with the
+//! Talks to the GPUI updater endpoint and verifies artifacts with the
 //! same minisign public key. Packaged builds (Linux AppImage, Windows NSIS)
 //! can replace themselves; development and unknown builds stay unsupported.
 
@@ -26,7 +26,7 @@ pub const UPDATE_ENDPOINT: &str =
     "https://github.com/Bukutsu/glacier-eq/releases/latest/download/latest-gpui.json";
 const MAX_UPDATE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_FEED_BYTES: u64 = 1024 * 1024;
-/// Public key from src-tauri/tauri.conf.json (minisign key id 9411C90E8264B780).
+/// Update signing public key (minisign key id 9411C90E8264B780).
 const UPDATE_PUBLIC_KEY: &str = "RWSAt2SCDskRlP6kLxuRjo3xOQAhS50pxOV4fxXvrvzgTtZMyUScsXRD";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -442,7 +442,7 @@ fn verify_trusted_comment(
     if file != Some(expected_file) {
         return Err("Update signature does not match the artifact name".to_string());
     }
-    // tauri-cli's signer emits only timestamp/file tokens; when a version
+    // The signer emits only timestamp/file tokens; when a version
     // token is present it must still agree with the feed.
     if version.is_some_and(|version| version != expected_version) {
         return Err("Update signature does not match the version".to_string());
@@ -638,7 +638,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_tauri_update_feed_and_platform() {
+    fn parses_update_feed_and_platform() {
         let feed = r#"{
             "version": "9.9.9",
             "notes": "Big changes",
@@ -667,10 +667,10 @@ mod tests {
         assert!(verify_trusted_comment(comment, "Glacier-EQ.AppImage", "1.2.3").is_ok());
         assert!(verify_trusted_comment(comment, "Other.AppImage", "1.2.3").is_err());
         assert!(verify_trusted_comment(comment, "Glacier-EQ.AppImage", "1.2.30").is_err());
-        // tauri-cli signer output: timestamp + file only.
-        let tauri = "timestamp:1700000000\tfile:Glacier-EQ.AppImage";
-        assert!(verify_trusted_comment(tauri, "Glacier-EQ.AppImage", "1.2.3").is_ok());
-        assert!(verify_trusted_comment(tauri, "Other.AppImage", "1.2.3").is_err());
+        // Signer output: timestamp + file only.
+        let signed = "timestamp:1700000000\tfile:Glacier-EQ.AppImage";
+        assert!(verify_trusted_comment(signed, "Glacier-EQ.AppImage", "1.2.3").is_ok());
+        assert!(verify_trusted_comment(signed, "Other.AppImage", "1.2.3").is_err());
         assert!(
             verify_trusted_comment(
                 "file:Glacier-EQ.AppImage file:Other version:1.2.3",

@@ -101,7 +101,7 @@
     "version": "バージョン",
     "platform": "プラットフォーム",
     "android": "Android (USB HID)",
-    "desktop": "デスクトップ (Tauri)",
+    "desktop": "デスクトップアプリ",
     "web": "Web (WebHID)",
     "hardware": "対象ハードウェア",
     "license": "ライセンス",

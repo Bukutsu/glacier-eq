@@ -18,8 +18,8 @@ export interface PEQData {
 }
 
 /**
- * A stored filter as either backend actually serializes it: the desktop Tauri
- * command emits `type` (the serde rename of `filter_type`), while web
+ * A stored filter as the backends actually serialize it: the desktop
+ * backend emits `type` (the serde rename of `filter_type`), while web
  * localStorage may hold either alias. Exactly one spelling is present at
  * runtime; normalize via parseStoredPeq()/normalizePeq() before reading
  * values as a Filter.

@@ -1,18 +1,12 @@
 import { useEffect } from "react";
 import { invoke } from "@/lib/rpc";
 import { createExternalLinkClickHandler } from "@/lib/externalLinks";
-import { useAppUpdate } from "@/features/settings/hooks/useAppUpdate";
 import { useAndroidKeyboardViewport } from "@/hooks/useAndroidKeyboardViewport";
 
 export function AppEffects() {
   useAndroidKeyboardViewport();
 
-  // Supported desktop builds look for a newer release once per launch.
-  useEffect(() => {
-    void useAppUpdate.getState().checkOnLaunch();
-  }, []);
-
-  // Open external links in default browser instead of dropping them in Tauri webviews
+  // Open external links in the default browser instead of navigating in-place
   useEffect(() => {
     const handleGlobalClick = createExternalLinkClickHandler();
 

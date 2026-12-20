@@ -329,7 +329,7 @@ fn legend_item(color: Hsla, dashed: bool, label: SharedString) -> Div {
 impl GlacierApp {
     /// Resolve the immutable AutoEQ target for the connected device
     /// (capabilities + protocol), falling back to desktop caps + UNKNOWN
-    /// protocol offline. Mirrors the Tauri command's match_target_for_connected.
+    /// protocol offline. Mirrors the desktop command's match_target_for_connected.
     fn autoeq_target(
         &self,
     ) -> (
@@ -337,7 +337,7 @@ impl GlacierApp {
         &'static glacier_core::device::Protocol,
     ) {
         // Only a connected device shapes the fit; a merely enumerated
-        // selection keeps desktop defaults (Tauri match_target_for_connected).
+        // selection keeps desktop defaults (desktop match_target_for_connected).
         if self.connected {
             let identity = self.selected_real_identity().map(|identity| {
                 (

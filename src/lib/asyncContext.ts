@@ -6,8 +6,8 @@ export interface AsyncContext {
 
 /**
  * Message `disconnect_device` returns when the requested close targeted a
- * connection this process no longer owns. Mirrors `DISCONNECT_SUPERSEDED` in
- * `src-tauri/src/device_commands.rs`; the two must stay in sync.
+ * connection this process no longer owns. Shared with the web backend in
+ * `src/lib/backend/web.ts`; the two must stay in sync.
  */
 export const DISCONNECT_SUPERSEDED = "Connection changed before disconnect";
 

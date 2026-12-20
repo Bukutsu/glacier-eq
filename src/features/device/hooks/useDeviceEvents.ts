@@ -5,8 +5,6 @@ import { invoke, listen } from "@/lib/rpc";
 
 import { isDevDummyDevice } from "@/features/device/lib/devDevice";
 
-import { isTauri } from "@/lib/platform";
-
 import {
   isHandledDeviceDisconnected,
   parseDeviceConnectingPayload,
@@ -44,7 +42,7 @@ export function useDeviceEvents(
     setLastPushedPeq,
     eqOperationInFlightRef,
   } = device;
-  const { isAndroid, reportStatus, reportLoss } = options;
+  const { reportStatus, reportLoss } = options;
   useEffect(() => {
     let active = true;
     const unlistenFns: (() => void)[] = [];
@@ -175,25 +173,6 @@ export function useDeviceEvents(
     addListener<unknown>("device-connecting", handleDeviceConnecting);
     addListener<unknown>("device-disconnected", handleDeviceDisconnected);
 
-    if (isTauri() && isAndroid) {
-      import("@tauri-apps/api/core")
-        .then(({ addPluginListener }) =>
-          addPluginListener<unknown>("hid", "device-disconnected", (payload) =>
-            handleDeviceDisconnected({ payload }),
-          ),
-        )
-        .then((listener) => {
-          const unlisten = () => {
-            listener.unregister().catch(() => {});
-          };
-          if (active) unlistenFns.push(unlisten);
-          else unlisten();
-        })
-        .catch((error) =>
-          console.error("Failed to listen for Android HID disconnects:", error),
-        );
-    }
-
     return () => {
       active = false;
       unlistenFns.forEach((fn) => {
@@ -202,5 +181,5 @@ export function useDeviceEvents(
         } catch {}
       });
     };
-  }, [isAndroid, reportStatus, linkDown]);
+  }, [reportStatus, linkDown]);
 }

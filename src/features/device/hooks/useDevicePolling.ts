@@ -3,12 +3,10 @@ import { useEffect, useState } from "react";
 import { invoke } from "@/lib/rpc";
 
 import { isDevDummyDevice } from "@/features/device/lib/devDevice";
-import { isTauri } from "@/lib/platform";
 
 import type { DeviceInfo } from "@/types";
 
 import { chooseReconnectDevice } from "@/features/device/lib/reconnectDevice";
-import { markDeviceLost } from "@/features/device/lib/deviceOperations";
 import type { DeviceState } from "./useDeviceState";
 import { retargetEditorToDevice } from "@/features/device/operations/retargetEditor";
 import type { EqEditor } from "@/features/eq/hooks/useEqEditor";
@@ -24,7 +22,6 @@ export function useDevicePolling(
   const {
     reconnectEffectGenerationRef,
     manualDisconnectRef,
-    expectedRestartUntilRef,
     ambiguousReconnectRef,
     pullEqRef,
     lastConnectedNameRef,
@@ -36,15 +33,12 @@ export function useDevicePolling(
     connected,
     connectedRef,
     connectedPathRef,
-    connectedSessionIdRef,
-    connectingPathRef,
     connectionGenerationRef,
     dispatchConnection,
     linkDown,
     setIsReconnecting,
     connectedDeviceName,
     setConnectedDeviceName,
-    setFirmwareVersion,
     isBusy,
     setLastPushedPeq,
   } = device;
@@ -52,8 +46,7 @@ export function useDevicePolling(
     noteEditorMutation,
     pushToUndoStack,
   } = editor;
-  const { isAndroid, settings, reportStatus, reportLoss, setShowDeviceModal } =
-    options;
+  const { settings, reportStatus, setShowDeviceModal } = options;
   const [attachedDevice, setAttachedDevice] = useState<{ path: string } | null>(
     null,
   );
@@ -62,112 +55,7 @@ export function useDevicePolling(
     if (connected) setAttachedDevice(null);
   }, [connected]);
 
-  useEffect(() => {
-    if (!isTauri() || !isAndroid) return;
-    let active = true;
-    let unregister: (() => void) | undefined;
-    import("@tauri-apps/api/core")
-      .then(({ addPluginListener }) =>
-        addPluginListener<unknown>("hid", "device-attached", (payload) => {
-          if (!active || connectedRef.current || connectingPathRef.current)
-            return;
-          if (
-            typeof payload !== "object" ||
-            payload === null ||
-            !("path" in payload) ||
-            typeof payload.path !== "string" ||
-            !payload.path
-          )
-            return;
-          // A new approved attachment is a new user action, unlike a routine
-          // poll. It may resume connection after an explicit disconnect.
-          dispatchConnection({ type: "manualDisconnect", value: false });
-          dispatchConnection({ type: "ambiguous", value: false });
-          setAttachedDevice({ path: payload.path });
-        }),
-      )
-      .then((listener) => {
-        const stop = () => {
-          void listener.unregister().catch(() => {});
-        };
-        if (active) unregister = stop;
-        else stop();
-      })
-      .catch((error) =>
-        console.error("Failed to listen for Android USB attachments:", error),
-      );
-    return () => {
-      active = false;
-      unregister?.();
-    };
-  }, [isAndroid]);
 
-  useEffect(() => {
-    if (
-      !isTauri() ||
-      isAndroid ||
-      !connected ||
-      !selectedDevice ||
-      isDevDummyDevice(selectedDevice) ||
-      isBusy
-    )
-      return;
-
-    let active = true;
-    let timerId: ReturnType<typeof setTimeout> | null = null;
-    const schedulePoll = () => {
-      if (!active) return;
-      timerId = setTimeout(runPoll, 1500);
-    };
-    const runPoll = async () => {
-      try {
-        const scannedDevices = await invoke<DeviceInfo[]>("list_devices");
-        if (!active) return;
-        if (scannedDevices.some((device) => device.path === selectedDevice)) {
-          schedulePoll();
-          return;
-        }
-        try {
-          await invoke("disconnect_device", {
-            expectedPath: selectedDevice,
-            expectedSessionId: connectedSessionIdRef.current,
-          });
-        } catch (error) {
-          if (!active) return;
-          console.error("Failed to close disconnected device:", error);
-        }
-        if (!active) return;
-        const expected = Date.now() < expectedRestartUntilRef.current;
-        // This poll only runs while the DAC is idle, so a missing device is a
-        // plain unplug. The sidebar and header show it reconnecting; an error
-        // toast would make a routine replug look like a fault.
-        markDeviceLost(
-          {
-            linkDown,
-            setIsReconnecting,
-            setLastPushedPeq,
-            setFirmwareVersion,
-            reportStatus: reportLoss,
-          },
-          expected
-            ? i18n.t(
-                "device:useDevicePolling.dacIsRestartingWaitingToReconnect",
-              )
-            : i18n.t("device:useDevicePolling.lostConnectionToDevice"),
-          "Device",
-          "Info",
-        );
-      } catch {
-        schedulePoll();
-      }
-    };
-
-    schedulePoll();
-    return () => {
-      active = false;
-      if (timerId) clearTimeout(timerId);
-    };
-  }, [connected, isAndroid, selectedDevice, isBusy, reportStatus]);
 
   useEffect(() => {
     const generation = ++reconnectEffectGenerationRef.current;

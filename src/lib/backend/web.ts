@@ -814,7 +814,7 @@ async function runDeviceOperation<T>(
   }
 }
 
-// ─── Tauri Command Mock Routing ──────────────────────────────────────────────
+// ─── Command Routing ──────────────────────────────────────────────
 
 let webHidOperation = Promise.resolve();
 
@@ -1244,9 +1244,8 @@ async function invokeWeb<T = unknown>(cmd: string, args?: unknown): Promise<T> {
       ) as T;
     }
     case "save_text_file": {
-      // Mirror the desktop command's String serde plus tauri.ts:48-50's
-      // guard: new Blob([42]) would happily stringify non-string content
-      // and download a coerced file the desktop rejects outright.
+      // Reject non-string content outright: new Blob([42]) would happily
+      // stringify it and download a coerced file instead.
       const content = commandField(args, "content");
       if (typeof content !== "string") {
         throw new Error("Invalid text export content");
@@ -1525,8 +1524,8 @@ async function invokeWeb<T = unknown>(cmd: string, args?: unknown): Promise<T> {
       );
 
     default:
-      // Match Tauri's unknown-command rejection: returning null would let
-      // callers treat typos (e.g. get_udev_status on web) as success.
+      // Reject unknown commands loudly: returning null would let callers
+      // treat typos (e.g. get_udev_status on web) as success.
       throw new Error(`Unknown command: ${cmd}`);
   }
 }
@@ -1578,10 +1577,9 @@ export async function openFileDialog(_options?: {
 }
 
 export async function openUrl(url: string): Promise<void> {
-  // Mirror the desktop's validate_browser_url. window.open honours a
-  // javascript: URL in this origin, so without this the two adapters disagree
-  // about which links may be opened and the web build loses the check the
-  // Tauri build enforces.
+  // Mirror the desktop app's URL validation. window.open honours a
+  // javascript: URL in this origin, so without this check a javascript:
+  // URL could open in this tab.
   if (!url.startsWith("http://") && !url.startsWith("https://")) {
     throw new Error("Refused: only http and https URLs are allowed");
   }

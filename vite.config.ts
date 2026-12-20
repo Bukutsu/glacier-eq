@@ -42,18 +42,15 @@ const appVersion = process.env.VITE_APP_VERSION || process.env.npm_package_versi
 
 // https://vite.dev/config/
 export default defineConfig(async ({ mode, command }) => {
-  const runtime = mode === "web" ? "web" : "tauri";
-  const outDir = runtime === "web" ? "dist-web" : "dist";
-  const host = runtime === "tauri" ? process.env.TAURI_DEV_HOST : undefined;
+  const outDir = "dist-web";
   const basePath = process.env.VITE_BASE_PATH || "./";
-  const backend = fileURLToPath(new URL(`./src/lib/backend/${runtime}.ts`, import.meta.url));
 
   return {
   build: { outDir },
   resolve: {
     alias: {
       // The hosted web build ships Preact (~65 kB gzipped less than React).
-      // Dev keeps React for Fast Refresh; desktop and Android load locally.
+      // Dev keeps React for Fast Refresh.
       ...(command === "build" && mode === "web" && {
         "react-dom/client": "preact/compat/client",
         "react-dom": "preact/compat",
@@ -61,7 +58,6 @@ export default defineConfig(async ({ mode, command }) => {
         react: "preact/compat",
       }),
       "@": fileURLToPath(new URL("./src", import.meta.url)),
-      "@glacier-eq/backend": backend,
     },
   },
   define: {
@@ -152,30 +148,20 @@ export default defineConfig(async ({ mode, command }) => {
   base: basePath,
   // Scan only the app entry. By default Vite crawls every *.html under the
   // root, including Cargo's target/ (tens of GB) and Android build reports,
-  // which delays the first page load in `tauri dev` by seconds.
+  // which delays the first page load in dev by seconds.
   optimizeDeps: {
     entries: ["index.html"],
   },
 
-  // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
-  //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
-  // 2. tauri expects a fixed port, fail if that port is not available
+  // 2. fixed port, fail if that port is not available
   server: {
     port: 1420,
     strictPort: true,
-    host: host || false,
-    hmr: host
-      ? {
-          protocol: "ws",
-          host,
-          port: 1421,
-        }
-      : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri` and Cargo build output
-      ignored: ["**/src-tauri/**", "**/target/**"],
+      // 3. tell Vite to ignore watching Cargo build output
+      ignored: ["**/target/**"],
     },
   },
   };

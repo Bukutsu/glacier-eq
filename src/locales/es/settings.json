@@ -101,7 +101,7 @@
     "version": "Versión",
     "platform": "Plataforma",
     "android": "Android (USB HID)",
-    "desktop": "Escritorio (Tauri)",
+    "desktop": "App de escritorio",
     "web": "Web (WebHID)",
     "hardware": "Hardware de destino",
     "license": "Licencia",

@@ -5,7 +5,7 @@ pkgname=glacier-eq-git
 # VCS package: the version comes from the checkout at parse time. A pkgver()
 # function would make makepkg rewrite this tracked file on every build.
 pkgver=$(
-  cd "${startdir:-$PWD}"
+  cd "$_origin"
   { git describe --long --abbrev=7 2>/dev/null ||
     printf 'r%s-g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
   } | sed 's/\([^-]*-g\)/r\1/;s/-/./g'
@@ -17,34 +17,19 @@ url="https://github.com/Bukutsu/glacier-eq"
 license=('GPL-3.0-only')
 depends=(
   'polkit'
-  'webkit2gtk-4.1'
-  'libayatana-appindicator'
-  'librsvg'
+  'wayland'
+  'libxkbcommon'
+  'fontconfig'
+  'systemd-libs'
   'hicolor-icon-theme'
   'desktop-file-utils'
-  'gtk3'
-  'glib2'
-  'cairo'
-  'gdk-pixbuf2'
-  'pango'
-  'libsoup3'
-  'systemd-libs'
-  'systemd'
 )
 makedepends=(
   'base-devel'
   'cargo'
-  'curl'
-  'file'
   'git'
-  'nodejs'
-  'npm'
-  'openssl'
-  'patchelf'
   'pkgconf'
   'rust'
-  'wget'
-  'xdotool'
 )
 # makepkg's -flto turns the C objects of ring (pulled in by the updater's TLS)
 # into LTO bitcode that rust-lld cannot link.
@@ -54,20 +39,18 @@ provides=('glacier-eq')
 conflicts=('glacier-eq')
 
 # Build from local checkout instead of re-cloning.
-# Keeps the README flow (clone → cd → makepkg -si) lean.
+# Keeps the README flow (clone, cd, makepkg -si) lean.
 source=()
 sha256sums=()
 
-_origin="${startdir:-$PWD}"
-
-prepare() {
-  cd "$_origin"
-  npm ci
-}
+case "$startdir" in
+  "") _origin="$PWD" ;;
+  *) _origin="$startdir" ;;
+esac
 
 build() {
   cd "$_origin"
-  npm run tauri -- build --no-bundle --runner "$PWD/scripts/cargo-locked"
+  cargo build --release --locked --manifest-path src-gpui/Cargo.toml
   cargo build --release --locked -p glacier-core --bin glacier-eq-cli
 }
 
@@ -75,20 +58,17 @@ package() {
   cd "$_origin"
 
   # Binaries
-  install -Dm755 "target/release/glacier-eq" "${pkgdir}/usr/bin/glacier-eq"
+  install -Dm755 "src-gpui/target/release/glacier-eq-gpui" "${pkgdir}/usr/bin/glacier-eq-gpui"
   install -Dm755 "target/release/glacier-eq-cli" "${pkgdir}/usr/bin/glacier-eq-cli"
 
   # Desktop file
-  install -Dm644 "desktop/glacier-eq.desktop" "${pkgdir}/usr/share/applications/glacier-eq.desktop"
+  install -Dm644 "src-gpui/packaging/com.bukutsu.glaciereq.desktop" "${pkgdir}/usr/share/applications/com.bukutsu.glaciereq.desktop"
 
   # License
   install -Dm644 "LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 
-  # Icons
-  install -Dm644 "src-tauri/icons/32x32.png"   "${pkgdir}/usr/share/icons/hicolor/32x32/apps/glacier-eq.png"
-  install -Dm644 "src-tauri/icons/64x64.png"   "${pkgdir}/usr/share/icons/hicolor/64x64/apps/glacier-eq.png"
-  install -Dm644 "src-tauri/icons/128x128.png"  "${pkgdir}/usr/share/icons/hicolor/128x128/apps/glacier-eq.png"
-  install -Dm644 "src-tauri/icons/128x128@2x.png" "${pkgdir}/usr/share/icons/hicolor/256x256/apps/glacier-eq.png"
+  # Icon
+  install -Dm644 "src-gpui/packaging/icons/com.bukutsu.glaciereq.png" "${pkgdir}/usr/share/icons/hicolor/128x128/apps/com.bukutsu.glaciereq.png"
 
   # Udev rules
   install -Dm644 "udev/69-glacier-eq.rules" "${pkgdir}/usr/lib/udev/rules.d/69-glacier-eq.rules"

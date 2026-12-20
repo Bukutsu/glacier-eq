@@ -300,6 +300,7 @@
     "searching": "正在搜索…",
     "adding": "正在添加…",
     "downloadProgress": "正在下载… {{percent}}%",
+    "downloadingIndex": "正在下载测量数据库…",
     "clearCacheMessage": "清除缓存的测量数据库（约 16 MB）？",
     "loadingIndex": "正在加载搜索索引…",
     "limitedMatches": "显示 {{total}} 个匹配结果中的 {{shown}} 个。请缩小搜索范围以查看更多结果。",

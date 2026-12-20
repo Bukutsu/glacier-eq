@@ -873,7 +873,7 @@ async function fetchJson(
     }
     text += decoder.decode();
   } else {
-    // Android WebView/Tauri builds may not expose ReadableStream on fetch responses.
+    // Some Android WebView builds may not expose ReadableStream on fetch responses.
     // Whole-body reads are safe only when the server supplies a bounded length.
     if (totalBytes === null) {
       throw new Error(

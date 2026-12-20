@@ -3,7 +3,7 @@
 
 //! EQ domain: filters, presets, and standard EQ parameters.
 //!
-//! UI-agnostic — usable from Tauri, CLI, or headless services.
+//! UI-agnostic — usable from the GPUI desktop app, CLI, or headless services.
 
 pub mod constants;
 pub mod filter;

@@ -21,9 +21,9 @@ Thanks for contributing to Glacier EQ.
 ## Releasing
 
 Releases are tag-driven: push a `vX.Y.Z` tag and the `Release` workflow verifies
-the tag against `package.json`, `src-tauri/Cargo.toml`, and
-`src-tauri/tauri.conf.json`, runs `npm run verify` plus `npm run verify:rust`,
-builds Linux, Windows and Android, and publishes the release once every gate
+the tag against `package.json` and `src-gpui/Cargo.toml`, runs
+`npm run verify` plus `npm run verify:rust`, builds the GPUI Linux and
+Windows desktop apps and the native Android APK, and publishes once every gate
 passes. Add a matching `## [X.Y.Z]` section to `CHANGELOG.md` first; the
 workflow extracts it for the release notes and falls back to a placeholder if
 it is missing. There is no macOS build; macOS users use the web app.
@@ -35,7 +35,7 @@ emulator and physical-device checks separately.
 
 Before tagging:
 - Resolve confirmed release findings and record remaining hardware/platform gaps.
-- Run both verification commands and both frontend builds.
+- Run the verification commands and the web build (plus the GPUI and Android builds described below).
 - Move the relevant Unreleased notes into the versioned changelog section.
 - Check the working tree after verification.
 
@@ -52,8 +52,8 @@ For Linux native development and workspace Rust checks, install the packages
 used by the [release workflow](./.github/workflows/release.yml). On Debian/Ubuntu:
 
 ```sh
-sudo apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-  librsvg2-dev patchelf libudev-dev pkg-config
+sudo apt-get install libwayland-dev libxkbcommon-dev libudev-dev \
+  libfontconfig1-dev pkg-config
 ```
 
 ### Verification
@@ -85,7 +85,7 @@ run only against the dev server, where the simulated DAC exists. Run full
 verification before pushing; the E2E tests do not check types, translations, or Rust.
 
 To build and test the same artifact as [GitHub Pages](./.github/workflows/deploy.yml),
-run these commands from the repository root. You do not need the Linux Tauri
+run these commands from the repository root. You do not need the Linux GPUI
 packages for this path.
 
 ```sh
@@ -103,21 +103,20 @@ npm run verify:web
 
 - Web: `npm run dev:web` builds WASM and starts Vite at
   `http://localhost:1420`.
-- Desktop: `npm run tauri -- dev` starts the native app and its desktop
-  frontend. `npm run dev:desktop` alone starts only the frontend.
+- Desktop (GPUI): `cargo run --manifest-path src-gpui/Cargo.toml` starts the
+  native desktop app. See `src-gpui/packaging/README.md` for bundles.
 - Production: `npm run build:web` builds the web app. It opens the built app
   in Playwright's Chromium to prerender the first screen, so run
-  `npx playwright install chromium` once;
-  `npm run build:desktop` builds only the desktop frontend into `dist/`. Use
-  `npm run tauri -- build` for native bundles.
+  `npx playwright install chromium` once. For desktop bundles, see
+  `src-gpui/packaging/README.md`.
 
 `npm run bench:3g` builds the hosted web app and measures a cold and repeat
 load over simulated Fast 3G (`npm run bench:3g -- slow3g` for Slow 3G). Run it
 before and after changes to startup code, dependencies, or the service worker.
 
-The backend is selected at build time: Vite's `web` mode uses WebHID/WASM;
-other modes use Tauri IPC. Use the package scripts rather than bare `vite`
-when testing the web app.
+The web app talks to hardware through WebHID and the `glacier-core` WASM
+module. Use the package scripts rather than bare `vite` when testing the
+web app.
 
 Development builds have a **Connect simulated DAC** button on Device
 (Settings on compact layouts). It connects without opening USB authorization.
@@ -132,12 +131,12 @@ in the [Android release job](./.github/workflows/release.yml). Set `JAVA_HOME`,
 `ANDROID_HOME`, and `NDK_HOME` to your installations; `NDK_HOME` must point to
 the NDK version directory, not the SDK root.
 
-Run `npm run android:doctor` to inspect the environment, then
-`npm run android:dev` with a device or emulator connected.
-`npm run android:apk` builds a debug APK. The Android scripts update the
-checked-in Gradle project and apply the native overlays; do not commit build
-outputs, generated API files, or signing files. Release APK builds also require
-the signing overlay and keystore described in the release workflow.
+Build and test with `./gradlew assembleDebug testDebugUnitTest` from
+`android-native/`, with a device or emulator connected for on-device runs.
+Do not commit build outputs or signing files (`keystore.properties`, the
+keystore). Release signing comes from the `KEYSTORE_BASE64` /
+`KEYSTORE_PASSWORD` secrets in CI (see the native-android job in the release
+workflow); release builds install in place over the previous Android app.
 
 Before an Android release, record which checks ran on an emulator and which
 ran on a physical phone. Use a spare DAC and safe listening levels for write
@@ -212,6 +211,6 @@ Check that the theme survives saving and loading on both runtimes.
 
 ## Code style
 
-- TypeScript: use strict mode, type-only imports, and `unknown` at external boundaries. `npm run typecheck` checks the web and desktop app sources.
+- TypeScript: use strict mode, type-only imports, and `unknown` at external boundaries. `npm run typecheck` checks the web app sources.
 - CSS: use sharp corners (`border-radius: 0`). Add rounded corners only when the platform requires them, such as `pointer: coarse` thumb controls.
 - Rust: follow the existing patterns in the crate being changed.

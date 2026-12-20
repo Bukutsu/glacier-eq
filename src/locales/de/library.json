@@ -315,6 +315,7 @@
     "searching": "Suche läuft…",
     "adding": "Wird hinzugefügt…",
     "downloadProgress": "Wird heruntergeladen… {{percent}}%",
+    "downloadingIndex": "Messdatenbank wird heruntergeladen…",
     "clearCacheMessage": "Zwischengespeicherte Messdatenbank (~16 MB) leeren?",
     "loadingIndex": "Suchindex wird geladen…",
     "limitedMatches": "{{shown}} von {{total}} Treffern werden angezeigt. Grenze die Suche ein, um weitere zu sehen.",

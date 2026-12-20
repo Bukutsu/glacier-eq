@@ -14,8 +14,8 @@ val androidAbis = linkedMapOf(
     "x86_64" to "x86_64-linux-android",
 )
 
-// Release signing from the same keystore.properties the Tauri Android build
-// uses (CI writes it from KEYSTORE_BASE64/KEYSTORE_PASSWORD, alias glacier-eq).
+// Release signing from keystore.properties (CI writes it from
+// KEYSTORE_BASE64/KEYSTORE_PASSWORD, alias glacier-eq).
 // Absent locally, release builds stay unsigned for development.
 val keystoreProperties = Properties().apply {
     val propFile = file("keystore.properties")
@@ -92,7 +92,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        // Release builds keep the shipping Tauri app's id so they install over
+        // Release builds keep the previous Android release's id so they install over
         // it in place (same signing key required) and can read its data for the
         // one-time migration. Debug builds add ".dev" and coexist with both.
         applicationId = "com.bukutsu.glaciereq"
@@ -128,7 +128,6 @@ android {
     }
 
     sourceSets["main"].apply {
-        kotlin.directories.add("../tauri-plugin-hid/android/src/main/java/transport")
         jniLibs.directories.add("build/generated/jniLibs")
     }
     buildFeatures {

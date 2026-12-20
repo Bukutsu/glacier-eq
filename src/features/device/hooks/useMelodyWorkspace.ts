@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { confirmDialog } from "@/components/ui/ConfirmDialog";
-import { isTauri } from "@/lib/platform";
 import { invokeForDevice } from "@/lib/rpc";
 import {
   isDevDummyDevice,
@@ -96,12 +95,6 @@ export function useMelodyWorkspace({
       return invokeForDevice<T>(device.selectedDevice, command, {
         ...(args as Record<string, unknown>),
         melody_slot: currentBank,
-        ...(isTauri()
-          ? {
-              expected_path: device.selectedDevice,
-              expected_session_id: device.connectedSessionIdRef.current,
-            }
-          : {}),
       });
     },
     save: saveCurrent,

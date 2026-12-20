@@ -12,9 +12,9 @@ import android.os.Build
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.AndroidViewModel
 import org.json.JSONObject
-import uk.redfern.tauri.plugin.hid.HidDevice
-import uk.redfern.tauri.plugin.hid.HidResult
-import uk.redfern.tauri.plugin.hid.sameUsbDevice
+import com.bukutsu.glaciereq.dev.hid.HidDevice
+import com.bukutsu.glaciereq.dev.hid.HidResult
+import com.bukutsu.glaciereq.dev.hid.sameUsbDevice
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Bukutsu
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! One-time import of the Tauri build's webview localStorage into the GPUI
-//! file formats, so switching from the Tauri app keeps the user's trace
+//! One-time import of the previous desktop build's webview localStorage into the GPUI
+//! file formats, so switching from the previous app keeps the user's trace
 //! library, draft, language and graph mode.
 
 use std::collections::BTreeMap;
@@ -26,7 +26,7 @@ pub fn migrate(settings: &mut AppSettings) {
         crate::diagnostics::record(
             crate::diagnostics::Level::Info,
             "storage",
-            "Imported saved data from the Tauri build".to_string(),
+            "Imported saved data from the previous desktop app".to_string(),
         );
     }
 }
@@ -221,7 +221,7 @@ mod tests {
     fn seed(dir: &Path, entries: &[(&str, &str)]) {
         let path = dir
             .join("localstorage")
-            .join("tauri_localhost_0.localstorage");
+            .join("legacy_localhost_0.localstorage");
         let connection = rusqlite::Connection::open(&path).expect("open db");
         connection
             .execute(
@@ -241,7 +241,7 @@ mod tests {
     }
 
     #[test]
-    fn imports_tauri_local_storage_once() {
+    fn imports_legacy_local_storage_once() {
         let dir = temp_dir("basic");
         seed(
             &dir,

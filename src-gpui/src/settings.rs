@@ -3,8 +3,8 @@
 
 //! Compatible app-settings storage for the GPUI desktop spike.
 //!
-//! Paths, defaults, locking and JSON shape mirror `src-tauri/src/settings.rs`
-//! so the Tauri and GPUI desktops share one `settings.json` without losing
+//! Paths, defaults, locking and JSON shape mirror the previous desktop
+//! app so both desktops share one `settings.json` without losing
 //! unknown/future fields.
 
 use std::fs;
@@ -56,8 +56,8 @@ pub struct AppSettings {
     pub theme: String,
     pub snap_to_iso_frequencies: bool,
     pub floating_graph_preview: bool,
-    /// GPUI-migrated UI preferences live under keys the Tauri settings
-    /// struct preserves verbatim in its flattened `extra` map.
+    /// GPUI-migrated UI preferences live under keys the previous desktop
+    /// settings struct preserves verbatim in its flattened `extra` map.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -184,8 +184,8 @@ impl AppSettings {
     }
 }
 
-/// Tauri-compatible app data directory. `GLACIER_EQ_HOME` overrides it for
-/// tests and portable runs, matching `src-tauri/src/profiles.rs`.
+/// App data directory compatible with the previous desktop app. `GLACIER_EQ_HOME` overrides it for
+/// tests and portable runs.
 pub fn data_dir() -> Result<PathBuf, String> {
     #[cfg(target_family = "wasm")]
     return Ok(PathBuf::from("/glacier-eq-web"));
@@ -277,7 +277,7 @@ pub(crate) const UDEV_EXPECTED_RULES: &str = include_str!("../../udev/69-glacier
 
 pub(crate) const UDEV_INSTALL_COMMAND: &str = "sudo install -m644 69-glacier-eq.rules /etc/udev/rules.d/ &&\nsudo udevadm control --reload-rules";
 
-/// Read-only mirror of Tauri's `get_udev_status` for the settings page.
+/// Read-only mirror of the desktop `get_udev_status` for the settings page.
 /// Mutating actions are wired through the shared service in phase 1.
 pub fn udev_status() -> UdevStatus {
     #[cfg(target_os = "linux")]
@@ -503,7 +503,7 @@ fn parse_settings_values(mut values: JsonMap<String, JsonValue>) -> (AppSettings
                 settings.theme = migrated.to_string();
             } else {
                 // Unknown names stay intact for newer/forked builds, matching
-                // Tauri's extra-map preservation.
+                // Extra-map preservation from the previous desktop app.
                 settings.theme = theme.to_string();
             }
         } else {
@@ -670,7 +670,7 @@ fn pkexec_missing_error() -> String {
 #[cfg(target_os = "linux")]
 fn run_privileged(script: &str) -> Result<(), String> {
     let pkexec = find_pkexec().ok_or_else(pkexec_missing_error)?;
-    // Tauri's helper times out after 120s; a hung polkit prompt must not
+    // The privileged helper times out after 120s; a hung polkit prompt must not
     // pin a background task forever.
     const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
     let mut child = std::process::Command::new(pkexec)
@@ -798,11 +798,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_match_the_tauri_settings() {
+    fn defaults_match_the_previous_desktop_settings() {
         let settings = AppSettings::default();
         assert!(settings.auto_pull_on_connect);
         assert!(!settings.skip_push_verification);
-        assert!(settings.live_apply); // GPUI default-on (migrated); Tauri default is off
+        assert!(settings.live_apply); // GPUI default-on (migrated); the previous default was off
         assert_eq!(settings.theme, "tokyo-night");
         assert!(settings.snap_to_iso_frequencies);
         assert!(settings.floating_graph_preview);
@@ -865,19 +865,19 @@ mod tests {
         let path = directory.join("settings.json");
         fs::write(
             &path,
-            r#"{"live_apply":"yes","theme":"nord","language":"de","tauriOnlyFutureKey":{"a":1}}"#,
+            r#"{"live_apply":"yes","theme":"nord","language":"de","legacyOnlyFutureKey":{"a":1}}"#,
         )
         .unwrap();
         let loaded = load_settings_from_path(&path);
         assert!(loaded.live_apply); // malformed recovers to the new default-on
         assert_eq!(loaded.theme, "nord");
         assert_eq!(loaded.language_preference(), "de");
-        assert!(loaded.extra.contains_key("tauriOnlyFutureKey"));
+        assert!(loaded.extra.contains_key("legacyOnlyFutureKey"));
         let saved: JsonValue = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(saved["theme"], "nord");
         assert_eq!(saved["language"], "de");
         assert_eq!(saved["live_apply"], true);
-        assert_eq!(saved["tauriOnlyFutureKey"]["a"], 1);
+        assert_eq!(saved["legacyOnlyFutureKey"]["a"], 1);
         let _ = fs::remove_dir_all(&directory);
     }
 

@@ -19,9 +19,9 @@ export default defineConfig({
     }]),
     {
       // The hosted build swaps React for Preact, so check the real bundle too.
-      // Simulated DAC tests need dev; the Pages gate skips the native titlebar.
+      // Simulated DAC tests need dev.
       name: "web-build",
-      testIgnore: prebuilt ? [/device-/, /titlebar\.spec\.ts$/] : /device-/,
+      testIgnore: /device-/,
       use: { ...devices["Desktop Chrome"], baseURL: buildURL },
     },
   ],

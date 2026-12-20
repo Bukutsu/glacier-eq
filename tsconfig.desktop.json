@@ -1,7 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "exclude": [
-    "src/lib/backend/web.ts",
-    "src/lib/backend/wasm.ts"
-  ]
-}
