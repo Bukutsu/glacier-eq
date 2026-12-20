@@ -38,17 +38,18 @@ function collectPublicAssets(
 }
 
 // @ts-expect-error process is a nodejs global
-const host = process.env.TAURI_DEV_HOST;
-// @ts-expect-error process is a nodejs global
 const appVersion = process.env.VITE_APP_VERSION || process.env.npm_package_version || "unknown";
 
 // https://vite.dev/config/
 export default defineConfig(async ({ mode, command }) => {
   const runtime = mode === "web" ? "web" : "tauri";
+  const outDir = runtime === "web" ? "dist-web" : "dist";
+  const host = runtime === "tauri" ? process.env.TAURI_DEV_HOST : undefined;
   const basePath = process.env.VITE_BASE_PATH || "./";
   const backend = fileURLToPath(new URL(`./src/lib/backend/${runtime}.ts`, import.meta.url));
 
   return {
+  build: { outDir },
   resolve: {
     alias: {
       // The hosted web build ships Preact (~65 kB gzipped less than React).
@@ -101,7 +102,7 @@ export default defineConfig(async ({ mode, command }) => {
               sequential: true,
               order: "pre" as const,
               async handler(options: { dir?: string }) {
-                await prerender(options.dir ?? fileURLToPath(new URL("./dist", import.meta.url)), basePath);
+                await prerender(options.dir ?? outDir, basePath);
               },
             },
           },
@@ -110,7 +111,7 @@ export default defineConfig(async ({ mode, command }) => {
     {
       name: "offline-assets",
       writeBundle(options, bundle) {
-        const outDir = options.dir ?? fileURLToPath(new URL("./dist", import.meta.url));
+        const output = options.dir ?? outDir;
         const paths = new Set<string>();
         for (const fileName of Object.keys(bundle)) paths.add(fileName);
         for (const asset of collectPublicAssets()) {
@@ -125,13 +126,13 @@ export default defineConfig(async ({ mode, command }) => {
             path: `./${path}`,
             // Hash the bytes actually written to dist, after all Vite/Rollup
             // transformations and public-asset copying have completed.
-            hash: hashBytes(readFileSync(join(outDir, path))),
+            hash: hashBytes(readFileSync(join(output, path))),
           }));
 
         // The worker script itself must change whenever the precached asset set
         // changes, or browsers will keep the old worker and its old manifest.
         // The identity is derived without sw.js to avoid a circular digest.
-        const workerPath = join(outDir, "sw.js");
+        const workerPath = join(output, "sw.js");
         const worker = stampServiceWorker(readFileSync(workerPath, "utf8"), assets);
         writeFileSync(workerPath, worker.source);
 
@@ -142,7 +143,7 @@ export default defineConfig(async ({ mode, command }) => {
           left.path < right.path ? -1 : left.path > right.path ? 1 : 0,
         );
         writeFileSync(
-          join(outDir, "offline-assets.json"),
+          join(output, "offline-assets.json"),
           JSON.stringify(manifest),
         );
       },
