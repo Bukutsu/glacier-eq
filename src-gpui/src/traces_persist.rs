@@ -77,8 +77,37 @@ pub fn load(builtin_ids: &BTreeSet<String>) -> (PersistedTraces, LoadReport) {
 }
 
 pub fn load_from(path: &Path, builtin_ids: &BTreeSet<String>) -> (PersistedTraces, LoadReport) {
-    let raw = match std::fs::read(path) {
-        Ok(raw) => raw,
+    // Bound the read: a huge or damaged file must not be allocated and
+    // parsed whole on the UI thread before recovery can run.
+    const MAX_TRACES_BYTES: u64 = 64 * 1024 * 1024;
+    let raw = match std::fs::File::open(path) {
+        Ok(file) => {
+            use std::io::Read as _;
+            let mut raw = Vec::new();
+            match file.take(MAX_TRACES_BYTES + 1).read_to_end(&mut raw) {
+                Ok(_) if raw.len() as u64 > MAX_TRACES_BYTES => {
+                    return (
+                        PersistedTraces::default(),
+                        LoadReport {
+                            malformed: true,
+                            backed_up: false,
+                            blocked: true,
+                        },
+                    );
+                }
+                Ok(_) => raw,
+                Err(_) => {
+                    return (
+                        PersistedTraces::default(),
+                        LoadReport {
+                            malformed: true,
+                            backed_up: false,
+                            blocked: true,
+                        },
+                    );
+                }
+            }
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return (PersistedTraces::default(), LoadReport::default());
         }

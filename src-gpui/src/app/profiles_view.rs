@@ -1313,6 +1313,153 @@ impl GlacierApp {
             .into_any_element()
     }
 
+    /// "Apply to DAC (until restart)": volatile RAM apply with
+    /// backup/rollback. Confirms first when the editor has unsaved edits.
+    pub(super) fn request_apply_profile_to_ram(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.connected || !self.sim_hardware_eq() || self.draft_pending() || self.hardware_busy
+        {
+            return;
+        }
+        if self
+            .selected_sim_device()
+            .is_some_and(|device| !device.capabilities.supports_ram_apply)
+        {
+            return;
+        }
+        let key = profile_identity_key(&name);
+        let Some(profile) = self
+            .profiles
+            .iter()
+            .find(|profile| profile_identity_key(&profile.name) == key)
+            .cloned()
+        else {
+            return;
+        };
+        let data = self.normalize_active_peq(&profile.data);
+        if self.is_dirty() {
+            self.open_confirm(
+                ConfirmState {
+                    title: self.t("device:applyProfileToRam.discardChanges"),
+                    message: self.t("device:applyProfileToRam.discardConfirmation"),
+                    confirm_label: self.t("device:applyProfileToRam.discardAndApply"),
+                    cancel_label: self.t("shell:actions.cancel"),
+                    danger: true,
+                    action: ConfirmAction::ApplyProfileToRam {
+                        name: profile.name,
+                        data,
+                    },
+                },
+                cx,
+            );
+        } else {
+            self.apply_profile_to_ram(profile.name, data, window, cx);
+        }
+    }
+
+    pub(super) fn apply_profile_to_ram(
+        &mut self,
+        name: String,
+        data: PEQData,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.hardware_busy || self.draft_pending() || !self.connected {
+            return;
+        }
+        let expected_revision = self.editor_revision;
+        let generation = self.connection_generation;
+        if self.selected_real_device_index().is_some() {
+            let Some(identity) = self.selected_real_identity() else {
+                return;
+            };
+            let identity_done = identity.clone();
+            let data_for_task = data.clone();
+            self.run_hardware_task(
+                window,
+                cx,
+                move || crate::hardware::apply_ram(&identity, data_for_task),
+                move |this, result, window, cx| {
+                    if !this.is_current_real(&identity_done, generation) {
+                        return;
+                    }
+                    this.finish_apply_profile_to_ram(
+                        result,
+                        name,
+                        data,
+                        expected_revision,
+                        window,
+                        cx,
+                    );
+                },
+            );
+            return;
+        }
+        let Some(index) = self.selected_sim_device_index() else {
+            return;
+        };
+        let result = if let Some(device) = self.sim_devices.get_mut(index) {
+            Ok((device.live_apply(&data), Vec::new()))
+        } else {
+            Err("Simulated device is no longer available".to_string())
+        };
+        self.finish_apply_profile_to_ram(result, name, data, expected_revision, window, cx);
+    }
+
+    fn finish_apply_profile_to_ram(
+        &mut self,
+        result: Result<(PEQData, Vec<String>), String>,
+        name: String,
+        data: PEQData,
+        expected_revision: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok((committed, warnings)) => {
+                if self.editor_revision == expected_revision {
+                    self.push_undo_snapshot();
+                    self.peq = committed.clone();
+                    self.editor_clean_peq = committed.clone();
+                    self.last_pushed_peq = Some(committed);
+                    self.selected_preset = name;
+                    self.active_band = self
+                        .peq
+                        .filters
+                        .iter()
+                        .position(|filter| filter.enabled)
+                        .unwrap_or(0);
+                    self.save_as_open = false;
+                    self.clear_edit_gestures();
+                    self.clear_profile_inputs(window, cx);
+                    self.sync_controls_to_active(window, cx);
+                    self.sync_preamp_controls(window, cx);
+                    self.recompute(cx);
+                }
+                let message = if warnings.is_empty() {
+                    self.t("device:applyProfileToRam.appliedProfile")
+                } else {
+                    self.tr_args(
+                        "device:applyProfileToRam.completionWarnings",
+                        &[("warnings", &warnings.join(" · "))],
+                    )
+                };
+                self.show_toast(message, ToastKind::Success, cx);
+            }
+            Err(error) => {
+                let message =
+                    self.tr_args("device:applyProfileToRam.applyFailed", &[("error", &error)]);
+                self.show_toast(message, ToastKind::Error, cx);
+            }
+        }
+        let _ = data;
+        cx.notify();
+    }
+
     pub(super) fn use_profile_on_dac(
         &mut self,
         name: String,
@@ -1565,7 +1712,38 @@ impl GlacierApp {
             let profile_name_rename = profile.name.clone();
             let profile_name_delete = profile.name.clone();
             let profile_name_dac = profile.name.clone();
+            let profile_name_ram = profile.name.clone();
+            let ram_eligible = self.connected
+                && self.sim_hardware_eq()
+                && self.selected_sim_device().is_some_and(|device| {
+                    device.capabilities.supports_ram_apply
+                        && device.controls != Some(glacier_core::device::Controls::Melody)
+                });
             let mut actions = h_flex().flex_none().items_center().gap(px(2.));
+            if ram_eligible {
+                let apply_ram_label = self.tr_args(
+                    "library:profilesView.applyToDACTemporarily",
+                    &[("name", &profile.name)],
+                );
+                actions = actions.child(
+                    Button::new(("profile-apply-ram", index))
+                        .ghost()
+                        .h(px(28.))
+                        .w(px(28.))
+                        .p(px(0.))
+                        .rounded(px(6.))
+                        .accessibility_label(apply_ram_label.clone())
+                        .tooltip(apply_ram_label)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.request_apply_profile_to_ram(profile_name_ram.clone(), window, cx);
+                        }))
+                        .child(
+                            Icon::new(AssetIcon::ArrowLeftRight)
+                                .with_size(px(15.))
+                                .text_color(design::muted()),
+                        ),
+                );
+            }
             if self.connected && self.sim_hardware_eq() {
                 let save_dac_label = self.tr_args(
                     "library:profilesView.saveProfileToDac",

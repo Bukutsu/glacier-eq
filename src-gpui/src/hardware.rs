@@ -374,6 +374,17 @@ pub fn persistent_push(
     })
 }
 
+/// Volatile apply with backup/rollback: writes the DAC's RAM only (no
+/// flash commit), restoring the previous state if the write fails.
+pub fn apply_ram(
+    identity: &DeviceIdentity,
+    peq: PEQData,
+) -> Result<(PEQData, Vec<String>), String> {
+    with_session(identity, |session, _profile| {
+        glacier_core::device::block_on(session.apply_ram(peq))
+    })
+}
+
 pub fn live_apply(
     identity: &DeviceIdentity,
     peq: PEQData,
