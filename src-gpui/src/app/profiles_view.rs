@@ -469,10 +469,26 @@ impl GlacierApp {
 
     fn begin_save_as(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.save_as_open = true;
+        // Prefill with the EQ's current name (TS falls back to it on save).
+        let prefill = if self.selected_profile_is_saved() {
+            String::new()
+        } else {
+            self.selected_preset.clone()
+        };
         self.profile_name_input.update(cx, |input, cx| {
-            input.set_value("", window, cx);
+            input.set_value(prefill, window, cx);
         });
         cx.notify();
+    }
+
+    /// Save name: the typed name, else the selected preset (TS parity).
+    fn effective_save_name(&self, cx: &Context<Self>) -> String {
+        let typed = self.profile_name_value(cx).trim().to_string();
+        if typed.is_empty() {
+            self.selected_preset.trim().to_string()
+        } else {
+            typed
+        }
     }
 
     fn cancel_save_as(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -494,8 +510,8 @@ impl GlacierApp {
         if !self.save_as_open && self.selected_profile_is_saved() {
             return;
         }
-        let name = self.profile_name_value(cx);
-        let trimmed = name.trim();
+        let name = self.effective_save_name(cx);
+        let trimmed = name.as_str();
         if trimmed.is_empty() || is_reserved_profile_name(trimmed) {
             return;
         }
@@ -503,7 +519,10 @@ impl GlacierApp {
             self.open_confirm(
                 ConfirmState {
                     title: self.t("library:profiles.overwriteProfile"),
-                    message: self.tr_args("library:profilesView.overwriteWarning", &[]),
+                    message: self.tr_args(
+                        "library:profilesView.overwriteWarning",
+                        &[("name", trimmed)],
+                    ),
                     confirm_label: self.t("library:profiles.overwrite"),
                     cancel_label: self.t("shell:actions.cancel"),
                     danger: true,
@@ -524,7 +543,7 @@ impl GlacierApp {
         if self.draft_pending() {
             return;
         }
-        let name = self.profile_name_value(cx).trim().to_string();
+        let name = self.effective_save_name(cx);
         if name.is_empty() || is_reserved_profile_name(&name) {
             return;
         }
@@ -2211,7 +2230,14 @@ impl GlacierApp {
             == profile_identity_key(DEFAULT_PROFILE_NAME);
         let dirty = self.is_dirty();
         let name_value = self.profile_name_value(cx);
-        let save_name = name_value.trim().to_string();
+        let save_name = {
+            let typed = name_value.trim();
+            if typed.is_empty() {
+                self.selected_preset.trim().to_string()
+            } else {
+                typed.to_string()
+            }
+        };
         let reserved_save_name = is_reserved_profile_name(&save_name);
         let overwrite = !save_name.is_empty() && self.name_already_saved(&save_name);
         let show_save_as = (!selected_saved && dirty) || self.save_as_open;
