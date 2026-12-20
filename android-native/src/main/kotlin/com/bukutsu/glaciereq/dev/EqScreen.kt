@@ -3,6 +3,7 @@ package com.bukutsu.glaciereq.dev
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -26,6 +27,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.text.KeyboardOptions
@@ -71,6 +74,7 @@ internal fun EqScreen(
     var resetConfirm by remember { mutableStateOf(false) }
     var importDialog by remember { mutableStateOf(false) }
     var curvesDialog by remember { mutableStateOf(false) }
+    var compareHeld by remember { mutableStateOf(false) }
     var bandMenu by remember { mutableStateOf(false) }
     val exportFile = rememberExportLauncher()
     var importKind by remember { mutableStateOf(CurveKind.MEASUREMENT) }
@@ -244,7 +248,7 @@ internal fun EqScreen(
                 ResponseGraph(
                     bands = editor.bands,
                     preampTenths = editor.preampTenths,
-                    bypassed = editor.bypassed,
+                    bypassed = editor.bypassed || compareHeld,
                     graphMode = settings?.graphMode ?: "shape",
                     curves = editor.curves,
                     dac = dac,
@@ -312,6 +316,70 @@ internal fun EqScreen(
                         onCheckedChange = { editor.updateBypassed(it) },
                         modifier = Modifier.semantics { contentDescription = "Show flat response" },
                     )
+                }
+                if (session != null) {
+                    val canCompare = dac?.supportsRamApply == true && !session.writing
+                    val heldState by rememberUpdatedState(compareHeld)
+                    DisposableEffect(session.id) {
+                        onDispose {
+                            if (heldState) {
+                                compareHeld = false
+                                usb.endCompare(session)
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {},
+                        enabled = canCompare || compareHeld,
+                        modifier = Modifier.fillMaxWidth()
+                            .semantics { contentDescription = "Hold to compare" }
+                            .pointerInput(session.id, canCompare) {
+                                // Manual press tracking: consume the gesture until
+                                // release so sheet scrolling cannot cancel the hold
+                                // and strand the DAC bypassed.
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val down = awaitPointerEvent(PointerEventPass.Initial)
+                                            .changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
+                                        down.consume()
+                                        if (canCompare && !compareHeld) {
+                                            compareHeld = true
+                                            usb.startCompare(session, editor.toJson())
+                                            try {
+                                                while (true) {
+                                                    val change = awaitPointerEvent(PointerEventPass.Initial)
+                                                        .changes.firstOrNull { it.id == down.id }
+                                                    if (change == null || (!change.pressed && change.previousPressed)) {
+                                                        change?.consume()
+                                                        break
+                                                    }
+                                                    change.consume()
+                                                }
+                                            } finally {
+                                                compareHeld = false
+                                                usb.endCompare(session)
+                                            }
+                                        } else {
+                                            while (true) {
+                                                val up = awaitPointerEvent(PointerEventPass.Initial)
+                                                    .changes.firstOrNull { it.id == down.id }
+                                                if (up == null || (!up.pressed && up.previousPressed)) break
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                        colors = if (compareHeld) ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        ) else ButtonDefaults.outlinedButtonColors(),
+                    ) {
+                        Text(if (compareHeld) "Comparing — filters off" else "Hold to compare")
+                    }
+                    if (dac != null && !dac.supportsRamApply) {
+                        Text("Compare needs a DAC with RAM apply.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 Text("Band ${selected + 1}", style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold)

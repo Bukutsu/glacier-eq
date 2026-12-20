@@ -30,6 +30,8 @@ internal class Connection(val dac: Dac, val id: Long) {
     var edited by mutableStateOf(emptyList<Band>())
     var writing by mutableStateOf(false)
     var controlMessage by mutableStateOf("")
+    var compareHeld by mutableStateOf(false)
+    var compareRestoreJson: String? = null
     var permissionToken: String? = null
     @Volatile var cancelled = false
     // Only the serial worker opens, uses or closes this handle.
@@ -280,6 +282,10 @@ internal class UsbModel @JvmOverloads constructor(
         onDone: (Boolean) -> Unit = {},
     ) {
         if (current !== session || session.reading !== reading || session.writing) return
+        if (session.compareHeld) {
+            session.controlMessage = "Release the compare hold before writing."
+            return
+        }
         val skipVerification = AppStores.settingsOrNull()?.verifyWrites == false
         session.writing = true
         session.status = if (skipVerification) "Writing EQ…" else "Writing and verifying EQ…"
@@ -310,6 +316,10 @@ internal class UsbModel @JvmOverloads constructor(
     /** Save a complete EQ document (for example a stored profile) to the DAC. */
     fun saveDraft(session: Connection, draftJson: String, slot: Int) {
         if (current !== session || session.writing || session.reading == null) return
+        if (session.compareHeld) {
+            session.controlMessage = "Release the compare hold before writing."
+            return
+        }
         val skipVerification = AppStores.settingsOrNull()?.verifyWrites == false
         session.writing = true
         session.status = if (skipVerification) "Writing EQ…" else "Writing and verifying EQ…"
@@ -346,8 +356,45 @@ internal class UsbModel @JvmOverloads constructor(
         }
     }
 
+    /** Hold-to-compare: play the EQ with every filter off (preamp kept). */
+    fun startCompare(session: Connection, playingJson: String) {
+        if (current !== session || session.cancelled || session.compareHeld || session.writing) return
+        val bypassed = runCatching {
+            val (bands, preamp) = bandsFromJson(JSONObject(playingJson))
+            bandsToJson(bands.map { it.copy(enabled = false) }, preamp).toString()
+        }.getOrElse { playingJson }
+        session.compareHeld = true
+        session.compareRestoreJson = playingJson
+        worker.execute {
+            try {
+                val command = JSONObject().put("command", "live_apply_eq_state")
+                    .put("peq", JSONObject(bypassed)).put("melody_slot", JSONObject.NULL)
+                core.execute(session.dac, session.port(), command)
+            } catch (e: Exception) {
+                AppStores.log("error", "usb", "Compare apply failed: ${e.message}")
+            }
+        }
+    }
+
+    /** End hold-to-compare: put back the EQ that was playing before the hold. */
+    fun endCompare(session: Connection) {
+        if (current !== session || !session.compareHeld) return
+        session.compareHeld = false
+        val restore = session.compareRestoreJson ?: return
+        session.compareRestoreJson = null
+        worker.execute {
+            try {
+                val command = JSONObject().put("command", "live_apply_eq_state")
+                    .put("peq", JSONObject(restore)).put("melody_slot", JSONObject.NULL)
+                core.execute(session.dac, session.port(), command)
+            } catch (e: Exception) {
+                AppStores.log("error", "usb", "Compare restore failed: ${e.message}")
+            }
+        }
+    }
+
     fun liveApply(session: Connection, eqJson: String) {
-        if (current !== session || session.writing || session.cancelled) return
+        if (current !== session || session.writing || session.cancelled || session.compareHeld) return
         worker.execute {
             try {
                 val command = JSONObject().put("command", "live_apply_eq_state")
