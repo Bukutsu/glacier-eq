@@ -18,6 +18,12 @@ name: spike-cross-windows
 
 on:
   workflow_dispatch:
+  # GitHub cannot dispatch a workflow that is not yet on the default
+  # branch (404), so the spike also triggers on pushes to this branch
+  # that touch the workflow file. Never triggers on main or PRs.
+  push:
+    branches: [spike/cross-windows-linux]
+    paths: [".github/workflows/spike-cross-windows.yml"]
 
 jobs:
   cross-windows:
