@@ -125,11 +125,6 @@ jobs:
     # nothing publishes unless the GPUI AppImage built and signed.
     needs: [check-tag]
     runs-on: ubuntu-22.04
-    env:
-      # This runner's linker can emit DT_RELR (GLIBC_ABI_DT_RELR, glibc
-      # >= 2.36) which ubuntu-22.04's glibc 2.35 cannot execute; host
-      # build scripts then fail to run. Disable RELR for all links here.
-      RUSTFLAGS: "-C link-arg=-Wl,-z,norelr"
     if: startsWith(github.ref, 'refs/tags/')
     timeout-minutes: 60
     steps:
