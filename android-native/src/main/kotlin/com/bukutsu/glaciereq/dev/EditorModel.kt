@@ -163,10 +163,22 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
             .apply()
     }
 
+    /**
+     * Auto preamp: keep the preamp at minus the peak enabled filter gain,
+     * so the loudest boost never clips. No-op when the setting is off.
+     */
+    fun applyAutoPreamp() {
+        if (AppStores.settingsOrNull()?.autoPreamp != true) return
+        val peak = bands.filter { it.enabled }.maxOfOrNull { it.tenthsDb } ?: 0
+        val target = -maxOf(0, peak).coerceAtMost(160)
+        if (target != preampTenths) preampTenths = target
+    }
+
     fun editBand(index: Int, band: Band) {
         if (bands[index] == band) return
         record()
         bands = bands.toMutableList().apply { set(index, band) }
+        applyAutoPreamp()
         persistDraft()
     }
 
@@ -180,6 +192,7 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
     fun editBandLive(index: Int, band: Band) {
         if (bands[index] == band) return
         bands = bands.toMutableList().apply { set(index, band) }
+        applyAutoPreamp()
     }
 
     /** Finish a graph drag as a single undo step. */
@@ -212,6 +225,7 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         val index = bands.size
         bands = bands + default
         selected = index
+        applyAutoPreamp()
         persistDraft()
         return index
     }
@@ -221,6 +235,7 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         record()
         bands = bands.filterIndexed { i, _ -> i != index }
         selected = minOf(selected, bands.lastIndex)
+        applyAutoPreamp()
         persistDraft()
     }
 
@@ -234,9 +249,10 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         record()
         bands = loaded
         preampTenths = preamp
+        applyAutoPreamp()
         profileName = name
         selected = 0
-        if (markBaseline) baseline = EditorSnapshot(loaded, preamp)
+        if (markBaseline) baseline = snapshot()
         persistDraft()
     }
 
@@ -255,6 +271,7 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         bands = flat
         preampTenths = 0
         selected = 0
+        applyAutoPreamp()
         persistDraft()
     }
 
@@ -263,6 +280,7 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         redoStack.addLast(snapshot())
         bands = previous.bands
         preampTenths = previous.preampTenths
+        applyAutoPreamp()
         selected = minOf(selected, bands.lastIndex)
         syncHistory()
         persistDraft()
@@ -273,6 +291,7 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         undoStack.addLast(snapshot())
         bands = next.bands
         preampTenths = next.preampTenths
+        applyAutoPreamp()
         selected = minOf(selected, bands.lastIndex)
         syncHistory()
         persistDraft()

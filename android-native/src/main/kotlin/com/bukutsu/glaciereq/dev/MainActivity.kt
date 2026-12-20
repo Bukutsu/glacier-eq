@@ -368,6 +368,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
         if (tab == "settings") {
             SettingsScreen(
                 usb = usb,
+                editor = editor,
                 onOpenDeviceTab = { selectMain("device") },
                 onClose = { tab = lastMainTab },
                 onOpenCatalog = { catalogFrom = "settings"; tab = "catalog" },

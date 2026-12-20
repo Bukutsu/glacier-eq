@@ -31,7 +31,9 @@ class EditorModelTest {
         editor.setPreamp(-40)
         assertTrue(editor.dirty)
         editor.undo()
-        assertEquals(0, editor.preampTenths)
+        // Auto preamp (on by default): peak demo gain is +4.5 dB, so undo
+        // restores the auto-computed -4.5 dB preamp, not the manual -4.0 dB.
+        assertEquals(-45, editor.preampTenths)
         editor.undo()
         assertEquals(0, editor.bands[added].tenthsDb)
         editor.undo()
@@ -58,4 +60,19 @@ class EditorModelTest {
         editor.undo()
         assertFalse(editor.dirty)
     }
+    @Test fun autoPreampFollowsPeakGain() {
+        val editor = model()
+        // Demo bands peak at +4.5 dB; a stronger edit pulls the preamp down.
+        editor.editBand(0, Band(60, 80, 70))
+        assertEquals(-80, editor.preampTenths)
+        // Disabling auto keeps the manual value stable across edits.
+        AppStores.settingsOrNull()?.updateAutoPreamp(false)
+        editor.editBand(0, Band(60, 100, 70))
+        assertEquals(-80, editor.preampTenths)
+        // Re-enabling snaps the preamp back to minus the new peak.
+        AppStores.settingsOrNull()?.updateAutoPreamp(true)
+        editor.applyAutoPreamp()
+        assertEquals(-100, editor.preampTenths)
+    }
+
 }

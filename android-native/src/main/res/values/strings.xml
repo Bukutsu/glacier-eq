@@ -123,4 +123,6 @@
     <string name="clear_log">"Clear log"</string>
     <string name="retry">"Retry"</string>
     <string name="text">" · "</string>
+    <string name="auto_preamp">"Auto"</string>
+    <string name="auto_preamp_caption">"Auto follows the peak filter gain."</string>
 </resources>

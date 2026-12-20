@@ -74,6 +74,7 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
     private val graphModeState = mutableStateOf(prefs.getString("graph_mode", "shape") ?: "shape")
     private val openOnAttachState = mutableStateOf(prefs.getBoolean("open_on_attach", false))
     private val languageState = mutableStateOf(prefs.getString("language", "system") ?: "system")
+    private val autoPreampState = mutableStateOf(prefs.getBoolean("auto_preamp", true))
 
     var autoRead by autoReadState
         private set
@@ -91,6 +92,7 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
         private set
     var openOnAttach by openOnAttachState
     var language by languageState
+    var autoPreamp by autoPreampState
         private set
 
     fun updateAutoRead(value: Boolean) { autoReadState.value = value; prefs.edit().putBoolean("auto_read", value).apply() }
@@ -102,6 +104,7 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
     fun updateGraphMode(value: String) { graphModeState.value = value; prefs.edit().putString("graph_mode", value).apply() }
     fun updateOpenOnAttach(value: Boolean) { openOnAttachState.value = value; prefs.edit().putBoolean("open_on_attach", value).apply() }
     fun updateLanguage(value: String) { languageState.value = value; prefs.edit().putString("language", value).apply() }
+    fun updateAutoPreamp(value: Boolean) { autoPreampState.value = value; prefs.edit().putBoolean("auto_preamp", value).apply() }
 }
 
 internal data class LogEntry(val time: Long, val level: String, val source: String, val message: String)

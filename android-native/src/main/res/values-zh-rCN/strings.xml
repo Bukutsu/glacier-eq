@@ -123,4 +123,6 @@
     <string name="db">"dB"</string>
     <string name="s_0_1_dev_gpl_3_0_only">"0.1-dev · GPL-3.0-only"</string>
     <string name="text">" · "</string>
+    <string name="auto_preamp">"自动"</string>
+    <string name="auto_preamp_caption">"自动跟随滤波器峰值增益。"</string>
 </resources>
