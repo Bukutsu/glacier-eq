@@ -70,7 +70,24 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
     private val liveApplyState = mutableStateOf(prefs.getBoolean("live_apply", true))
     private val snapIsoState = mutableStateOf(prefs.getBoolean("snap_iso", true))
     private val showGraphState = mutableStateOf(prefs.getBoolean("show_graph", true))
-    private val themeState = mutableStateOf(prefs.getString("theme", "system") ?: "system")
+    private val themeState = mutableStateOf(run {
+        val stored = prefs.getString("theme", null)
+        val migrated = prefs.getBoolean("theme_migrated_system_default", false)
+        if (stored == null) {
+            "system"
+        } else if (!migrated && (stored == "tokyo-night" || stored == "auto")) {
+            // One-time: installs that picked up the old Tokyo Night default
+            // now follow the system (Material You) palette; an explicit
+            // later choice is respected.
+            prefs.edit()
+                .putString("theme", "system")
+                .putBoolean("theme_migrated_system_default", true)
+                .apply()
+            "system"
+        } else {
+            stored
+        }
+    })
     private val graphModeState = mutableStateOf(prefs.getString("graph_mode", "shape") ?: "shape")
     private val openOnAttachState = mutableStateOf(prefs.getBoolean("open_on_attach", false))
     private val languageState = mutableStateOf(prefs.getString("language", "system") ?: "system")
