@@ -30,7 +30,10 @@
     "title": "プリアンプ",
     "gain": "プリアンプゲイン",
     "auto": "自動",
-    "autoPreamp": "プリアンプ自動"
+    "autoPreamp": "プリアンプ自動",
+    "showGain": "プリアンプゲインを表示",
+    "hideGain": "プリアンプゲインを非表示",
+    "manual": "手動"
   },
   "debug": {
     "warning": "EQ自動破棄の警告",

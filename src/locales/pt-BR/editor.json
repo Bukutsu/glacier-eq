@@ -30,7 +30,10 @@
     "title": "Pré-amplificação",
     "gain": "Ganho de pré-amplificação",
     "auto": "Automático",
-    "autoPreamp": "Pré-amplificação automática"
+    "autoPreamp": "Pré-amplificação automática",
+    "showGain": "Mostrar ganho do pré-amplificador",
+    "hideGain": "Ocultar ganho do pré-amplificador",
+    "manual": "Manual"
   },
   "debug": {
     "warning": "Aviso de descarte automático de EQ",

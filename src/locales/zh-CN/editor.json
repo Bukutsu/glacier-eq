@@ -30,7 +30,10 @@
     "title": "前级增益",
     "gain": "前级增益",
     "auto": "自动",
-    "autoPreamp": "自动前级增益"
+    "autoPreamp": "自动前级增益",
+    "showGain": "显示前级增益",
+    "hideGain": "隐藏前级增益",
+    "manual": "手动"
   },
   "debug": {
     "warning": "自动丢弃 EQ 警告",

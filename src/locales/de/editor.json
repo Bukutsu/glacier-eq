@@ -30,7 +30,10 @@
     "title": "Vorverstärkung",
     "gain": "Vorverstärkungspegel",
     "auto": "Automatisch",
-    "autoPreamp": "Automatische Vorverstärkung"
+    "autoPreamp": "Automatische Vorverstärkung",
+    "showGain": "Vorverstärker-Pegel anzeigen",
+    "hideGain": "Vorverstärker-Pegel ausblenden",
+    "manual": "Manuell"
   },
   "debug": {
     "warning": "Warnung zum automatischen Verwerfen des EQ",

@@ -30,7 +30,10 @@
     "title": "Préampli",
     "gain": "Gain du préampli",
     "auto": "Auto",
-    "autoPreamp": "Préampli automatique"
+    "autoPreamp": "Préampli automatique",
+    "showGain": "Afficher le gain du préampli",
+    "hideGain": "Masquer le gain du préampli",
+    "manual": "Manuel"
   },
   "debug": {
     "warning": "Avertissement de suppression automatique des modifications d’égalisation",
