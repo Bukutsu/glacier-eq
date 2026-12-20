@@ -217,7 +217,10 @@ jobs:
             choco install nsis -y --no-progress
           }
           $nsisDir = Join-Path ${env:ProgramFiles(x86)} 'NSIS'
-          if (Test-Path $nsisDir) { Add-Content $env:GITHUB_PATH $nsisDir }
+          if (Test-Path (Join-Path $nsisDir 'makensis.exe')) {
+            $env:PATH = "$nsisDir;$env:PATH"
+            Add-Content $env:GITHUB_PATH $nsisDir
+          }
           makensis -VERSION
       # The packaging script compiles with GLACIER_EQ_UPDATE_KIND=nsis.
       - name: Build GPUI installer
