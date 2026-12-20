@@ -5367,7 +5367,7 @@ impl GlacierApp {
                     .child(
                         Button::new("undo")
                             .ghost()
-                            .disabled(!can_undo || recovery_busy)
+                            .disabled(!can_undo || recovery_busy || hardware_busy)
                             .h(px(36.))
                             .w(px(36.))
                             .p(px(0.))
@@ -5384,7 +5384,7 @@ impl GlacierApp {
                     .child(
                         Button::new("redo")
                             .ghost()
-                            .disabled(!can_redo || recovery_busy)
+                            .disabled(!can_redo || recovery_busy || hardware_busy)
                             .h(px(36.))
                             .w(px(36.))
                             .p(px(0.))
@@ -5402,6 +5402,7 @@ impl GlacierApp {
             .child(
                 Button::new("export")
                     .ghost()
+                    .disabled(recovery_busy || hardware_busy)
                     .h(px(36.))
                     .w(px(36.))
                     .p(px(0.))
@@ -5460,6 +5461,7 @@ impl GlacierApp {
             toolbar = toolbar.child(
                 Button::new("disconnect-dac")
                     .ghost()
+                    .disabled(hardware_busy)
                     .h(px(36.))
                     .px(px(12.))
                     .rounded(px(6.))
