@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.activity.compose.BackHandler
@@ -28,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -224,18 +226,25 @@ internal fun EqScreen(
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            shownPreamp,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.minimumInteractiveComponentSize()
+                        Box(
+                            Modifier.height(48.dp)
+                                .clip(RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp))
                                 .clickable(role = Role.Button, onClickLabel = appString(R.string.sem_enter_exact_value)) { editing = true }
                                 .semantics { contentDescription = resString(context, R.string.sem_preamp_value) }
                                 .padding(horizontal = 14.dp),
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                shownPreamp,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                         VerticalDivider(Modifier.height(24.dp))
                         Row(
-                            Modifier.toggleable(value = autoPreamp, role = Role.Switch) {
+                            Modifier.height(48.dp)
+                                .clip(RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp))
+                                .toggleable(value = autoPreamp, role = Role.Switch) {
                                 AppStores.settingsOrNull()?.updateAutoPreamp(!autoPreamp)
                                 if (!autoPreamp) editor.applyAutoPreamp()
                             }
