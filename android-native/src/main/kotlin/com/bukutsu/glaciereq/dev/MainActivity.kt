@@ -60,6 +60,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppStores.init(this)
+        // Demo builds simulate the full UI: connect the simulated DAC so EQ,
+        // Device controls, Tuning captures and Settings all render their
+        // connected states without hardware. Release builds skip this.
+        if (savedInstanceState == null && BuildConfig.DEBUG) usb.connectSimulated()
         enableEdgeToEdge()
         setContent {
             val settings = AppStores.settingsOrNull()

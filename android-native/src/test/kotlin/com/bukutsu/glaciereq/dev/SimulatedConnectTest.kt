@@ -38,7 +38,7 @@ class SimulatedConnectTest {
         val factory = viewModelFactory { initializer { UsbModel(app, worker) } }
         val usb = ViewModelProvider.create(store, factory)[UsbModel::class]
         AppStores.settingsOrNull()?.updateVerifyWrites(true)
-        usb.connectSimulated()
+        usb.connectSimulated(seedDemo = false)
         drain()
         val session = checkNotNull(usb.current) { "no session: ${usb.notice}" }
         assertTrue(session.dac.simulated)

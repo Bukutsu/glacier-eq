@@ -69,7 +69,10 @@ android {
         kotlin.directories.add("../tauri-plugin-hid/android/src/main/java/transport")
         jniLibs.directories.add("build/generated/jniLibs")
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     testOptions.unitTests.isIncludeAndroidResources = true
 }
 

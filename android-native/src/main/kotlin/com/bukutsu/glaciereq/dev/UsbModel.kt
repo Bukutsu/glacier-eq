@@ -149,7 +149,7 @@ internal class UsbModel @JvmOverloads constructor(
         open(session, requested = false)
     }
 
-    fun connectSimulated() {
+    fun connectSimulated(seedDemo: Boolean = true) {
         if (current != null || cleared) return
         notice = ""
         worker.execute {
@@ -167,6 +167,12 @@ internal class UsbModel @JvmOverloads constructor(
                 return@execute
             }
             try {
+                // Seed the simulated DAC with the demo curve (RAM apply, no
+                // flash commit) so the demo graph and controls show a shaped
+                // response instead of a flat line. Best effort only.
+                if (seedDemo) runCatching {
+                    core.transact(dac, session.port(), bandsToJson(demoBands, -25).toString(), -1, skipVerification = true)
+                }
                 val reading = core.transact(dac, session.port(), null, -1)
                 main.post {
                     if (current === session) {
