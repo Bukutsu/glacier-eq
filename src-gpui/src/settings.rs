@@ -105,6 +105,13 @@ impl AppSettings {
 
     pub fn save(&self) -> Result<(), String> {
         let path = settings_path()?;
+        self.save_to_path(&path)
+    }
+
+    /// Save to an explicit path (fixtures, portable runs). Never re-resolves
+    /// global storage, so loading one path can never write another.
+    pub fn save_to_path(&self, path: &Path) -> Result<(), String> {
+        let path = path.to_path_buf();
         let directory = path
             .parent()
             .ok_or_else(|| "Settings path has no parent directory".to_string())?;
@@ -289,7 +296,7 @@ fn load_settings_from_path(path: &Path) -> AppSettings {
                 loaded
                     .extra
                     .insert("live_apply_default_v2".to_string(), JsonValue::Bool(true));
-                let _ = loaded.save();
+                let _ = loaded.save_to_path(path);
             }
             loaded
         }

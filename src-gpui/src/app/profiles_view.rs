@@ -15,25 +15,26 @@ pub(super) fn profile_store() -> Result<ProfileStore, String> {
     ProfileStore::new(settings::data_dir()?)
 }
 
-pub(super) fn load_profile_list() -> Vec<StoredProfile> {
-    let mut list = vec![StoredProfile {
+pub(super) fn default_profile_list() -> Vec<StoredProfile> {
+    vec![StoredProfile {
         name: DEFAULT_PROFILE_NAME.to_string(),
         data: default_peq(),
         modified: None,
-    }];
-    match profile_store() {
-        Ok(store) => match store.list_detailed() {
-            Ok((stored, warnings)) => {
-                for warning in warnings {
-                    eprintln!("glacier-eq-gpui: {warning}");
-                }
-                list.extend(stored);
-            }
-            Err(error) => eprintln!("glacier-eq-gpui: failed to list profiles: {error}"),
-        },
-        Err(error) => eprintln!("glacier-eq-gpui: failed to open profiles store: {error}"),
+    }]
+}
+
+/// Load the library. Errors are reported to the caller so a failed refresh
+/// never masquerades as an empty library (which would rewrite the editor's
+/// saved identity). Warnings are recorded in diagnostics, like TS.
+pub(super) fn load_profile_list() -> Result<Vec<StoredProfile>, String> {
+    let mut list = default_profile_list();
+    let store = profile_store()?;
+    let (stored, warnings) = store.list_detailed()?;
+    for warning in warnings {
+        crate::diagnostics::record(crate::diagnostics::Level::Warn, "profiles", warning);
     }
-    list
+    list.extend(stored);
+    Ok(list)
 }
 
 pub(super) fn profile_identity_key(name: &str) -> String {
@@ -176,7 +177,19 @@ impl GlacierApp {
 
     pub(super) fn reload_profiles(&mut self, cx: &mut Context<Self>) {
         let previous = self.profiles.clone();
-        let next = load_profile_list();
+        let next = match load_profile_list() {
+            Ok(next) => next,
+            Err(error) => {
+                // Keep the last good library; a failed refresh is not an
+                // empty one (it would rewrite the editor's saved identity).
+                let message = self.tr_args(
+                    "library:profiles.failedToLoadProfiles",
+                    &[("error", &error)],
+                );
+                self.show_toast(message, ToastKind::Error, cx);
+                return;
+            }
+        };
         let selected_key = profile_identity_key(&self.selected_preset);
         if let Some(matched) = next
             .iter()
@@ -521,7 +534,16 @@ impl GlacierApp {
             ToastKind::Success,
             cx,
         );
-        self.profiles = load_profile_list();
+        match load_profile_list() {
+            Ok(list) => self.profiles = list,
+            Err(error) => {
+                let message = self.tr_args(
+                    "library:profiles.failedToLoadProfiles",
+                    &[("error", &error)],
+                );
+                self.show_toast(message, ToastKind::Error, cx);
+            }
+        }
         let key = profile_identity_key(&name);
         let canonical = self
             .profiles
@@ -560,7 +582,9 @@ impl GlacierApp {
             ToastKind::Success,
             cx,
         );
-        self.profiles = load_profile_list();
+        if let Ok(list) = load_profile_list() {
+            self.profiles = list;
+        }
         self.editor_clean_peq = self.peq.clone();
         self.save_as_open = false;
         self.clear_profile_inputs(window, cx);
@@ -854,7 +878,16 @@ impl GlacierApp {
             self.show_toast(message, ToastKind::Error, cx);
             return;
         }
-        self.profiles = load_profile_list();
+        match load_profile_list() {
+            Ok(list) => self.profiles = list,
+            Err(error) => {
+                let message = self.tr_args(
+                    "library:profiles.failedToLoadProfiles",
+                    &[("error", &error)],
+                );
+                self.show_toast(message, ToastKind::Error, cx);
+            }
+        }
         let key = profile_identity_key(&name);
         let canonical = self
             .profiles
