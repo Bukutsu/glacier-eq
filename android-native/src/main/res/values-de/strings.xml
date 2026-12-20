@@ -164,8 +164,6 @@
     <string name="sem_expand_band_controls">Bandregler erweitern</string>
     <string name="sem_collapse_band_controls">Bandregler reduzieren</string>
     <string name="sem_preamp_value">Vorverstärkerwert</string>
-    <string name="sem_show_preamp_slider">Vorverstärkerregler anzeigen</string>
-    <string name="sem_hide_preamp_slider">Vorverstärkerregler ausblenden</string>
     <string name="sem_preamp_slider">Vorverstärkerregler</string>
     <string name="sem_auto_preamp">Automatischer Vorverstärker</string>
     <string name="sem_filter_type">Filtertyp</string>

@@ -164,8 +164,6 @@
     <string name="sem_expand_band_controls">展开频段控件</string>
     <string name="sem_collapse_band_controls">收起频段控件</string>
     <string name="sem_preamp_value">前级值</string>
-    <string name="sem_show_preamp_slider">显示前级滑块</string>
-    <string name="sem_hide_preamp_slider">隐藏前级滑块</string>
     <string name="sem_preamp_slider">前级滑块</string>
     <string name="sem_auto_preamp">自动前级</string>
     <string name="sem_filter_type">滤波器类型</string>

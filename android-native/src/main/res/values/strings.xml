@@ -164,8 +164,6 @@
     <string name="sem_expand_band_controls">Expand band controls</string>
     <string name="sem_collapse_band_controls">Collapse band controls</string>
     <string name="sem_preamp_value">Preamp value</string>
-    <string name="sem_show_preamp_slider">Show preamp slider</string>
-    <string name="sem_hide_preamp_slider">Hide preamp slider</string>
     <string name="sem_preamp_slider">Preamp slider</string>
     <string name="sem_auto_preamp">Auto preamp</string>
     <string name="sem_filter_type">Filter type</string>

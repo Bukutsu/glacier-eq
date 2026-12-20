@@ -164,8 +164,6 @@
     <string name="sem_expand_band_controls">バンドコントロールを展開</string>
     <string name="sem_collapse_band_controls">バンドコントロールを折りたたむ</string>
     <string name="sem_preamp_value">プリアンプの値</string>
-    <string name="sem_show_preamp_slider">プリアンプスライダーを表示</string>
-    <string name="sem_hide_preamp_slider">プリアンプスライダーを非表示</string>
     <string name="sem_preamp_slider">プリアンプスライダー</string>
     <string name="sem_auto_preamp">自動プリアンプ</string>
     <string name="sem_filter_type">フィルタタイプ</string>

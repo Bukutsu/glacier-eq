@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.activity.compose.BackHandler
@@ -203,43 +204,54 @@ internal fun EqScreen(
         var editing by remember { mutableStateOf(false) }
         var preampDragging by remember { mutableStateOf(false) }
         val autoPreamp = AppStores.settingsOrNull()?.autoPreamp == true
-        var sliderExpanded by rememberSaveable { mutableStateOf(false) }
+        val shownPreamp = (if (preampDragging) Parameter.Gain.format(
+            (preampRange.first + preampSlider * (preampRange.last - preampRange.first)).toInt()
+        ) else Parameter.Gain.format(editor.preampTenths)) + " dB"
+        val sliderStateDescription = shownPreamp +
+            if (autoPreamp) ". " + appString(R.string.auto_preamp_caption) else ""
         Column(modifier) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(appString(R.string.preamp), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    (if (preampDragging) Parameter.Gain.format((preampRange.first + preampSlider * (preampRange.last - preampRange.first)).toInt()) else Parameter.Gain.format(editor.preampTenths)) + " dB",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                        .clickable(role = Role.Button, onClickLabel = appString(R.string.sem_enter_exact_value)) { editing = true }
-                        .semantics { contentDescription = resString(context, R.string.sem_preamp_value) }
-                        .padding(horizontal = 8.dp),
-                )
-                Icon(Icons.Filled.Edit, contentDescription = null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.weight(1f))
-                Text(appString(R.string.auto_preamp), style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(4.dp))
-                Switch(
-                    checked = autoPreamp,
-                    onCheckedChange = { on ->
-                        AppStores.settingsOrNull()?.updateAutoPreamp(on)
-                        if (on) editor.applyAutoPreamp()
-                    },
-                    modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_auto_preamp) },
-                )
-                IconButton(onClick = { sliderExpanded = !sliderExpanded },
-                    modifier = Modifier.semantics {
-                        contentDescription = if (sliderExpanded) resString(context, R.string.sem_hide_preamp_slider) else resString(context, R.string.sem_show_preamp_slider)
-                    }) {
-                    Icon(if (sliderExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                        contentDescription = null)
+                // One pill: the value (tap opens the exact-value dialog, whose
+                // confirm turns Auto off) and the Auto switch segment.
+                Surface(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = if (autoPreamp) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainer,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            shownPreamp,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                                .clickable(role = Role.Button, onClickLabel = appString(R.string.sem_enter_exact_value)) { editing = true }
+                                .semantics { contentDescription = resString(context, R.string.sem_preamp_value) }
+                                .padding(horizontal = 14.dp),
+                        )
+                        VerticalDivider(Modifier.height(24.dp))
+                        Row(
+                            Modifier.toggleable(value = autoPreamp, role = Role.Switch) {
+                                AppStores.settingsOrNull()?.updateAutoPreamp(!autoPreamp)
+                                if (!autoPreamp) editor.applyAutoPreamp()
+                            }
+                                .semantics { contentDescription = resString(context, R.string.sem_auto_preamp) }
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(appString(R.string.auto_preamp), style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(8.dp))
+                            Switch(checked = autoPreamp, onCheckedChange = null)
+                        }
+                    }
                 }
             }
-            if (sliderExpanded) {
+            if (preampRange.first != preampRange.last) {
                 Slider(
                     value = preampSlider,
                     onValueChange = { if (!preampDragging) { preampDragging = true; editor.beginTransientEdit() }; preampSlider = it; editor.editPreampLive((preampRange.first + it * (preampRange.last - preampRange.first)).toInt()) },
@@ -254,14 +266,9 @@ internal fun EqScreen(
                     enabled = !autoPreamp,
                     modifier = Modifier.fillMaxWidth().semantics {
                         contentDescription = resString(context, R.string.sem_preamp_slider)
-                        stateDescription = (if (preampDragging) Parameter.Gain.format((preampRange.first + preampSlider * (preampRange.last - preampRange.first)).toInt()) else Parameter.Gain.format(editor.preampTenths)) + " dB"
+                        stateDescription = sliderStateDescription
                     },
                 )
-                if (autoPreamp) {
-                    Text(appString(R.string.auto_preamp_caption), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp))
-                }
             }
         }
         if (editing) {
