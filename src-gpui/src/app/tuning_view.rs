@@ -241,6 +241,12 @@ pub(super) fn fs_from_label(label: &str, translator: &Translator) -> Option<usiz
             return Some(value);
         }
     }
+    // Devices with a nonstandard DSP rate render as "{rate} Hz".
+    if let Some(rate) = label.strip_suffix(" Hz")
+        && let Ok(rate) = rate.parse::<usize>()
+    {
+        return Some(rate);
+    }
     None
 }
 

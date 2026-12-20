@@ -173,8 +173,10 @@ impl GlacierApp {
         let bypassed = self.normalize_active_peq(&bypassed);
         let generation = self.connection_generation;
         let real = self.selected_real_device_index().is_some();
+        self.compare_starting = true;
         if real {
             let Some(identity) = self.selected_real_identity() else {
+                self.compare_starting = false;
                 if was_live_active {
                     self.schedule_live_apply(cx);
                 }
@@ -191,6 +193,7 @@ impl GlacierApp {
                     if !this.is_current_real(&identity_done, generation) {
                         return;
                     }
+                    this.compare_starting = false;
                     match result {
                         Ok(_) => {
                             this.enter_compare_held(
@@ -223,6 +226,7 @@ impl GlacierApp {
             return;
         }
         let Some(index) = self.selected_sim_device_index() else {
+            self.compare_starting = false;
             if was_live_active {
                 self.schedule_live_apply(cx);
             }
@@ -231,12 +235,17 @@ impl GlacierApp {
         if let Some(device) = self.sim_devices.get_mut(index) {
             device.live_apply(&bypassed);
         }
+        self.compare_starting = false;
         self.enter_compare_held(playing, bypassed, was_live_active, generation, cx);
     }
 
     pub(super) fn end_compare(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(held) = self.compare_held.take() else {
-            self.compare_pending_end = true;
+            // Only a hold whose start is still in flight needs a deferred
+            // end; a stray release must not wedge future holds.
+            if self.compare_starting {
+                self.compare_pending_end = true;
+            }
             return;
         };
         self.hardware_busy = false;
