@@ -3,17 +3,10 @@ name: GPUI desktop
 # Builds/tests the GPUI port in src-gpui (separate workspace + lockfile).
 # Linux job produces the AppImage artifact; Windows job is a compile proof
 # (NSIS packaging follows once the Windows build is verified end to end).
+# Manual-only: automatic CI runs happen on release tags via release.yml,
+# so everyday pushes/PRs do not burn Rust toolchain compute.
 on:
-  push:
-    paths:
-      - "src-gpui/**"
-      - "glacier-core/**"
-      - ".github/workflows/gpui.yml"
-  pull_request:
-    paths:
-      - "src-gpui/**"
-      - "glacier-core/**"
-      - ".github/workflows/gpui.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
