@@ -513,12 +513,16 @@ internal fun EqScreen(
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    Switch(
-                        checked = band.enabled,
-                        onCheckedChange = { editor.editBand(selected, band.copy(enabled = it)) },
-                        enabled = dac == null || dac.perBand,
-                        modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_enable_band, selected + 1) },
-                    )
+                    // Only offered where a band can actually be switched off:
+                    // offline, or on a DAC with per-band enable. Elsewhere a
+                    // disabled band is just sent at 0 dB, so hide the toggle.
+                    if (dac == null || dac.perBand) {
+                        Switch(
+                            checked = band.enabled,
+                            onCheckedChange = { editor.editBand(selected, band.copy(enabled = it)) },
+                            modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_enable_band, selected + 1) },
+                        )
+                    }
                     if (onToggleSheet != null) {
                         IconButton(
                             onClick = onToggleSheet,
