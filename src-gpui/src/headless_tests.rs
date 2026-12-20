@@ -69,6 +69,21 @@ fn draw(vcx: &mut VisualTestContext) {
     });
 }
 
+/// The persisted preamp mode from the temp-home settings file
+/// (show_preamp: false/absent = Auto, true = Manual).
+fn persisted_show_preamp() -> bool {
+    let Ok(path) = settings::settings_path() else {
+        return false;
+    };
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|value| value.get("show_preamp").and_then(|v| v.as_bool()))
+        .unwrap_or(false)
+}
+
 fn click_label(vcx: &mut VisualTestContext, label: &str) {
     vcx.update(|window, app| {
         window.render_frame(app);
@@ -311,21 +326,38 @@ fn headless_inner(cx: &mut TestAppContext) {
         );
     }
 
-    // Preamp slider starts hidden (auto mode); toggle expands it.
-    let collapsed = vcx.update(|window, app| {
+    // Preamp starts in Auto with the segment joined to the stepper;
+    // pressing Auto again switches to Manual at the current value, and
+    // pressing it once more returns to Auto (show_preamp semantics kept).
+    let auto_state = vcx.update(|window, app| {
         window.render_frame(app);
-        window.try_find_by_label("Show preamp gain").is_some()
+        (
+            window.try_find("preamp-auto").is_some(),
+            persisted_show_preamp(),
+        )
     });
-    assert!(collapsed, "preamp slider should start hidden");
-    click_label(&mut vcx, "Show preamp gain");
+    assert!(auto_state.0, "preamp Auto segment should render");
+    assert!(
+        !auto_state.1,
+        "preamp should start in Auto (show_preamp=false)"
+    );
+    click_label(&mut vcx, "Auto preamp");
     draw(&mut vcx);
-    let expanded = vcx.update(|window, app| {
+    let manual = vcx.update(|window, app| {
         window.render_frame(app);
-        window.try_find("preamp-hide").is_some()
+        persisted_show_preamp()
     });
-    assert!(expanded, "preamp slider should appear after toggling");
-    click_label(&mut vcx, "Hide preamp gain");
+    assert!(manual, "pressing Auto in Auto mode should switch to Manual");
+    click_label(&mut vcx, "Auto preamp");
     draw(&mut vcx);
+    let back_to_auto = vcx.update(|window, app| {
+        window.render_frame(app);
+        persisted_show_preamp()
+    });
+    assert!(
+        !back_to_auto,
+        "pressing Auto in Manual should return to Auto"
+    );
 
     // Persisted traces load at startup; toggling visibility writes back.
     click_label(&mut vcx, "Curves");

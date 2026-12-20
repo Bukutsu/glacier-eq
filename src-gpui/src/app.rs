@@ -3406,6 +3406,17 @@ impl GlacierApp {
         self.peq.global_gain = self.normalize_active_peq(&target).global_gain;
     }
 
+    /// Typing/committing an exact preamp value in the NumField switches
+    /// Auto off; the typed value becomes the manual preamp (no jump).
+    fn leave_preamp_auto(&mut self, cx: &mut Context<Self>) {
+        if self.show_preamp {
+            return;
+        }
+        self.show_preamp = true;
+        self.settings.show_preamp = Some(true);
+        self.persist_settings(cx);
+    }
+
     fn set_preamp_gain(
         &mut self,
         gain: f64,
@@ -3491,11 +3502,22 @@ impl GlacierApp {
                         if !(min..=max).contains(&parsed) {
                             return;
                         }
+                        self.leave_preamp_auto(cx);
                         self.set_preamp_gain(parsed, false, true, window, cx);
                     }
                 }
             }
             InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                if field == NumField::Preamp && self.input_edit == Some(field) {
+                    let text = self.input_text(field, cx);
+                    let (min, max) = self.preamp_range();
+                    if let Some(parsed) = parse_numeric_input(&text)
+                        && (min..=max).contains(&parsed)
+                        && (parsed - self.peq.global_gain).abs() > 1e-9
+                    {
+                        self.leave_preamp_auto(cx);
+                    }
+                }
                 self.input_edit = None;
                 self.sync_controls_to_active(window, cx);
                 self.sync_preamp_controls(window, cx);
@@ -3558,8 +3580,10 @@ impl GlacierApp {
                 self.set_active_q(q, true, false, window, cx);
             }
             NumField::Preamp => {
-                let gain = ((value as f64) / 0.05).round() * 0.05;
-                self.set_preamp_gain(gain, true, false, window, cx);
+                if self.show_preamp {
+                    let gain = ((value as f64) / 0.05).round() * 0.05;
+                    self.set_preamp_gain(gain, true, false, window, cx);
+                }
             }
         }
     }
@@ -3601,6 +3625,9 @@ impl GlacierApp {
                 }
             }
             NumField::Preamp => {
+                if !self.show_preamp {
+                    return;
+                }
                 let current = self.peq.global_gain;
                 let next = round2(self.clamp_preamp_active(current + dir * 0.05));
                 if (next - current).abs() > 1e-9 {
@@ -5842,171 +5869,73 @@ impl GlacierApp {
     }
 
     fn render_preamp_card(&self, cx: &mut Context<Self>) -> Div {
-        let muted = design::muted();
         let foreground = design::text();
-        {
-            let (min, max) = self.preamp_range();
-            if min == max {
-                // DACs without a preamp range show no preamp control (TS parity).
-                return div();
-            }
+        let (min, max) = self.preamp_range();
+        if min == max {
+            // DACs without a preamp range show no preamp control (TS parity).
+            return div();
         }
         // Normalize negative zero so the readout never shows "-0".
         let gain = normalize_zero(self.peq.global_gain);
-        let value_text = if self.active_caps().integer_preamp {
-            format!("{} dB", gain.round() as i64)
-        } else {
-            format!("{gain:.2} dB")
-        };
-        let mode_badge = |label: SharedString| {
-            div()
-                .rounded(px(4.))
-                .border_1()
-                .border_color(design::input_border())
-                .px(px(6.))
-                .py(px(1.))
-                .text_size(px(10.))
-                .font_medium()
-                .line_height(relative(1.4))
-                .text_color(muted)
-                .child(label)
-        };
-        let value_chip = div()
-            .font_family(cx.theme().mono_font_family.clone())
-            .text_size(px(TYPE_LABEL))
-            .text_color(foreground)
-            .child(value_text);
-
-        let card = v_flex()
+        let auto = !self.show_preamp;
+        let gain_label = self.t("editor:preamp.gain").to_string();
+        v_flex()
             .w_full()
             .flex_shrink_0()
             .rounded(px(10.))
             .border_1()
             .border_color(design::border())
             .bg(design::card())
-            .py(px(4.))
-            .px(px(8.));
-
-        if !self.show_preamp {
-            let show_label = self.t("editor:preamp.showGain");
-            return card.child(
-                Button::new("preamp-show")
-                    .ghost()
+            .py(px(8.))
+            .px(px(8.))
+            .child(
+                h_flex()
                     .w_full()
-                    .h(px(44.))
+                    .items_center()
+                    .gap(px(16.))
                     .px(px(8.))
-                    .rounded(px(8.))
-                    .accessibility_label(show_label)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.show_preamp = true;
-                        this.settings.show_preamp = Some(true);
-                        this.persist_settings(cx);
-                        this.sync_preamp_controls(window, cx);
-                        cx.notify();
-                    }))
+                    .child(
+                        div()
+                            .text_size(px(TYPE_LABEL))
+                            .font_semibold()
+                            .text_color(foreground)
+                            .flex_none()
+                            .child(self.t("editor:preamp.title")),
+                    )
                     .child(
                         h_flex()
-                            .w_full()
                             .items_center()
-                            .gap(px(10.))
+                            .gap(px(4.))
+                            .flex_none()
+                            .child(self.number_stepper(
+                                NumField::Preamp,
+                                gain_label.clone(),
+                                gain,
+                                min,
+                                max,
+                                Some(auto),
+                                cx,
+                            ))
                             .child(
                                 div()
-                                    .text_size(px(TYPE_LABEL))
-                                    .font_semibold()
-                                    .text_color(foreground)
-                                    .child(self.t("editor:preamp.title")),
-                            )
-                            .child(value_chip)
-                            .child(mode_badge(self.t("editor:preamp.auto")))
-                            .child(div().flex_1())
-                            .child(
-                                Icon::new(AssetIcon::ChevronDown)
-                                    .with_size(px(16.))
-                                    .text_color(muted),
+                                    .font_family(cx.theme().mono_font_family.clone())
+                                    .text_size(px(TYPE_CAPTION))
+                                    .text_color(design::muted())
+                                    .child("dB"),
                             ),
-                    ),
-            );
-        }
-
-        let hide_label = self.t("editor:preamp.hideGain");
-        card.child(
-            Button::new("preamp-hide")
-                .ghost()
-                .w_full()
-                .h(px(36.))
-                .px(px(8.))
-                .rounded(px(8.))
-                .accessibility_label(hide_label)
-                .on_click(cx.listener(|this, _, _window, cx| {
-                    this.show_preamp = false;
-                    this.settings.show_preamp = Some(false);
-                    this.persist_settings(cx);
-                    this.apply_auto_preamp();
-                    this.recompute(cx);
-                    cx.notify();
-                }))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .gap(px(10.))
-                        .child(
-                            div()
-                                .text_size(px(TYPE_LABEL))
-                                .font_semibold()
-                                .text_color(foreground)
-                                .child(self.t("editor:preamp.title")),
-                        )
-                        .child(mode_badge(self.t("editor:preamp.manual")))
-                        .child(div().flex_1())
-                        .child(
-                            Icon::new(AssetIcon::ChevronUp)
-                                .with_size(px(16.))
-                                .text_color(muted),
-                        ),
-                ),
-        )
-        .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .gap(px(16.))
-                .px(px(8.))
-                .pb(px(8.))
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .child(self.number_stepper(
-                            NumField::Preamp,
-                            self.t("editor:preamp.gain").to_string(),
-                            gain,
-                            self.preamp_range().0,
-                            self.preamp_range().1,
-                            cx,
-                        ))
-                        .child(
-                            div()
-                                .font_family(cx.theme().mono_font_family.clone())
-                                .text_size(px(TYPE_CAPTION))
-                                .text_color(muted)
-                                .child("dB"),
-                        ),
-                )
-                .child(
-                    self.slider_with_zero(
-                        &self.preamp_slider,
-                        self.t("editor:preamp.gain").to_string(),
-                        true,
-                        {
-                            let (min, max) = self.preamp_range();
-                            ((0.0 - min) / (max - min)) as f32
-                        },
-                        cx,
                     )
-                    .flex_1(),
-                ),
-        )
+                    .child(
+                        self.slider_with_zero(
+                            &self.preamp_slider,
+                            gain_label,
+                            true,
+                            ((0.0 - min) / (max - min)) as f32,
+                            auto,
+                            cx,
+                        )
+                        .flex_1(),
+                    ),
+            )
     }
 
     fn render_bands_card(&self, cx: &mut Context<Self>) -> Div {
@@ -6469,7 +6398,7 @@ impl GlacierApp {
                 v_flex()
                     .w_full()
                     .gap(px(8.))
-                    .child(self.number_stepper(field, value_label, value, min, max, cx))
+                    .child(self.number_stepper(field, value_label, value, min, max, None, cx))
                     .child(self.slider_with_zero(
                         slider,
                         slider_label,
@@ -6479,11 +6408,13 @@ impl GlacierApp {
                         } else {
                             0.5
                         },
+                        false,
                         cx,
                     )),
             )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn number_stepper(
         &self,
         field: NumField,
@@ -6491,13 +6422,16 @@ impl GlacierApp {
         value: f64,
         min: f64,
         max: f64,
+        preamp_auto: Option<bool>,
         cx: &mut Context<Self>,
     ) -> Div {
+        // The preamp group is wider to fit the joined Auto segment.
         let width = if field == NumField::Preamp {
-            px(128.)
+            px(176.)
         } else {
             px(0.)
         };
+        let auto = preamp_auto == Some(true);
         let muted = design::muted();
         let foreground = design::text();
         let input = match field {
@@ -6506,8 +6440,8 @@ impl GlacierApp {
             NumField::Q => &self.q_input,
             NumField::Preamp => &self.preamp_input,
         };
-        let step_minus_disabled = value <= min + 1e-9;
-        let step_plus_disabled = value >= max - 1e-9;
+        let step_minus_disabled = value <= min + 1e-9 || auto;
+        let step_plus_disabled = value >= max - 1e-9 || auto;
         let minus_opacity = if step_minus_disabled { 0.35 } else { 1.0 };
         let plus_opacity = if step_plus_disabled { 0.35 } else { 1.0 };
 
@@ -6528,7 +6462,7 @@ impl GlacierApp {
             stepper = stepper.flex_1();
         }
 
-        stepper
+        let mut stepper = stepper
             .child(
                 Button::new(("step-minus", field as usize))
                     .ghost()
@@ -6564,7 +6498,7 @@ impl GlacierApp {
                     .px(px(4.))
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_size(px(TYPE_LABEL))
-                    .text_color(foreground)
+                    .text_color(if auto { muted } else { foreground })
                     .text_align(TextAlign::Center),
             )
             .child(
@@ -6589,7 +6523,45 @@ impl GlacierApp {
                             .text_color(muted)
                             .opacity(plus_opacity),
                     ),
-            )
+            );
+        if let Some(auto_on) = preamp_auto {
+            stepper = stepper.child(
+                Button::new("preamp-auto")
+                    .ghost()
+                    .selected(auto_on)
+                    .toggled(auto_on)
+                    .h(px(30.))
+                    .min_w(px(44.))
+                    .flex_none()
+                    .px(px(10.))
+                    .rounded(px(0.))
+                    .accessibility_label(self.t("editor:preamp.autoPreamp"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.show_preamp {
+                            // Manual -> Auto: fit the preamp to the curve.
+                            this.show_preamp = false;
+                            this.settings.show_preamp = Some(false);
+                            this.persist_settings(cx);
+                            this.apply_auto_preamp();
+                            this.recompute(cx);
+                        } else {
+                            // Auto -> Manual at the current value (no jump).
+                            this.show_preamp = true;
+                            this.settings.show_preamp = Some(true);
+                            this.persist_settings(cx);
+                        }
+                        this.sync_preamp_controls(window, cx);
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .text_size(px(TYPE_CAPTION))
+                            .font_medium()
+                            .child(self.t("editor:preamp.auto")),
+                    ),
+            );
+        }
+        stepper
     }
 
     fn slider_with_zero(
@@ -6598,13 +6570,14 @@ impl GlacierApp {
         label: String,
         zero_mark: bool,
         zero_fraction: f32,
+        disabled: bool,
         _cx: &mut Context<Self>,
     ) -> Div {
-        let wrapper = div()
-            .relative()
-            .w_full()
-            .h(px(24.))
-            .child(Slider::new(slider).accessibility_label(label));
+        let wrapper = div().relative().w_full().h(px(24.)).child(
+            Slider::new(slider)
+                .accessibility_label(label)
+                .disabled(disabled),
+        );
         if zero_mark {
             wrapper.child(
                 div()
