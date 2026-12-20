@@ -431,6 +431,15 @@ impl GlacierApp {
                             .px(px(16.))
                             .pb(px(16.))
                             .gap(px(12.))
+                            .child(self.render_toggle_setting_row(
+                                SettingToggle::DebugAutoDiscard,
+                                self.t("editor:diagnostics.autoDiscard"),
+                                self.t("editor:diagnostics.autoDiscardDescription"),
+                                self.debug_auto_discard,
+                                false,
+                                false,
+                                cx,
+                            ))
                             .child(counts)
                             .child(controls)
                             .child(log_box)

@@ -214,7 +214,9 @@ const UDEV_PACKAGE_PATH: &str = "/usr/lib/udev/rules.d/69-glacier-eq.rules";
 #[cfg(target_os = "linux")]
 const UDEV_LEGACY_PATH: &str = "/etc/udev/rules.d/99-glacier-eq.rules";
 #[cfg(target_os = "linux")]
-const UDEV_EXPECTED_RULES: &str = include_str!("../../udev/69-glacier-eq.rules");
+pub(crate) const UDEV_EXPECTED_RULES: &str = include_str!("../../udev/69-glacier-eq.rules");
+
+pub(crate) const UDEV_INSTALL_COMMAND: &str = "sudo install -m644 69-glacier-eq.rules /etc/udev/rules.d/ &&\nsudo udevadm control --reload-rules";
 
 /// Read-only mirror of Tauri's `get_udev_status` for the settings page.
 /// Mutating actions are wired through the shared service in phase 1.

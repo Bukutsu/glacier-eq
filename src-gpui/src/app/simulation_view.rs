@@ -246,7 +246,7 @@ impl GlacierApp {
             .position(|device| device.path == path)
     }
 
-    fn device_record_by_path(&self, path: &str) -> Option<&SimDevice> {
+    pub(super) fn device_record_by_path(&self, path: &str) -> Option<&SimDevice> {
         self.real_devices
             .iter()
             .find(|device| device.path == path)
@@ -1127,7 +1127,7 @@ impl GlacierApp {
         let warnings = if let Some((raw, warnings)) = data.raw {
             let normalized = normalize_to_caps(raw, &caps);
             self.last_pushed_peq = Some(normalized.clone());
-            if self.editor_revision == expected_revision {
+            if self.debug_auto_discard || self.editor_revision == expected_revision {
                 self.push_undo_snapshot();
                 self.peq = normalized.clone();
                 let key = normalized.clone();

@@ -122,6 +122,7 @@ enum SettingToggle {
     SnapFrequency,
     FloatingGraphPreview,
     ShowGraph,
+    DebugAutoDiscard,
 }
 
 impl SettingToggle {
@@ -133,6 +134,7 @@ impl SettingToggle {
             Self::SnapFrequency => "snap-iso",
             Self::FloatingGraphPreview => "floating-graph",
             Self::ShowGraph => "show-graph",
+            Self::DebugAutoDiscard => "debug-auto-discard",
         }
     }
 }
@@ -241,6 +243,12 @@ pub(super) enum TraceImportKind {
 }
 
 #[derive(Clone)]
+pub(super) struct CompareHeld {
+    pub playing: PEQData,
+    pub generation: u64,
+    pub was_live_active: bool,
+}
+
 pub(super) struct ToastState {
     pub id: u64,
     pub message: SharedString,
@@ -398,6 +406,10 @@ pub struct GlacierApp {
     settings: AppSettings,
     show_graph: bool,
     show_preamp: bool,
+    compare_held: Option<CompareHeld>,
+    compare_pending_end: bool,
+    compare_focus: FocusHandle,
+    debug_auto_discard: bool,
     udev_status: settings::UdevStatus,
     udev_note: Option<String>,
     sim_devices: Vec<SimDevice>,
@@ -1070,6 +1082,10 @@ impl GlacierApp {
             settings,
             show_graph: true,
             show_preamp,
+            compare_held: None,
+            compare_pending_end: false,
+            compare_focus: cx.focus_handle(),
+            debug_auto_discard: false,
             udev_status: settings::udev_status(),
             udev_note: None,
             sim_devices,
@@ -2027,6 +2043,10 @@ impl GlacierApp {
                     self.live_apply_diverged = false;
                     self.schedule_live_apply(cx);
                 } else if !self.melody_experimental() {
+                    if self.compare_held.take().is_some() {
+                        self.hardware_busy = false;
+                    }
+                    self.compare_pending_end = false;
                     self.stop_live_apply();
                 }
             }
@@ -2038,8 +2058,9 @@ impl GlacierApp {
                 self.settings.floating_graph_preview = checked;
             }
             SettingToggle::ShowGraph => self.show_graph = checked,
+            SettingToggle::DebugAutoDiscard => self.debug_auto_discard = checked,
         }
-        if toggle != SettingToggle::ShowGraph {
+        if toggle != SettingToggle::ShowGraph && toggle != SettingToggle::DebugAutoDiscard {
             self.persist_settings();
         }
         cx.notify();
@@ -3038,6 +3059,9 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.compare_held.is_some() {
+            return;
+        }
         let freq = clamp_freq(freq as f32);
         if self.peq.filters[self.active_band].freq == freq {
             return;
@@ -3066,6 +3090,9 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.compare_held.is_some() {
+            return;
+        }
         let gain = self.clamp_gain_active(gain);
         if (self.peq.filters[self.active_band].gain - gain).abs() < 1e-9 {
             return;
@@ -3094,6 +3121,9 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.compare_held.is_some() {
+            return;
+        }
         let q = self.clamp_q_active(q);
         if (self.peq.filters[self.active_band].q - q).abs() < 1e-9 {
             return;
@@ -3150,6 +3180,9 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.compare_held.is_some() {
+            return;
+        }
         let gain = self.clamp_preamp_active(gain);
         if (self.peq.global_gain - gain).abs() < 1e-9 {
             return;
@@ -3348,6 +3381,9 @@ impl GlacierApp {
     }
 
     fn set_active_filter_type(&mut self, kind: FilterType, cx: &mut Context<Self>) {
+        if self.compare_held.is_some() {
+            return;
+        }
         if self.draft_pending() {
             return;
         }
@@ -3375,6 +3411,9 @@ impl GlacierApp {
     }
 
     fn remove_active_band(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.compare_held.is_some() {
+            return;
+        }
         if self.draft_pending() {
             return;
         }
@@ -3396,6 +3435,9 @@ impl GlacierApp {
     }
 
     fn add_band(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.compare_held.is_some() {
+            return;
+        }
         if self.draft_pending() {
             return;
         }
@@ -3431,6 +3473,9 @@ impl GlacierApp {
         cx: &mut Context<Self>,
     ) {
         if self.draft_pending() {
+            return;
+        }
+        if self.compare_held.is_some() {
             return;
         }
         window.focus(&self.graph_focus, cx);
@@ -3541,6 +3586,9 @@ impl GlacierApp {
         cx: &mut Context<Self>,
     ) {
         if self.draft_pending() {
+            return;
+        }
+        if self.compare_held.is_some() {
             return;
         }
         let bounds = self.graph_bounds.get();
@@ -4352,6 +4400,128 @@ impl GlacierApp {
                     .child(note.clone()),
             );
         }
+        section = section.child(
+            v_flex()
+                .w_full()
+                .gap(px(12.))
+                .pt(px(16.))
+                .child(
+                    div()
+                        .text_size(px(TYPE_SMALL))
+                        .line_height(relative(1.5))
+                        .text_color(muted)
+                        .child(self.tr_args(
+                            "device:linuxUdevGuide.introduction",
+                            &[("filename", "69-glacier-eq.rules")],
+                        )),
+                )
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            Button::new("udev-copy-command")
+                                .ghost()
+                                .h(px(36.))
+                                .px(px(12.))
+                                .rounded(px(6.))
+                                .accessibility_label(
+                                    self.t("device:linuxUdevGuide.copyInstallCommand"),
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let app: &mut App = cx.borrow_mut();
+                                    app.write_to_clipboard(ClipboardItem::new_string(
+                                        crate::settings::UDEV_INSTALL_COMMAND.to_string(),
+                                    ));
+                                    let message = this.t("device:linuxUdevGuide.copyComplete");
+                                    this.show_toast(message, ToastKind::Success, cx);
+                                }))
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .child(
+                                            Icon::new(AssetIcon::Copy)
+                                                .with_size(px(16.))
+                                                .text_color(muted),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(TYPE_LABEL))
+                                                .font_medium()
+                                                .text_color(foreground)
+                                                .child(
+                                                    self.t(
+                                                        "device:linuxUdevGuide.copyInstallCommand",
+                                                    ),
+                                                ),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            Button::new("udev-save-rules")
+                                .ghost()
+                                .h(px(36.))
+                                .px(px(12.))
+                                .rounded(px(6.))
+                                .accessibility_label(self.t("device:linuxUdevGuide.saveRules"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    let options = PathPromptOptions {
+                                        files: true,
+                                        directories: false,
+                                        multiple: false,
+                                        prompt: Some(this.t("device:linuxUdevGuide.saveRules")),
+                                    };
+                                    let receiver = {
+                                        let app: &mut App = cx.borrow_mut();
+                                        app.prompt_for_paths(options)
+                                    };
+                                    cx.spawn_in(window, async move |this, cx| {
+                                        let Ok(Ok(Some(paths))) = receiver.await else {
+                                            return;
+                                        };
+                                        let Some(path) = paths.into_iter().next() else {
+                                            return;
+                                        };
+                                        let written = cx
+                                            .background_executor()
+                                            .spawn(async move {
+                                                std::fs::write(
+                                                    &path,
+                                                    crate::settings::UDEV_EXPECTED_RULES,
+                                                )
+                                            })
+                                            .await;
+                                        let _ = this.update_in(cx, |this, _window, cx| {
+                                            if written.is_err() {
+                                                let message =
+                                                    this.t("device:linuxUdevGuide.saveFailed");
+                                                this.show_toast(message, ToastKind::Error, cx);
+                                            }
+                                        });
+                                    })
+                                    .detach();
+                                }))
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .child(
+                                            Icon::new(AssetIcon::Download)
+                                                .with_size(px(16.))
+                                                .text_color(muted),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(TYPE_LABEL))
+                                                .font_medium()
+                                                .text_color(foreground)
+                                                .child(self.t("device:linuxUdevGuide.saveRules")),
+                                        ),
+                                ),
+                        ),
+                ),
+        );
         section
     }
 
@@ -4740,36 +4910,95 @@ impl GlacierApp {
                         cx,
                     )),
             )
-            .child(
-                v_flex()
-                    .mt_auto()
+            .child({
+                let (dot_color, status, name) = if let Some(target) = &self.reconnecting {
+                    (
+                        design::yellow(),
+                        self.t("device:deviceOperations.reconnecting"),
+                        SharedString::from(target.identity.profile_name.clone()),
+                    )
+                } else if self.connected {
+                    let record = self
+                        .selected_device
+                        .as_deref()
+                        .and_then(|path| self.device_record_by_path(path));
+                    let simulated = record.is_some_and(|device| device.is_dummy);
+                    let name = record
+                        .map(|device| {
+                            if !device.profile_name.is_empty() {
+                                device.profile_name.clone()
+                            } else if !device.product_string.is_empty() {
+                                device.product_string.clone()
+                            } else {
+                                self.t("device:sidebarDevice.connectedDac").to_string()
+                            }
+                        })
+                        .unwrap_or_else(|| self.t("device:sidebarDevice.connectedDac").to_string());
+                    (
+                        if simulated {
+                            design::yellow()
+                        } else {
+                            design::green()
+                        },
+                        if simulated {
+                            self.t("device:sidebarDevice.simulation")
+                        } else {
+                            self.t("device:sidebarDevice.connected")
+                        },
+                        SharedString::from(name),
+                    )
+                } else {
+                    (
+                        muted,
+                        self.t("device:sidebarDevice.offline"),
+                        self.t("device:sidebarDevice.noDacConnected"),
+                    )
+                };
+                let aria = self.tr_args(
+                    "device:sidebarDevice.device",
+                    &[("name", name.as_ref()), ("status", status.as_ref())],
+                );
+                Button::new("sidebar-device")
+                    .ghost()
                     .w_full()
-                    .gap(px(4.))
-                    .pt(px(12.))
+                    .h_auto()
+                    .justify_start()
                     .px(px(8.))
-                    .border_t_1()
-                    .border_color(design::border())
+                    .py(px(8.))
+                    .rounded(px(6.))
+                    .accessibility_label(aria)
+                    .on_click(cx.listener(|this, _, _, cx| this.select_tab(ActiveTab::Device, cx)))
                     .child(
-                        h_flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(div().size(px(6.)).rounded_full().bg(muted))
+                        v_flex()
+                            .w_full()
+                            .min_w(px(0.))
+                            .items_start()
+                            .gap(px(4.))
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(div().size(px(6.)).rounded_full().bg(dot_color))
+                                    .child(
+                                        div()
+                                            .text_size(px(TYPE_CAPTION))
+                                            .font_medium()
+                                            .text_color(muted)
+                                            .child(status),
+                                    ),
+                            )
                             .child(
                                 div()
-                                    .text_size(px(TYPE_CAPTION))
+                                    .w_full()
+                                    .min_w(px(0.))
+                                    .text_size(px(TYPE_LABEL))
+                                    .line_height(relative(1.4))
                                     .font_medium()
-                                    .text_color(muted)
-                                    .child(self.t("device:sidebarDevice.offline")),
+                                    .text_color(design::text())
+                                    .child(name),
                             ),
                     )
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_medium()
-                            .text_color(design::text())
-                            .child(self.t("device:sidebarDevice.noDacConnected")),
-                    ),
-            )
+            })
     }
 
     fn nav_item(
@@ -5069,11 +5298,65 @@ impl GlacierApp {
         let foreground = design::text();
         let curves_count = self.curves_visible_count();
 
+        let compare_button = if self.can_compare() {
+            let held = self.compare_held.is_some();
+            div()
+                .id("compare-hold-wrapper")
+                .track_focus(&self.compare_focus)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _event: &MouseDownEvent, window, cx| {
+                        this.start_compare(window, cx);
+                    }),
+                )
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.end_compare(window, cx)),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.end_compare(window, cx)),
+                )
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                    if matches!(event.keystroke.key.as_str(), "space" | "enter") {
+                        this.start_compare(window, cx);
+                    }
+                }))
+                .on_key_up(cx.listener(|this, event: &KeyUpEvent, window, cx| {
+                    if matches!(event.keystroke.key.as_str(), "space" | "enter") {
+                        this.end_compare(window, cx);
+                    }
+                }))
+                .child(
+                    Button::new("compare-hold")
+                        .ghost()
+                        .h(px(36.))
+                        .px(px(8.))
+                        .rounded(px(6.))
+                        .selected(held)
+                        .accessibility_label(self.t("shell:compareHold.hold"))
+                        .child(
+                            div()
+                                .text_size(px(TYPE_SMALL))
+                                .font_semibold()
+                                .text_color(foreground)
+                                .child(if held {
+                                    self.t("shell:compareHold.off")
+                                } else {
+                                    self.t("shell:compareHold.label")
+                                }),
+                        ),
+                )
+                .into_any_element()
+        } else {
+            div().into_any_element()
+        };
         let toolbar = h_flex()
             .relative()
             .flex_none()
             .items_center()
             .gap(px(2.))
+            .child(compare_button)
             .child(
                 Button::new("curves")
                     .ghost()
@@ -5229,6 +5512,13 @@ impl GlacierApp {
         let muted = design::muted();
         let foreground = design::text();
 
+        {
+            let (min, max) = self.preamp_range();
+            if min == max {
+                // DACs without a preamp range show no preamp control (TS parity).
+                return div();
+            }
+        }
         if !self.show_preamp {
             let value_text = if self.active_caps().integer_preamp {
                 format!("{:+.0} dB", self.peq.global_gain)
@@ -6009,7 +6299,7 @@ impl GlacierApp {
             .child(self.render_bands_card(cx))
             .vertical_scrollbar(&self.left_pane_scroll);
 
-        v_flex()
+        let mut column = v_flex()
             .flex_1()
             .min_w(px(0.))
             .h_full()
@@ -6018,8 +6308,65 @@ impl GlacierApp {
             .px(px(24.))
             .pb(px(24.))
             .gap(px(24.))
-            .child(self.render_header(cx))
-            .child(left_pane)
+            .child(self.render_header(cx));
+        if self.debug_auto_discard {
+            column = column.child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap(px(12.))
+                    .px(px(20.))
+                    .py(px(12.))
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(design::warning_foreground())
+                    .bg(design::popover())
+                    .child(
+                        Icon::new(AssetIcon::CircleAlert)
+                            .with_size(px(18.))
+                            .flex_none()
+                            .text_color(design::warning_foreground()),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_LABEL))
+                                    .font_semibold()
+                                    .text_color(design::text())
+                                    .child(self.t("editor:debug.title")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_SMALL))
+                                    .text_color(design::muted())
+                                    .child(self.t("editor:debug.description")),
+                            ),
+                    )
+                    .child(
+                        Button::new("debug-disable")
+                            .secondary()
+                            .h(px(32.))
+                            .px(px(12.))
+                            .rounded(px(6.))
+                            .accessibility_label(self.t("editor:debug.disable"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.debug_auto_discard = false;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_SMALL))
+                                    .font_medium()
+                                    .child(self.t("editor:debug.disable")),
+                            ),
+                    ),
+            );
+        }
+        column.child(left_pane)
     }
 
     fn window_control_label(&self, action: &str) -> SharedString {

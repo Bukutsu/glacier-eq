@@ -98,6 +98,194 @@ impl GlacierApp {
         .detach();
     }
 
+    fn compare_playing(&self) -> Option<PEQData> {
+        if self.live_apply_active_scope().is_some() {
+            Some(self.peq.clone())
+        } else {
+            self.last_pushed_peq.clone()
+        }
+    }
+
+    pub(super) fn can_compare(&self) -> bool {
+        if !self.connected || self.draft_pending() {
+            return false;
+        }
+        let Some(record) = self
+            .selected_device
+            .as_deref()
+            .and_then(|path| self.device_record_by_path(path))
+        else {
+            return false;
+        };
+        record.hardware_eq
+            && self.active_caps().supports_ram_apply
+            && !self.melody_experimental()
+            && self.compare_playing().is_some()
+    }
+
+    fn enter_compare_held(
+        &mut self,
+        playing: PEQData,
+        bypassed: PEQData,
+        was_live_active: bool,
+        generation: u64,
+        cx: &mut Context<Self>,
+    ) {
+        let level = self.settings.graph_view_mode() == "level";
+        let sample_rate = self.active_caps().dsp_sample_rate;
+        let model = self.active_response_model();
+        if let Ok(curve) = compute_response_curve(&bypassed, level, sample_rate, model) {
+            self.curve = curve;
+        }
+        if let Ok(curves) = compute_band_responses(&bypassed, sample_rate, model) {
+            self.band_curves = curves;
+        }
+        self.compare_held = Some(CompareHeld {
+            playing,
+            generation,
+            was_live_active,
+        });
+        self.hardware_busy = true;
+        cx.notify();
+    }
+
+    pub(super) fn start_compare(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.compare_held.is_some()
+            || self.compare_pending_end
+            || self.hardware_busy
+            || self.draft_pending()
+            || !self.can_compare()
+        {
+            return;
+        }
+        let Some(playing) = self.compare_playing() else {
+            return;
+        };
+        let scope = self.live_apply_active_scope();
+        let was_live_active = scope.is_some();
+        if was_live_active {
+            self.pause_live_apply_for_operation();
+        }
+        let mut bypassed = playing.clone();
+        for filter in &mut bypassed.filters {
+            filter.enabled = false;
+        }
+        let bypassed = self.normalize_active_peq(&bypassed);
+        let generation = self.connection_generation;
+        let real = self.selected_real_device_index().is_some();
+        if real {
+            let Some(identity) = self.selected_real_identity() else {
+                if was_live_active {
+                    self.schedule_live_apply(cx);
+                }
+                return;
+            };
+            let identity_done = identity.clone();
+            let melody_slot =
+                scope.and_then(|(is_melody, bank)| if is_melody { bank } else { None });
+            let bypassed_write = bypassed.clone();
+            let started = self.spawn_hardware_task(
+                cx,
+                move || crate::hardware::live_apply(&identity, bypassed_write, melody_slot),
+                move |this, result, window, cx| {
+                    if !this.is_current_real(&identity_done, generation) {
+                        return;
+                    }
+                    match result {
+                        Ok(_) => {
+                            this.enter_compare_held(
+                                playing,
+                                bypassed,
+                                was_live_active,
+                                generation,
+                                cx,
+                            );
+                            if this.compare_pending_end {
+                                this.compare_pending_end = false;
+                                this.end_compare(window, cx);
+                            }
+                        }
+                        Err(error) => {
+                            this.compare_pending_end = false;
+                            if was_live_active && this.live_apply_active_scope().is_some() {
+                                this.schedule_live_apply(cx);
+                            }
+                            let message =
+                                this.tr_args("shell:compare.failed", &[("error", &error)]);
+                            this.show_toast(message, ToastKind::Error, cx);
+                        }
+                    }
+                },
+            );
+            if !started && was_live_active {
+                self.schedule_live_apply(cx);
+            }
+            return;
+        }
+        let Some(index) = self.selected_sim_device_index() else {
+            if was_live_active {
+                self.schedule_live_apply(cx);
+            }
+            return;
+        };
+        if let Some(device) = self.sim_devices.get_mut(index) {
+            device.live_apply(&bypassed);
+        }
+        self.enter_compare_held(playing, bypassed, was_live_active, generation, cx);
+    }
+
+    pub(super) fn end_compare(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(held) = self.compare_held.take() else {
+            self.compare_pending_end = true;
+            return;
+        };
+        self.hardware_busy = false;
+        self.recompute(cx);
+        let restore = self.normalize_active_peq(&held.playing);
+        let generation = held.generation;
+        let was_live_active = held.was_live_active;
+        let real = self.selected_real_device_index().is_some();
+        if real {
+            let Some(identity) = self.selected_real_identity() else {
+                return;
+            };
+            let identity_done = identity.clone();
+            let scope = self.live_apply_active_scope();
+            let melody_slot =
+                scope.and_then(|(is_melody, bank)| if is_melody { bank } else { None });
+            let started = self.spawn_hardware_task(
+                cx,
+                move || crate::hardware::live_apply(&identity, restore, melody_slot),
+                move |this, result, _window, cx| {
+                    if !this.is_current_real(&identity_done, generation) {
+                        return;
+                    }
+                    if let Err(error) = result {
+                        let message = this.tr_args("shell:compare.failed", &[("error", &error)]);
+                        this.show_toast(message, ToastKind::Error, cx);
+                    }
+                    if was_live_active && this.live_apply_active_scope().is_some() {
+                        this.schedule_live_apply(cx);
+                    }
+                    cx.notify();
+                },
+            );
+            if !started && was_live_active {
+                self.schedule_live_apply(cx);
+            }
+            return;
+        }
+        if let Some(index) = self.selected_sim_device_index()
+            && let Some(device) = self.sim_devices.get_mut(index)
+        {
+            device.live_apply(&restore);
+        }
+        if was_live_active && self.live_apply_active_scope().is_some() {
+            self.schedule_live_apply(cx);
+        }
+        cx.notify();
+    }
+
     fn flush_live_apply(&mut self, cx: &mut Context<Self>) {
         let Some(scope) = self.live_apply_active_scope() else {
             return;
