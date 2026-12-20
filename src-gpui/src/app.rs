@@ -5839,7 +5839,6 @@ impl GlacierApp {
     fn render_preamp_card(&self, cx: &mut Context<Self>) -> Div {
         let muted = design::muted();
         let foreground = design::text();
-
         {
             let (min, max) = self.preamp_range();
             if min == max {
@@ -5847,150 +5846,167 @@ impl GlacierApp {
                 return div();
             }
         }
-        if !self.show_preamp {
-            let value_text = if self.active_caps().integer_preamp {
-                format!("{:+.0} dB", self.peq.global_gain)
-            } else {
-                format!("{:+.1} dB", self.peq.global_gain)
-            };
-            return v_flex()
-                .w_full()
-                .min_h(px(56.))
-                .flex_shrink_0()
-                .py(px(8.))
-                .px(px(16.))
-                .flex_row()
-                .items_center()
-                .gap(px(12.))
-                .rounded(px(10.))
+        // Normalize negative zero so the readout never shows "-0".
+        let gain = if self.peq.global_gain.abs() < 0.005 {
+            0.0
+        } else {
+            self.peq.global_gain
+        };
+        let value_text = if self.active_caps().integer_preamp {
+            format!("{} dB", gain.round() as i64)
+        } else {
+            format!("{gain:.2} dB")
+        };
+        let mode_badge = |label: SharedString| {
+            div()
+                .rounded(px(4.))
                 .border_1()
-                .border_color(design::border())
-                .bg(design::card())
-                .child(
-                    div()
-                        .text_size(px(TYPE_LABEL))
-                        .font_semibold()
-                        .text_color(foreground)
-                        .child(self.t("editor:preamp.title")),
-                )
-                .child(
-                    div()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(TYPE_LABEL))
-                        .text_color(foreground)
-                        .child(value_text),
-                )
-                .child(
-                    div()
-                        .text_size(px(TYPE_SMALL))
-                        .text_color(muted)
-                        .child(self.t("editor:preamp.auto")),
-                )
-                .child(div().flex_1())
-                .child(
-                    Button::new("preamp-show")
-                        .ghost()
-                        .h(px(28.))
-                        .w(px(28.))
-                        .p(px(0.))
-                        .rounded(px(6.))
-                        .accessibility_label(self.t("editor:preamp.showGain"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.show_preamp = true;
-                            this.settings.show_preamp = Some(true);
-                            this.persist_settings(cx);
-                            this.sync_preamp_controls(window, cx);
-                            cx.notify();
-                        }))
-                        .child(
-                            Icon::new(AssetIcon::ChevronDown)
-                                .with_size(px(16.))
-                                .text_color(muted),
-                        ),
-                );
-        }
+                .border_color(design::input_border())
+                .px(px(6.))
+                .py(px(1.))
+                .text_size(px(10.))
+                .font_medium()
+                .line_height(relative(1.4))
+                .text_color(muted)
+                .child(label)
+        };
+        let value_chip = div()
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_size(px(TYPE_LABEL))
+            .text_color(foreground)
+            .child(value_text);
 
-        v_flex()
+        let card = v_flex()
             .w_full()
-            .min_h(px(56.))
             .flex_shrink_0()
-            .py(px(8.))
-            .px(px(16.))
-            .flex_row()
-            .items_center()
-            .gap(px(24.))
             .rounded(px(10.))
             .border_1()
             .border_color(design::border())
             .bg(design::card())
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_semibold()
-                            .text_color(foreground)
-                            .child(self.t("editor:preamp.title")),
-                    )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap(px(4.))
-                            .child(self.number_stepper(
-                                NumField::Preamp,
-                                self.t("editor:preamp.gain").to_string(),
-                                self.peq.global_gain,
-                                self.preamp_range().0,
-                                self.preamp_range().1,
-                                cx,
-                            ))
-                            .child(
-                                div()
-                                    .font_family(cx.theme().mono_font_family.clone())
-                                    .text_size(px(TYPE_CAPTION))
-                                    .text_color(muted)
-                                    .child("dB"),
-                            ),
-                    ),
-            )
-            .child(
-                self.slider_with_zero(
-                    &self.preamp_slider,
-                    self.t("editor:preamp.gain").to_string(),
-                    true,
-                    {
-                        let (min, max) = self.preamp_range();
-                        ((0.0 - min) / (max - min)) as f32
-                    },
-                    cx,
-                )
-                .flex_1(),
-            )
-            .child(
-                Button::new("preamp-hide")
+            .py(px(4.))
+            .px(px(8.));
+
+        if !self.show_preamp {
+            let show_label = self.t("editor:preamp.showGain");
+            return card.child(
+                Button::new("preamp-show")
                     .ghost()
-                    .h(px(28.))
-                    .w(px(28.))
-                    .p(px(0.))
-                    .rounded(px(6.))
-                    .flex_shrink_0()
-                    .accessibility_label(self.t("editor:preamp.hideGain"))
-                    .on_click(cx.listener(|this, _, _window, cx| {
-                        this.show_preamp = false;
-                        this.settings.show_preamp = Some(false);
+                    .w_full()
+                    .h(px(44.))
+                    .px(px(8.))
+                    .rounded(px(8.))
+                    .accessibility_label(show_label)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.show_preamp = true;
+                        this.settings.show_preamp = Some(true);
                         this.persist_settings(cx);
-                        this.apply_auto_preamp();
-                        this.recompute(cx);
+                        this.sync_preamp_controls(window, cx);
                         cx.notify();
                     }))
                     .child(
-                        Icon::new(AssetIcon::ChevronUp)
-                            .with_size(px(16.))
-                            .text_color(muted),
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_LABEL))
+                                    .font_semibold()
+                                    .text_color(foreground)
+                                    .child(self.t("editor:preamp.title")),
+                            )
+                            .child(value_chip)
+                            .child(mode_badge(self.t("editor:preamp.auto")))
+                            .child(div().flex_1())
+                            .child(
+                                Icon::new(AssetIcon::ChevronDown)
+                                    .with_size(px(16.))
+                                    .text_color(muted),
+                            ),
                     ),
-            )
+            );
+        }
+
+        let hide_label = self.t("editor:preamp.hideGain");
+        card.child(
+            Button::new("preamp-hide")
+                .ghost()
+                .w_full()
+                .h(px(36.))
+                .px(px(8.))
+                .rounded(px(8.))
+                .accessibility_label(hide_label)
+                .on_click(cx.listener(|this, _, _window, cx| {
+                    this.show_preamp = false;
+                    this.settings.show_preamp = Some(false);
+                    this.persist_settings(cx);
+                    this.apply_auto_preamp();
+                    this.recompute(cx);
+                    cx.notify();
+                }))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(
+                            div()
+                                .text_size(px(TYPE_LABEL))
+                                .font_semibold()
+                                .text_color(foreground)
+                                .child(self.t("editor:preamp.title")),
+                        )
+                        .child(value_chip)
+                        .child(mode_badge(self.t("editor:preamp.manual")))
+                        .child(div().flex_1())
+                        .child(
+                            Icon::new(AssetIcon::ChevronUp)
+                                .with_size(px(16.))
+                                .text_color(muted),
+                        ),
+                ),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap(px(16.))
+                .px(px(8.))
+                .pb(px(8.))
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .child(self.number_stepper(
+                            NumField::Preamp,
+                            self.t("editor:preamp.gain").to_string(),
+                            gain,
+                            self.preamp_range().0,
+                            self.preamp_range().1,
+                            cx,
+                        ))
+                        .child(
+                            div()
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .text_size(px(TYPE_CAPTION))
+                                .text_color(muted)
+                                .child("dB"),
+                        ),
+                )
+                .child(
+                    self.slider_with_zero(
+                        &self.preamp_slider,
+                        self.t("editor:preamp.gain").to_string(),
+                        true,
+                        {
+                            let (min, max) = self.preamp_range();
+                            ((0.0 - min) / (max - min)) as f32
+                        },
+                        cx,
+                    )
+                    .flex_1(),
+                ),
+        )
     }
 
     fn render_bands_card(&self, cx: &mut Context<Self>) -> Div {
