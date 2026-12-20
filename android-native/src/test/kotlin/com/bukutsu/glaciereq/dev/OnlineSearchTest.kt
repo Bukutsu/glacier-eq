@@ -122,4 +122,27 @@ class OnlineSearchTest {
         assertEquals("Src2", second.brand)
         assertNull(second.price)
     }
+
+    @Test fun databaseValidationKeepsOnlyUsableMeasurements() {
+        val database = JSONObject()
+            .put("meta", JSONObject().put("frequencies", JSONArray(listOf(20, 100, 1000, 20000))))
+            .put(
+                "curves",
+                JSONObject()
+                    .put("Good::Brand Good", JSONObject().put("d", JSONArray(listOf(0, 1, 2, 3))))
+                    .put("Short::Brand Short", JSONObject().put("d", JSONArray(listOf(0, 1))))
+                    .put("NoSeparator", JSONObject().put("d", JSONArray(listOf(0, 1, 2, 3))))
+                    .put("Bad::Brand Bad", JSONObject().put("d", JSONArray(listOf(0, "x", 2, 3)))),
+            )
+        val devices = parseOnlineDatabase(database)
+        assertEquals(listOf("Good::Brand Good"), devices.map { it.id })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun databaseRejectsAnUnusableFrequencyAxis() {
+        val database = JSONObject()
+            .put("meta", JSONObject().put("frequencies", JSONArray(listOf(1000, 100))))
+            .put("curves", JSONObject())
+        parseOnlineDatabase(database)
+    }
 }

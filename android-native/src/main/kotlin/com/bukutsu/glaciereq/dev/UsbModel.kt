@@ -146,7 +146,7 @@ internal class UsbModel @JvmOverloads constructor(
     }
 
     fun connect(dac: Dac) {
-        if (current != null || !dac.hardwareEq || dac.simulated || cleared) return
+        if (current != null || dac.simulated || cleared) return
         notice = ""
         val session = Connection(dac, ++nextId)
         current = session
@@ -301,6 +301,15 @@ internal class UsbModel @JvmOverloads constructor(
         // Let the device settle after claim (the original app had a JS
         // round-trip here); an immediate first write can stall on some DACs.
         Thread.sleep(250)
+        // A device without a hardware EQ (for example a controls-only
+        // Dawn Pro) still connects: its volume, filters and tone controls
+        // are the point, and reading an EQ from it would fail.
+        if (!session.dac.hardwareEq) {
+            main.post {
+                if (current === session) session.status = "Connected. This device has no hardware EQ."
+            }
+            return@run
+        }
         if (AppStores.settingsOrNull()?.autoRead == false) {
             main.post {
                 if (current === session) session.status = "Connected. Tap Read EQ to load its settings."

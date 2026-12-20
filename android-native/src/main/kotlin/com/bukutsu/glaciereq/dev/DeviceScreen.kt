@@ -124,10 +124,8 @@ private fun DisconnectedDevices(usb: UsbModel, onOpenCatalog: () -> Unit = {}) {
                     )
                 },
                 trailingContent = {
-                    if (dac.hardwareEq) {
-                        Button(onClick = { usb.connect(dac) },
-                            modifier = Modifier.heightIn(min = 48.dp)) { Text(appString(R.string.connect)) }
-                    }
+                    Button(onClick = { usb.connect(dac) },
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text(appString(R.string.connect)) }
                 },
                 colors = transparent,
             )

@@ -389,8 +389,8 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_autoEq<'local>(
         let bands = usize::try_from(bands).map_err(|_| "Invalid band count")?;
         let steps = usize::try_from(steps).map_err(|_| "Invalid step count")?;
         let fs = sample_rate as f32;
-        let peq = if vid == 0 {
-            run_autoeq_with_target(
+        let (peq, warnings) = if vid == 0 {
+            let peq = run_autoeq_with_target(
                 &measurement,
                 &target,
                 bands,
@@ -398,10 +398,11 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_autoEq<'local>(
                 &smooth,
                 fs,
                 AutoEqTarget::capabilities(None),
-            )
+            )?;
+            (peq, Vec::new())
         } else {
             let profile = profile_for(env, vid, pid, &product)?.ok_or("Unknown USB device")?;
-            run_autoeq_with_target(
+            let mut peq = run_autoeq_with_target(
                 &measurement,
                 &target,
                 bands,
@@ -409,9 +410,15 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_autoEq<'local>(
                 &smooth,
                 fs,
                 AutoEqTarget::device(&profile.caps, profile.protocol),
-            )
-        }?;
-        Ok(serde_json::to_string(&peq).map_err(|e| e.to_string())?)
+            )?;
+            // Same final normalization as the desktop command: the fit is
+            // expressed on the device's real limits and the adjustments are
+            // reported instead of silently dropped.
+            let warnings = peq.clamp_to_capabilities(&profile.caps);
+            (peq, warnings)
+        };
+        let result = serde_json::json!({ "eq": peq, "warnings": warnings });
+        Ok(result.to_string())
     })
 }
 

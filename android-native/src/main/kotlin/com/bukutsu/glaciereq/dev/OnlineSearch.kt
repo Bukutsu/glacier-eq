@@ -174,20 +174,40 @@ internal fun pickLabel(quality: MeasurementQuality): String = when {
 /** Parse a downloaded curves.json into the searchable device index, best-ranked first per model. */
 internal fun parseOnlineDatabase(database: JSONObject): List<OnlineDevice> {
     val frequenciesArray = database.getJSONObject("meta").getJSONArray("frequencies")
-    val frequencies = List(frequenciesArray.length()) { frequenciesArray.getDouble(it) }
+    require(frequenciesArray.length() in 2..100_000) { "Unusable frequency axis" }
+    val frequencies = List(frequenciesArray.length()) { index ->
+        frequenciesArray.optDouble(index).also { value ->
+            require(value.isFinite() && value in 20.0..20_000.0) { "Unusable frequency axis" }
+        }
+    }
+    require(frequencies.zipWithNext().all { (a, b) -> b > a }) { "Unusable frequency axis" }
     val curvesObject = database.getJSONObject("curves")
     val curves = mutableMapOf<String, List<Double>>()
+    var skipped = 0
     val ids = curvesObject.keys()
     while (ids.hasNext()) {
         val id = ids.next()
-        val values = curvesObject.getJSONObject(id).getJSONArray("d")
-        curves[id] = List(values.length()) { values.getDouble(it) }
+        // Usable ids are "source::name" and reach the UI as the display name.
+        val separator = id.indexOf("::")
+        val entry = curvesObject.optJSONObject(id)
+        val values = entry?.optJSONArray("d")
+        val usable = id.length <= 1024 && separator > 0 && separator + 2 < id.length &&
+            values != null && values.length() == frequencies.size &&
+            (0 until values.length()).all { values.optDouble(it).isFinite() }
+        if (!usable) {
+            skipped++
+            continue
+        }
+        curves[id] = List(values!!.length()) { values.optDouble(it) }
+    }
+    if (skipped > 0) {
+        AppStores.log("info", "online", "Skipped " + skipped + " unusable measurement(s) in the database")
     }
     val quality = rankMeasurements(frequencies, curves)
     val devices = curves.keys.map { id ->
         val separator = id.indexOf("::")
-        val source = if (separator > 0) id.slice(0 until separator) else ""
-        val fullName = if (separator > 0) id.substring(separator + 2) else id
+        val source = id.slice(0 until separator)
+        val fullName = id.substring(separator + 2)
         val firstSpace = fullName.indexOf(' ')
         val brand = if (firstSpace > 0) fullName.substring(0, firstSpace) else source
         val name = if (firstSpace > 0) fullName.substring(firstSpace + 1) else fullName
@@ -196,13 +216,13 @@ internal fun parseOnlineDatabase(database: JSONObject): List<OnlineDevice> {
             id = id,
             brand = brand,
             name = name,
-            price = if (priceValue is Number) priceValue.toDouble() else null,
+            price = (priceValue as? Number)?.toDouble()?.takeIf { it.isFinite() },
             source = source,
             quality = quality[id],
         )
     }
     return devices.sortedWith(
-        compareBy<OnlineDevice> { "${it.brand} ${it.name}".lowercase() }
+        compareBy<OnlineDevice> { (it.brand + " " + it.name).lowercase() }
             .thenBy { it.quality?.rank ?: Int.MAX_VALUE }
             .thenBy { it.source },
     )

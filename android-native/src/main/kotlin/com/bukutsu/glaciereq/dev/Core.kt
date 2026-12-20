@@ -255,7 +255,7 @@ internal class Core {
                 pointsJson(measurement), pointsJson(target), bands, steps, smooth, sampleRate,
             ),
         )
-        return Reading(JSONObject(text).put("warnings", JSONArray()))
+        return Reading(JSONObject(text))
     }
 
     fun parseCurvePoints(text: String): List<Pair<Double, Double>> {

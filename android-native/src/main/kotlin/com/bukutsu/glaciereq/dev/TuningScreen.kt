@@ -65,6 +65,9 @@ import kotlin.math.log10
 private const val ONLINE_DB_URL =
     "https://raw.githubusercontent.com/PEQHUB/Squig-Rank/main/public/data/curves.json"
 
+// Same ceiling as the original app.
+private const val ONLINE_DB_MAX_BYTES = 64L * 1024 * 1024
+
 private fun normalizeAt1k(points: List<Pair<Double, Double>>): List<Pair<Double, Double>> {
     if (points.size < 2) return points
     var reference = points.first().second
@@ -138,6 +141,9 @@ internal fun TuningScreen(
                             if (count == -1) break
                             out.write(buffer, 0, count)
                             downloadedBytes += count
+                            check(downloadedBytes <= ONLINE_DB_MAX_BYTES) {
+                                "The database is larger than 64 MB"
+                            }
                             if (total != null) {
                                 val percent = downloadedBytes.toFloat() / total
                                 withContext(Dispatchers.Main) { downloadPercent = percent }
@@ -145,11 +151,13 @@ internal fun TuningScreen(
                         }
                     }
                 }
+                val parsed = parseOnlineDatabase(JSONObject(tmp.readText()))
+                check(parsed.isNotEmpty()) { "The database contains no usable measurements" }
                 if (!tmp.renameTo(target)) {
                     tmp.copyTo(target, overwrite = true)
                     tmp.delete()
                 }
-                JSONObject(target.readText()).getJSONObject("curves").length()
+                parsed.size
             }
             withContext(Dispatchers.Main) {
                 onlineBusy = false
@@ -184,7 +192,9 @@ internal fun TuningScreen(
             editor.onlineFrequencies = freqs
         }.onFailure {
             editor.onlineDevices = emptyList()
-            onlineMessage = "Could not load the search index: ${it.message}"
+            runCatching { File(context.filesDir, "curves.json").delete() }
+            onlineReady = false
+            onlineMessage = "The saved database was unreadable and was removed. Download it again. (" + it.message + ")"
         }
     }
 

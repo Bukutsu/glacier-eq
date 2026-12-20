@@ -277,8 +277,15 @@ internal fun DeviceControlsSection(
                     session,
                     JSONObject().put("command", "ja11_control").put("control", control).put("value", value),
                 ) { outcome ->
-                    outcomeInt(outcome)?.let { ja11Values = ja11Values + (control to it) }
-                        ?: run { ja11Values = ja11Values + (control to value) }
+                    val readback = outcomeInt(outcome)
+                    if (readback != null) {
+                        ja11Values = ja11Values + (control to readback)
+                    } else {
+                        // No readback means the change was not verified; the
+                        // original reports it instead of showing the wish.
+                        session.controlMessage =
+                            "Did not verify " + control + " = " + value + ". It may not have applied."
+                    }
                 }
             }
             "cayin" -> CayinControls(usb, session, cayinValues) { control, value ->

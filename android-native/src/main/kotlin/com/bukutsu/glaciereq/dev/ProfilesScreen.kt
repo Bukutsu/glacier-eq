@@ -85,6 +85,10 @@ internal fun ProfilesScreen(
     }
 
     fun saveCurrentProfile(name: String) {
+        if (name.equals("Flat", ignoreCase = true)) {
+            editor.updateMessage("Flat is the built-in flat profile; choose another name.")
+            return
+        }
         val saved = store.save(name, editor.toJson())
         reload()
         editor.markSaved(saved.name)
@@ -95,11 +99,16 @@ internal fun ProfilesScreen(
         scope.launch(Dispatchers.IO) {
             val parsed = runCatching { AppStores.core.parseAutoEqText(text) }
             withContext(Dispatchers.Main) {
-                parsed.onSuccess { (reading, name, _) ->
+                parsed.onSuccess { (reading, name, warnings) ->
+                    // Like the original: an import lands in the editor as an
+                    // unsaved EQ, so it can be reviewed, renamed and saved
+                    // deliberately instead of silently replacing a profile.
                     val profileName = name?.takeIf { it.isNotBlank() } ?: "Imported EQ"
-                    store.save(profileName, bandsToJson(reading.bands, reading.preampTenths).toString())
-                    reload()
-                    editor.updateMessage("Imported profile $profileName.")
+                    editor.load(reading.bands, reading.preampTenths, profileName)
+                    editor.updateMessage(
+                        "Imported " + profileName + " into the editor." +
+                            if (warnings.isEmpty()) "" else " " + warnings.joinToString(" "),
+                    )
                 }.onFailure { editor.updateMessage("Could not import EQ: ${it.message}") }
             }
         }

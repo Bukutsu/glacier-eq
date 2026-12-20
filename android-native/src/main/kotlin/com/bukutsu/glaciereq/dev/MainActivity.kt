@@ -562,7 +562,9 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             onDismiss = { profileDialog = false },
             onConfirm = { name ->
                 profileDialog = false
-                if (AppStores.profiles().exists(name)) {
+                if (name.equals("Flat", ignoreCase = true)) {
+                    editor.updateMessage("Flat is the built-in flat profile; choose another name.")
+                } else if (AppStores.profiles().exists(name)) {
                     pendingProfileSave = name
                 } else {
                     val saved = AppStores.profiles().save(name, editor.toJson())
