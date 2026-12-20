@@ -20,6 +20,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   theme: readBootTheme() ?? "tokyo-night",
   snap_to_iso_frequencies: true,
   floating_graph_preview: true,
+  auto_preamp: true,
 };
 
 export function useAppSettings(showToast: StatusReporter) {

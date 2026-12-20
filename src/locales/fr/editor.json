@@ -28,7 +28,9 @@
   },
   "preamp": {
     "title": "Préampli",
-    "gain": "Gain du préampli"
+    "gain": "Gain du préampli",
+    "auto": "Auto",
+    "autoPreamp": "Préampli automatique"
   },
   "debug": {
     "warning": "Avertissement de suppression automatique des modifications d’égalisation",

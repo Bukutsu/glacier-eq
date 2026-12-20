@@ -28,7 +28,9 @@
   },
   "preamp": {
     "title": "Preamplificación",
-    "gain": "Ganancia de preamplificación"
+    "gain": "Ganancia de preamplificación",
+    "auto": "Automático",
+    "autoPreamp": "Preamplificación automática"
   },
   "debug": {
     "warning": "Advertencia de descarte automático de EQ",

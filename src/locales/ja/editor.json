@@ -28,7 +28,9 @@
   },
   "preamp": {
     "title": "プリアンプ",
-    "gain": "プリアンプゲイン"
+    "gain": "プリアンプゲイン",
+    "auto": "自動",
+    "autoPreamp": "プリアンプ自動"
   },
   "debug": {
     "warning": "EQ自動破棄の警告",
