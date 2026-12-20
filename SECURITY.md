@@ -1,7 +1,8 @@
 # Security policy
 
-Glacier EQ communicates with USB DACs over HID. It makes network requests only
-when you use the optional online measurement database.
+Glacier EQ communicates with USB DACs over HID. It makes external network
+requests only for the optional online measurement database and, in released
+desktop builds that support it, checking for and downloading app updates.
 
 ## Reporting a vulnerability
 

@@ -67,8 +67,9 @@ npm run verify
 npm run verify:rust
 ```
 
-`npm run verify` builds WASM before checking translations, TypeScript, and the
-E2E tests, so it also works without the gitignored `src/wasm_pkg`. Standalone
+`npm run verify` builds WASM before checking translations, TypeScript, unit
+tests, and the E2E tests, so it also works without the gitignored
+`src/wasm_pkg`. Standalone
 `npm run typecheck` needs `npm run wasm:build` first; rebuild after changing the
 Rust WASM API.
 
@@ -133,9 +134,10 @@ the NDK version directory, not the SDK root.
 
 Run `npm run android:doctor` to inspect the environment, then
 `npm run android:dev` with a device or emulator connected.
-`npm run android:apk` builds a debug APK. The Android scripts prepare the
-generated Gradle project for you; do not commit it. Release APK builds also
-require the signing overlay and keystore described in the release workflow.
+`npm run android:apk` builds a debug APK. The Android scripts update the
+checked-in Gradle project and apply the native overlays; do not commit build
+outputs, generated API files, or signing files. Release APK builds also require
+the signing overlay and keystore described in the release workflow.
 
 Before an Android release, record which checks ran on an emulator and which
 ran on a physical phone. Use a spare DAC and safe listening levels for write
@@ -184,13 +186,12 @@ For layout changes, check:
 - 1340 × 800 desktop with a fine pointer.
 
 Use the dummy DAC to check connected, disconnected, and busy states, plus
-expanded disclosures and scrolling. Render tests check markup; they do not
-prove that browser layout or native WebView rendering is correct.
+expanded disclosures and scrolling. Automated tests do not prove that browser
+layout or native WebView rendering is correct.
 
 When adding a theme, run both verification commands. Web settings validation
-uses the UI theme list directly. Tests check web parsing for every UI option
-and compare native validation with the actual UI list; a theme must survive
-saving and loading on both runtimes.
+uses the UI theme list directly, and native validation keeps its own list.
+Check that the theme survives saving and loading on both runtimes.
 
 ## Device and editor regressions
 
@@ -211,6 +212,6 @@ saving and loading on both runtimes.
 
 ## Code style
 
-- TypeScript: use strict mode, type-only imports, and `unknown` at external boundaries. `npm run typecheck` also checks tests.
+- TypeScript: use strict mode, type-only imports, and `unknown` at external boundaries. `npm run typecheck` checks the web and desktop app sources.
 - CSS: use sharp corners (`border-radius: 0`). Add rounded corners only when the platform requires them, such as `pointer: coarse` thumb controls.
 - Rust: follow the existing patterns in the crate being changed.

@@ -30,6 +30,9 @@
     "title": "Preamp",
     "gain": "Preamp gain",
     "auto": "Auto",
+    "showGain": "Show preamp gain",
+    "hideGain": "Hide preamp gain",
+    "manual": "Manual",
     "autoPreamp": "Auto preamp"
   },
   "debug": {

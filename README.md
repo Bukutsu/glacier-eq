@@ -25,12 +25,12 @@ If you try an untested device, [let us know how it goes](https://github.com/Buku
 
 For a DAC with EQ support:
 
-1. Choose **Connect DAC** and pick your device.
+1. Choose **Connect DAC**. If more than one DAC is connected, pick your device.
 2. **Read from DAC** loads its current EQ. To generate a new EQ from a headphone measurement and target curve, open **Tuning**. AutoEQ uses the filter types and limits your DAC supports.
 3. Adjust the filters and choose **Write to DAC** when you're ready to save. On mobile, use **Save to DAC**.
 
 Loading a profile changes the editor. Write it to the DAC to save it, or use
-**Use on DAC** on mobile to load and save in one step.
+the profile's **Save to DAC** action to load and save it in one step.
 
 On DACs that support temporary EQ, you can listen without saving. Hold **A/B**
 to switch the filters off, then release it to restore them.

@@ -45,6 +45,7 @@
     "linux": {
       "appimage": {
         "files": {
+          "usr/share/applications/Glacier-EQ.desktop": "../desktop/glacier-eq.desktop",
           "usr/share/metainfo/com.bukutsu.glaciereq.metainfo.xml": "../desktop/com.bukutsu.glaciereq.metainfo.xml"
         }
       }
