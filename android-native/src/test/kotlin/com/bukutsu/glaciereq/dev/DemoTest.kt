@@ -24,4 +24,14 @@ class DemoTest {
             assertNull(Parameter.Gain.parse(input))
         }
     }
+
+    @Test fun defaultBandFrequenciesMatchTheOriginalApp() {
+        // peq.ts: spread tables for 5 and 8 bands, the 10-band ISO defaults
+        // otherwise, and 1000 Hz past the end of the table.
+        assertEquals(listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000),
+            (0 until 10).map { defaultBandFreq(it, 10) })
+        assertEquals(listOf(63, 250, 1000, 4000, 12500), (0 until 5).map { defaultBandFreq(it, 5) })
+        assertEquals(listOf(31, 80, 200, 500, 1250, 3150, 8000, 16000), (0 until 8).map { defaultBandFreq(it, 8) })
+        assertEquals(1000, defaultBandFreq(12, 10))
+    }
 }

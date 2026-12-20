@@ -152,7 +152,22 @@ internal fun EqScreen(
     val band = editor.bands[selected]
     val maxBands = dac?.numBands ?: 10
 
+    /** Re-enables the first disabled band like the original, else appends. */
     fun addBand() {
+        val index = editor.bands.indexOfFirst { !it.enabled }
+        if (index >= 0) {
+            val band = editor.bands[index]
+            // An untuned band gets the device's spread starting frequency;
+            // a band with real settings keeps them.
+            val hz = if (band.tenthsDb == 0) {
+                defaultBandFreq(index, maxBands).coerceIn(dac?.frequency ?: (20..20000))
+            } else {
+                band.hz
+            }
+            editor.editBand(index, band.copy(enabled = true, hz = hz))
+            editor.select(index)
+            return
+        }
         if (editor.bands.size >= maxBands) return
         val nextHz = defaultBandFreq(editor.bands.size, maxBands)
             .coerceIn(dac?.frequency ?: (20..20000))

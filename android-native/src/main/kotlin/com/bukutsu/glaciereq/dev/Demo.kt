@@ -71,7 +71,7 @@ internal fun defaultBandFreq(index: Int, numBands: Int): Int {
     val spread = when (numBands) {
         5 -> listOf(63, 250, 1000, 4000, 12500)
         8 -> listOf(31, 80, 200, 500, 1250, 3150, 8000, 16000)
-        else -> isoFrequencies
+        else -> listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
     }
     return spread.getOrElse(index) { 1000 }
 }
