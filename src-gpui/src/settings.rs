@@ -662,10 +662,40 @@ fn pkexec_missing_error() -> String {
 #[cfg(target_os = "linux")]
 fn run_privileged(script: &str) -> Result<(), String> {
     let pkexec = find_pkexec().ok_or_else(pkexec_missing_error)?;
-    let output = std::process::Command::new(pkexec)
+    // Tauri's helper times out after 120s; a hung polkit prompt must not
+    // pin a background task forever.
+    const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+    let mut child = std::process::Command::new(pkexec)
         .args(["sh", "-c", script])
-        .output()
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .map_err(|error| format!("Failed to launch privileged helper: {error}"))?;
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    let status = loop {
+        match child
+            .try_wait()
+            .map_err(|error| format!("Failed to wait for privileged helper: {error}"))?
+        {
+            Some(status) => break status,
+            None if std::time::Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("Authorization timed out. No changes were made.".into());
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
+    };
+    let mut stderr = String::new();
+    if let Some(mut pipe) = child.stderr.take() {
+        use std::io::Read as _;
+        let _ = pipe.read_to_string(&mut stderr);
+    }
+    let output = std::process::Output {
+        status,
+        stdout: Vec::new(),
+        stderr: stderr.into_bytes(),
+    };
     if output.status.success() {
         return Ok(());
     }
