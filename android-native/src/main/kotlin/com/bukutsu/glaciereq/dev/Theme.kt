@@ -1,6 +1,7 @@
 package com.bukutsu.glaciereq.dev
 
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -232,6 +233,115 @@ internal fun curvePalette(theme: String, scheme: ColorScheme): List<Color> {
     }
 }
 
+/**
+ * Android publishes the wallpaper palette as fixed tone steps per color
+ * family. Mapping those tones onto M3 roles ourselves keeps the app on
+ * exactly the palette the device shows: dynamicDarkColorScheme has been
+ * observed returning a different scheme (blue) than the accent resources
+ * it reads (green) on One UI, and this way what we log is what we draw.
+ */
+private val toneSteps = intArrayOf(100, 99, 95, 90, 80, 70, 60, 50, 40, 30, 20, 10, 0)
+
+@RequiresApi(31)
+private val accent1 = intArrayOf(
+    android.R.color.system_accent1_0, android.R.color.system_accent1_10, android.R.color.system_accent1_50,
+    android.R.color.system_accent1_100, android.R.color.system_accent1_200, android.R.color.system_accent1_300,
+    android.R.color.system_accent1_400, android.R.color.system_accent1_500, android.R.color.system_accent1_600,
+    android.R.color.system_accent1_700, android.R.color.system_accent1_800, android.R.color.system_accent1_900,
+    android.R.color.system_accent1_1000,
+)
+
+@RequiresApi(31)
+private val accent2 = intArrayOf(
+    android.R.color.system_accent2_0, android.R.color.system_accent2_10, android.R.color.system_accent2_50,
+    android.R.color.system_accent2_100, android.R.color.system_accent2_200, android.R.color.system_accent2_300,
+    android.R.color.system_accent2_400, android.R.color.system_accent2_500, android.R.color.system_accent2_600,
+    android.R.color.system_accent2_700, android.R.color.system_accent2_800, android.R.color.system_accent2_900,
+    android.R.color.system_accent2_1000,
+)
+
+@RequiresApi(31)
+private val accent3 = intArrayOf(
+    android.R.color.system_accent3_0, android.R.color.system_accent3_10, android.R.color.system_accent3_50,
+    android.R.color.system_accent3_100, android.R.color.system_accent3_200, android.R.color.system_accent3_300,
+    android.R.color.system_accent3_400, android.R.color.system_accent3_500, android.R.color.system_accent3_600,
+    android.R.color.system_accent3_700, android.R.color.system_accent3_800, android.R.color.system_accent3_900,
+    android.R.color.system_accent3_1000,
+)
+
+@RequiresApi(31)
+private val neutral1 = intArrayOf(
+    android.R.color.system_neutral1_0, android.R.color.system_neutral1_10, android.R.color.system_neutral1_50,
+    android.R.color.system_neutral1_100, android.R.color.system_neutral1_200, android.R.color.system_neutral1_300,
+    android.R.color.system_neutral1_400, android.R.color.system_neutral1_500, android.R.color.system_neutral1_600,
+    android.R.color.system_neutral1_700, android.R.color.system_neutral1_800, android.R.color.system_neutral1_900,
+    android.R.color.system_neutral1_1000,
+)
+
+@RequiresApi(31)
+private val neutral2 = intArrayOf(
+    android.R.color.system_neutral2_0, android.R.color.system_neutral2_10, android.R.color.system_neutral2_50,
+    android.R.color.system_neutral2_100, android.R.color.system_neutral2_200, android.R.color.system_neutral2_300,
+    android.R.color.system_neutral2_400, android.R.color.system_neutral2_500, android.R.color.system_neutral2_600,
+    android.R.color.system_neutral2_700, android.R.color.system_neutral2_800, android.R.color.system_neutral2_900,
+    android.R.color.system_neutral2_1000,
+)
+
+/** One tone of a family; steps between published tones are interpolated. */
+private fun tone(context: android.content.Context, family: IntArray, tone: Int): Color {
+    for (index in 1 until family.size) {
+        val high = toneSteps[index - 1]
+        val low = toneSteps[index]
+        if (tone <= high && tone >= low) {
+            val upper = Color(context.getColor(family[index - 1]))
+            val lower = Color(context.getColor(family[index]))
+            val fraction = if (high == low) 0f else (high - tone).toFloat() / (high - low)
+            return lerp(upper, lower, fraction)
+        }
+    }
+    return Color(context.getColor(family.last()))
+}
+
+/** M3 scheme built from the device's published wallpaper palette. */
+@RequiresApi(31)
+internal fun systemScheme(context: android.content.Context, dark: Boolean): ColorScheme {
+    fun a1(tone: Int) = tone(context, accent1, tone)
+    fun a2(tone: Int) = tone(context, accent2, tone)
+    fun a3(tone: Int) = tone(context, accent3, tone)
+    fun n1(tone: Int) = tone(context, neutral1, tone)
+    fun n2(tone: Int) = tone(context, neutral2, tone)
+    val surfaceTint = if (dark) a1(80) else a1(40)
+    return if (dark) darkColorScheme(
+        primary = a1(80), onPrimary = a1(20), primaryContainer = a1(30),
+        onPrimaryContainer = a1(90), inversePrimary = a1(40),
+        secondary = a2(80), onSecondary = a2(20), secondaryContainer = a2(30), onSecondaryContainer = a2(90),
+        tertiary = a3(80), onTertiary = a3(20), tertiaryContainer = a3(30), onTertiaryContainer = a3(90),
+        background = n1(6), onBackground = n1(90), surface = n1(6), onSurface = n1(90),
+        surfaceVariant = n2(30), onSurfaceVariant = n2(80), surfaceTint = surfaceTint,
+        inverseSurface = n1(90), inverseOnSurface = n1(20),
+        outline = n2(60), outlineVariant = n2(30),
+        surfaceBright = n1(24), surfaceDim = n1(6),
+        surfaceContainerLowest = n1(4), surfaceContainerLow = n1(10), surfaceContainer = n1(12),
+        surfaceContainerHigh = n1(17), surfaceContainerHighest = n1(22),
+        error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
+        errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
+    ) else lightColorScheme(
+        primary = a1(40), onPrimary = a1(100), primaryContainer = a1(90),
+        onPrimaryContainer = a1(10), inversePrimary = a1(80),
+        secondary = a2(40), onSecondary = a2(100), secondaryContainer = a2(90), onSecondaryContainer = a2(10),
+        tertiary = a3(40), onTertiary = a3(100), tertiaryContainer = a3(90), onTertiaryContainer = a3(10),
+        background = n1(98), onBackground = n1(10), surface = n1(98), onSurface = n1(10),
+        surfaceVariant = n2(90), onSurfaceVariant = n2(30), surfaceTint = surfaceTint,
+        inverseSurface = n1(20), inverseOnSurface = n1(95),
+        outline = n2(50), outlineVariant = n2(80),
+        surfaceBright = n1(98), surfaceDim = n1(87),
+        surfaceContainerLowest = n1(100), surfaceContainerLow = n1(96), surfaceContainer = n1(94),
+        surfaceContainerHigh = n1(92), surfaceContainerHighest = n1(90),
+        error = Color(0xFFB3261E), onError = Color(0xFFFFFFFF),
+        errorContainer = Color(0xFFF9DEDC), onErrorContainer = Color(0xFF410E0B),
+    )
+}
+
 @Composable
 internal fun glacierScheme(theme: String): ColorScheme {
     val systemDark = isSystemInDarkTheme()
@@ -239,7 +349,7 @@ internal fun glacierScheme(theme: String): ColorScheme {
         "system" -> {
             val context = LocalContext.current
             if (Build.VERSION.SDK_INT >= 31) {
-                if (systemDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                systemScheme(context, systemDark)
             } else desktopPalette(if (systemDark) tokyoNight else tokyoNightDay)
         }
         "auto" -> desktopPalette(if (systemDark) tokyoNight else tokyoNightDay)

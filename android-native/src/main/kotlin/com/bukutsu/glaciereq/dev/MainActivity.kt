@@ -583,7 +583,10 @@ private fun themeDiagnostics(context: android.content.Context, theme: String, sc
         "tertiary=" + hex(scheme.tertiary),
     )
     if (android.os.Build.VERSION.SDK_INT >= 31) {
+        parts += "accent1_100=#%08X".format(context.getColor(android.R.color.system_accent1_100))
         parts += "accent1_500=#%08X".format(context.getColor(android.R.color.system_accent1_500))
+        parts += "accent1_800=#%08X".format(context.getColor(android.R.color.system_accent1_800))
+        parts += "neutral2_500=#%08X".format(context.getColor(android.R.color.system_neutral2_500))
         parts += "accent1_200=#%08X".format(context.getColor(android.R.color.system_accent1_200))
         parts += "neutral1_900=#%08X".format(context.getColor(android.R.color.system_neutral1_900))
     }
