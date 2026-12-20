@@ -796,7 +796,7 @@ impl GlacierApp {
         }
     }
 
-    pub fn new(window: &mut Window, settings: AppSettings, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, mut settings: AppSettings, cx: &mut Context<Self>) -> Self {
         crate::diagnostics::record(
             crate::diagnostics::Level::Info,
             "app",
@@ -943,6 +943,7 @@ impl GlacierApp {
                 .step(1.0)
                 .default_value(5.0)
         });
+        crate::legacy_import::migrate(&mut settings);
         let (draft_recovery, draft_last_value) = draft::load();
         let profiles = profiles_view::load_profile_list().unwrap_or_else(|error| {
             crate::diagnostics::record(

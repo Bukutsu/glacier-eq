@@ -27,6 +27,7 @@ fs2 = "0.4"
 hidapi = { version = "2.6.3", features = ["linux-native"], default-features = false }
 minisign-verify = "0.2"
 ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 
 [dev-dependencies]
 gpui-kit = { version = "1.0.0", default-features = false, features = ["gpui-pre", "component", "assets", "test-support"] }

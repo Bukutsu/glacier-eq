@@ -20,6 +20,9 @@ mod hardware;
 mod headless_tests;
 mod i18n;
 mod platform_fs;
+// Reads the Tauri webview's SQLite localStorage: desktop only.
+#[cfg(not(target_family = "wasm"))]
+mod legacy_import;
 mod online_db;
 mod settings;
 mod sim_device;
