@@ -190,7 +190,7 @@ internal fun DeviceControlsSection(
         }
     }
 
-    LaunchedEffect(session.id) { if (!dac.simulated) refresh() }
+    LaunchedEffect(session.id, session.opened) { if (session.opened && !dac.simulated) refresh() }
     LaunchedEffect(refreshSignal) { if (refreshSignal > 0 && !dac.simulated) refresh() }
     if (dac.simulated) {
         SimulatedControls(session)

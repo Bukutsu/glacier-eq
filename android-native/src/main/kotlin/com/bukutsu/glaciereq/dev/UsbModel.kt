@@ -31,6 +31,7 @@ internal class Connection(val dac: Dac, val id: Long) {
     var writing by mutableStateOf(false)
     var controlMessage by mutableStateOf("")
     var compareHeld by mutableStateOf(false)
+    var opened by mutableStateOf(false)
     var compareRestoreJson: String? = null
     var permissionToken: String? = null
     @Volatile var cancelled = false
@@ -214,6 +215,34 @@ internal class UsbModel @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Create the transport and claim its interface, retrying once with a
+     * fresh connection when the first claim fails (transient right after a
+     * permission grant or a previous app releasing the device).
+     */
+    private fun openHid(session: Connection, attached: UsbDevice, connection: android.hardware.usb.UsbDeviceConnection): HidDevice {
+        var hid = HidDevice(attached, connection, session.id) {
+            main.post { if (current === session) disconnect(session.lostMessage()) }
+        }
+        session.hid = hid
+        var result = hid.initialize()
+        if (result is HidResult.Error && result.message.contains("claim")) {
+            AppStores.log("info", "usb", "Claim failed once for ${session.dac.name}; reopening")
+            hid.closeConnection()
+            Thread.sleep(400)
+            val connection2 = checkNotNull(
+                checkNotNull(manager) { "USB host mode unavailable" }.openDevice(attached),
+            ) { "Cannot open USB device" }
+            hid = HidDevice(attached, connection2, session.id) {
+                main.post { if (current === session) disconnect(session.lostMessage()) }
+            }
+            session.hid = hid
+            result = hid.initialize()
+        }
+        result.checked()
+        return hid
+    }
+
     private fun open(session: Connection, requested: Boolean) = run(session) {
         val manager = checkNotNull(manager) { "USB host mode unavailable" }
         val usb = session.dac.usb ?: error("Simulated device has no USB connection")
@@ -224,8 +253,17 @@ internal class UsbModel @JvmOverloads constructor(
             val token = UUID.randomUUID().toString()
             // Immutable callback: trust only a fresh UsbManager permission check, never broadcast extras.
             val intent = Intent(permissionAction).setPackage(app.packageName).putExtra("token", token)
-            val callback = PendingIntent.getBroadcast(app, session.id.toInt(), intent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_CANCEL_CURRENT)
+            // Match the original plugin: on Android 12+ the USB permission
+            // PendingIntent must be mutable so the system can deliver the
+            // result reliably (some OEM builds mishandle immutable ones).
+            // The token extra still identifies our request; the grant itself
+            // is always re-checked via hasPermission below.
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val callback = PendingIntent.getBroadcast(app, token.hashCode(), intent, flags)
             main.post {
                 if (current === session) {
                     session.permissionToken = token
@@ -238,13 +276,10 @@ internal class UsbModel @JvmOverloads constructor(
         check(attached.productName.orEmpty() == session.dac.product) { "USB device changed. Scan again." }
         if (session.cancelled) return@run
         val connection = checkNotNull(manager.openDevice(attached)) { "Cannot open USB device" }
-        val hid = HidDevice(attached, connection, session.id) {
-            main.post { if (current === session) disconnect(session.lostMessage()) }
-        }
-        session.hid = hid
         if (session.cancelled) return@run
-        hid.initialize().checked()
+        val hid = openHid(session, attached, connection)
         hid.startReading().checked()
+        session.opened = true
         if (AppStores.settingsOrNull()?.autoRead == false) {
             main.post {
                 if (current === session) session.status = "Connected. Tap Read EQ to load its settings."
@@ -422,6 +457,7 @@ internal class UsbModel @JvmOverloads constructor(
         session: Connection, command: JSONObject, onOutcome: (String) -> Unit,
     ) {
         if (current !== session || session.cancelled) return
+        if (session.hid == null && session.simIo == null) return
         worker.execute {
             try {
                 val outcome = core.execute(session.dac, session.port(), command)
@@ -436,6 +472,7 @@ internal class UsbModel @JvmOverloads constructor(
         session: Connection, command: JSONObject, onOutcome: (JSONObject) -> Unit,
     ) {
         if (current !== session || session.cancelled) return
+        if (session.hid == null && session.simIo == null) return
         worker.execute {
             try {
                 val outcome = core.dawnCommand(session.dac, session.port(), command)
@@ -544,12 +581,9 @@ internal class UsbModel @JvmOverloads constructor(
                     val connection = checkNotNull(manager.openDevice(attached)) {
                         "Cannot open USB device"
                     }
-                    hid = HidDevice(attached, connection, session.id) {
-                        main.post { if (current === session) disconnect(session.lostMessage()) }
-                    }
-                    session.hid = hid
-                    hid.initialize().checked()
+                    hid = openHid(session, attached, connection)
                     hid.startReading().checked()
+                    session.opened = true
                     val reading = core.transact(dac, session.port(), null, -1)
                     main.post {
                         if (!cleared && current === session) {
