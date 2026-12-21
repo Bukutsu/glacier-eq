@@ -296,6 +296,12 @@ pub(super) struct DawnUiState {
     pub volume_draft: Option<i32>,
 }
 
+pub(super) struct Connection {
+    connected: bool,
+    generation: u64,
+    reconnecting: Option<ReconnectTarget>,
+}
+
 pub(super) struct DiagnosticsUiState {
     open: bool,
     filter: DiagFilter,
@@ -441,9 +447,7 @@ pub struct GlacierShell {
     real_devices: Vec<SimDevice>,
     device_paths: Vec<String>,
     selected_device: Option<String>,
-    connected: bool,
-    connection_generation: u64,
-    reconnecting: Option<ReconnectTarget>,
+    connection: Connection,
     hardware_busy: bool,
     last_pushed_peq: Option<PEQData>,
     firmware_version: Option<String>,
@@ -1024,9 +1028,11 @@ impl GlacierShell {
             real_devices,
             device_paths,
             selected_device,
-            connected: false,
-            connection_generation: 0,
-            reconnecting: None,
+            connection: Connection {
+                connected: false,
+                generation: 0,
+                reconnecting: None,
+            },
             hardware_busy: false,
             last_pushed_peq: None,
             firmware_version: None,
@@ -1955,13 +1961,13 @@ impl GlacierShell {
                 true
             }
             "r" => {
-                if self.connected && self.sim_hardware_eq() {
+                if self.connection.connected && self.sim_hardware_eq() {
                     self.request_sim_pull_from_header(window, cx);
                 }
                 true
             }
             "enter" if !editing_text => {
-                if self.connected && self.sim_hardware_eq() {
+                if self.connection.connected && self.sim_hardware_eq() {
                     self.request_sim_push(window, cx);
                 }
                 true
@@ -2501,8 +2507,8 @@ impl GlacierShell {
         self.confirm_binding = Some(ConfirmBinding {
             selected_device: self.selected_device.clone(),
             identity: self.selected_real_identity(),
-            generation: self.connection_generation,
-            connected: self.connected,
+            generation: self.connection.generation,
+            connected: self.connection.connected,
         });
         self.confirm_dialog = Some(state);
         cx.notify();
@@ -2527,7 +2533,9 @@ impl GlacierShell {
     }
 
     fn confirm_binding_matches(&self, binding: &ConfirmBinding) -> bool {
-        if !self.connected || !binding.connected || self.connection_generation != binding.generation
+        if !self.connection.connected
+            || !binding.connected
+            || self.connection.generation != binding.generation
         {
             return false;
         }
@@ -3721,39 +3729,41 @@ impl GlacierShell {
                             ),
                     ),
             )
-            .child(if self.connected && self.active_tab != ActiveTab::Device {
-                let disconnect_label = self.t("shell:actions.disconnect");
-                h_flex().items_center().gap(px(8.)).child(
-                    Button::new("config-disconnect")
-                        .ghost()
-                        .h(px(36.))
-                        .px(px(12.))
-                        .rounded(px(6.))
-                        .accessibility_label(disconnect_label.clone())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.disconnect_simulated(window, cx);
-                        }))
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .child(
-                                    Icon::new(AssetIcon::Unlink)
-                                        .with_size(px(16.))
-                                        .text_color(foreground),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(TYPE_LABEL))
-                                        .font_medium()
-                                        .text_color(foreground)
-                                        .child(disconnect_label),
-                                ),
-                        ),
-                )
-            } else {
-                div()
-            })
+            .child(
+                if self.connection.connected && self.active_tab != ActiveTab::Device {
+                    let disconnect_label = self.t("shell:actions.disconnect");
+                    h_flex().items_center().gap(px(8.)).child(
+                        Button::new("config-disconnect")
+                            .ghost()
+                            .h(px(36.))
+                            .px(px(12.))
+                            .rounded(px(6.))
+                            .accessibility_label(disconnect_label.clone())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.disconnect_simulated(window, cx);
+                            }))
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(
+                                        Icon::new(AssetIcon::Unlink)
+                                            .with_size(px(16.))
+                                            .text_color(foreground),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(TYPE_LABEL))
+                                            .font_medium()
+                                            .text_color(foreground)
+                                            .child(disconnect_label),
+                                    ),
+                            ),
+                    )
+                } else {
+                    div()
+                },
+            )
     }
 
     fn render_settings_main(&self, cx: &mut Context<Self>) -> Div {
@@ -4874,13 +4884,14 @@ impl GlacierShell {
                     )),
             )
             .child({
-                let (dot_color, status, name) = if let Some(target) = &self.reconnecting {
+                let (dot_color, status, name) = if let Some(target) = &self.connection.reconnecting
+                {
                     (
                         design::yellow(),
                         self.t("device:deviceOperations.reconnecting"),
                         SharedString::from(target.identity.profile_name.clone()),
                     )
-                } else if self.connected {
+                } else if self.connection.connected {
                     let record = self
                         .selected_device
                         .as_deref()
@@ -5060,7 +5071,7 @@ impl GlacierShell {
         let connect_label = self.t("shell:actions.connect");
         let recovery_busy = self.draft_pending();
         let hardware_busy = self.hardware_busy;
-        let connected = self.connected;
+        let connected = self.connection.connected;
         let hardware_eq = self.sim_hardware_eq();
         let (status_color, status_text) = self.connection_status(muted);
         let mut toolbar = h_flex()

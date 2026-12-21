@@ -338,7 +338,7 @@ impl GlacierShell {
     ) {
         // Only a connected device shapes the fit; a merely enumerated
         // selection keeps desktop defaults (desktop match_target_for_connected).
-        if self.connected {
+        if self.connection.connected {
             let identity = self.selected_real_identity().map(|identity| {
                 (
                     identity.vendor_id,
@@ -623,7 +623,7 @@ impl GlacierShell {
             .collect();
         let (caps, protocol) = self.autoeq_target();
         let expected_revision = self.editor_revision;
-        let expected_generation = self.connection_generation;
+        let expected_generation = self.connection.generation;
         let request_seq = self.tuning_request_seq;
         let caps_for_task = caps.clone();
         let bands = self.tuning_bands;
@@ -668,7 +668,7 @@ impl GlacierShell {
                     || this.tuning_smooth != smooth
                     || this.tuning_fs != fs
                     || this.editor_revision != expected_revision
-                    || this.connection_generation != expected_generation
+                    || this.connection.generation != expected_generation
                 {
                     let message = this.t("library:autoEq.inputsChanged");
                     this.tuning_error = Some(message.to_string());

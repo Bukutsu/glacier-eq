@@ -240,8 +240,8 @@ impl GlacierShell {
         identity: &crate::hardware::DeviceIdentity,
         generation: u64,
     ) -> bool {
-        self.connected
-            && self.connection_generation == generation
+        self.connection.connected
+            && self.connection.generation == generation
             && self.selected_real_identity().as_ref() == Some(identity)
     }
 
@@ -276,13 +276,13 @@ impl GlacierShell {
     }
 
     pub(super) fn connection_status(&self, muted: Hsla) -> (Hsla, SharedString) {
-        if self.reconnecting.is_some() {
+        if self.connection.reconnecting.is_some() {
             return (
                 design::yellow(),
                 self.t("device:useDevicePolling.reconnecting"),
             );
         }
-        if self.connected {
+        if self.connection.connected {
             if self.is_simulated_selected() {
                 (design::yellow(), self.t("shell:header.simulation"))
             } else if !self.sim_hardware_eq() {
@@ -306,7 +306,7 @@ impl GlacierShell {
     }
 
     pub(super) fn active_caps(&self) -> DeviceCapabilities {
-        if self.connected
+        if self.connection.connected
             && let Some(device) = self.selected_sim_device()
         {
             device.capabilities.clone()
@@ -316,7 +316,7 @@ impl GlacierShell {
     }
 
     pub(super) fn active_response_model(&self) -> EqResponseModel {
-        if self.connected
+        if self.connection.connected
             && let Some(device) = self.selected_sim_device()
         {
             device.response_model
@@ -687,7 +687,7 @@ impl GlacierShell {
                 // idle scans back off to 4s (explicit Connect scans anyway).
                 let Ok((reconnecting, identity, tab)) = this.read_with(cx, |this, _| {
                     (
-                        this.reconnecting.is_some(),
+                        this.connection.reconnecting.is_some(),
                         this.selected_real_identity(),
                         this.active_tab,
                     )
@@ -766,9 +766,9 @@ impl GlacierShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(target) = self.reconnecting.clone() {
+        if let Some(target) = self.connection.reconnecting.clone() {
             if Instant::now() >= target.deadline {
-                self.reconnecting = None;
+                self.connection.reconnecting = None;
                 let message = self.t("device:useDevicePolling.chooseAMatchingDacToReconnect");
                 self.show_toast(message, ToastKind::Error, cx);
                 cx.notify();
@@ -780,7 +780,7 @@ impl GlacierShell {
             let candidate =
                 glacier_app::connection::reconnect_candidate(&scanned, &target.identity);
             if candidate == glacier_app::connection::ReconnectCandidate::Ambiguous {
-                self.reconnecting = None;
+                self.connection.reconnecting = None;
                 let message = self.t("device:useDevicePolling.chooseAMatchingDacToReconnect");
                 self.show_toast(message, ToastKind::Error, cx);
                 cx.notify();
@@ -842,7 +842,7 @@ impl GlacierShell {
         let deadline = Instant::now() + Duration::from_secs(15);
         let expected_revision = self.editor_revision;
         self.disconnect_session(false, window, cx);
-        self.reconnecting = Some(ReconnectTarget {
+        self.connection.reconnecting = Some(ReconnectTarget {
             identity,
             deadline,
             expected_revision,
@@ -869,7 +869,9 @@ impl GlacierShell {
                 || previous.product_id != device.product_id
                 || previous.profile_name != device.profile_name
             {
-                if self.connected && self.selected_device.as_deref() == Some(device.path.as_str()) {
+                if self.connection.connected
+                    && self.selected_device.as_deref() == Some(device.path.as_str())
+                {
                     identity_changed = true;
                 }
                 continue;
@@ -906,7 +908,7 @@ impl GlacierShell {
         }
         self.device_paths = paths;
         if identity_changed {
-            if self.connected {
+            if self.connection.connected {
                 self.disconnect_simulated(window, cx);
             }
             if let Some(selected) = self.selected_device.clone()
@@ -920,11 +922,11 @@ impl GlacierShell {
                 .device_paths
                 .contains(self.selected_device.as_ref().unwrap())
         {
-            if self.connected {
+            if self.connection.connected {
                 self.disconnect_simulated(window, cx);
             }
             self.selected_device = self.device_paths.first().cloned();
-        } else if !self.connected
+        } else if !self.connection.connected
             && self.selected_device.as_deref() == Some(glacier_app::sim::DEV_DUMMY_DEVICE_PATH)
             && cfg!(debug_assertions)
             && let Some(first_real) = self.real_devices.first()
@@ -953,18 +955,18 @@ impl GlacierShell {
         let Some(device) = self.sim_devices.get(index).cloned() else {
             return;
         };
-        if self.reconnecting.is_some() {
-            self.reconnecting = None;
-            self.connection_generation = self.connection_generation.wrapping_add(1);
+        if self.connection.reconnecting.is_some() {
+            self.connection.reconnecting = None;
+            self.connection.generation = self.connection.generation.wrapping_add(1);
         }
         let path = device.path.clone();
-        if self.connected && self.selected_device.as_deref() != Some(path.as_str()) {
+        if self.connection.connected && self.selected_device.as_deref() != Some(path.as_str()) {
             self.request_connect_preview(&path, window, cx);
             return;
         }
         self.ensure_device_in_list(&path);
         self.selected_device = Some(path);
-        if self.connected
+        if self.connection.connected
             && let Some(index) = self.selected_sim_device_index()
             && let Some(device) = self.sim_devices.get_mut(index)
         {
@@ -988,7 +990,7 @@ impl GlacierShell {
             return;
         }
         let dirty_replace = self.is_dirty()
-            && (!self.connected
+            && (!self.connection.connected
                 || self
                     .selected_sim_device()
                     .is_none_or(|current| current.read_eq() != self.peq));
@@ -1014,7 +1016,7 @@ impl GlacierShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.connected || self.draft_pending() {
+        if self.connection.connected || self.draft_pending() {
             return;
         }
         let Some(path) = self
@@ -1067,13 +1069,14 @@ impl GlacierShell {
         };
         let hardware_eq = self.real_devices[index].hardware_eq;
         let identity = crate::hardware::DeviceIdentity::from(&self.real_devices[index]);
-        if self.reconnecting.as_ref().is_some_and(|target| {
+        if self.connection.reconnecting.as_ref().is_some_and(|target| {
             !glacier_app::connection::same_physical_identity(&target.identity, &identity)
         }) {
-            self.reconnecting = None;
+            self.connection.reconnecting = None;
         }
         let auto_pull = self.settings.auto_pull_on_connect;
         let expected_revision = self
+            .connection
             .reconnecting
             .as_ref()
             .filter(|target| {
@@ -1128,7 +1131,7 @@ impl GlacierShell {
         cx: &mut Context<Self>,
     ) {
         let path = identity.path.as_str();
-        let waiting_for_restart = self.reconnecting.as_ref().is_some_and(|target| {
+        let waiting_for_restart = self.connection.reconnecting.as_ref().is_some_and(|target| {
             glacier_app::connection::same_physical_identity(&target.identity, identity)
         });
         let data = match result {
@@ -1198,9 +1201,9 @@ impl GlacierShell {
         }
         self.ensure_device_in_list(path);
         self.selected_device = Some(path.to_string());
-        self.connected = true;
-        self.connection_generation = self.connection_generation.wrapping_add(1);
-        self.reconnecting = None;
+        self.connection.connected = true;
+        self.connection.generation = self.connection.generation.wrapping_add(1);
+        self.connection.reconnecting = None;
         self.stop_live_apply();
         self.last_pushed_peq = None;
         self.firmware_version = data.firmware;
@@ -1297,9 +1300,9 @@ impl GlacierShell {
             device.capabilities.clone(),
             device.read_eq(),
         );
-        self.connected = true;
-        self.connection_generation = self.connection_generation.wrapping_add(1);
-        self.reconnecting = None;
+        self.connection.connected = true;
+        self.connection.generation = self.connection.generation.wrapping_add(1);
+        self.connection.reconnecting = None;
         self.stop_live_apply();
         self.last_pushed_peq = None;
         self.firmware_version = Some("DEV".to_string());
@@ -1400,7 +1403,7 @@ impl GlacierShell {
         let permission = lower.contains("permission denied") || lower.contains("os error 13");
         let same_session = failed_identity
             .is_none_or(|identity| self.selected_real_identity().as_ref() == Some(identity));
-        if self.connected
+        if self.connection.connected
             && same_session
             && self.selected_real_device_index().is_some()
             && glacier_core::error::is_disconnection(&error)
@@ -1430,12 +1433,12 @@ impl GlacierShell {
     }
 
     fn disconnect_session(&mut self, announce: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.connected {
+        if !self.connection.connected {
             return;
         }
-        self.connected = false;
-        self.connection_generation = self.connection_generation.wrapping_add(1);
-        self.reconnecting = None;
+        self.connection.connected = false;
+        self.connection.generation = self.connection.generation.wrapping_add(1);
+        self.connection.reconnecting = None;
         let had_confirm = self.confirm_dialog.is_some();
         if self
             .confirm_dialog
@@ -1489,7 +1492,7 @@ impl GlacierShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.connected || !self.sim_hardware_eq() {
+        if !self.connection.connected || !self.sim_hardware_eq() {
             return;
         }
         if self.is_dirty() {
@@ -1510,7 +1513,7 @@ impl GlacierShell {
     }
 
     pub(super) fn apply_pull_sim(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.connected {
+        if !self.connection.connected {
             return;
         }
         if self.hardware_busy {
@@ -1525,7 +1528,7 @@ impl GlacierShell {
         if real {
             let identity = crate::hardware::DeviceIdentity::from(&device);
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             let op_progress = self.begin_op_progress(cx);
             let op_progress_done = op_progress.clone();
             self.run_hardware_task(
@@ -1628,7 +1631,10 @@ impl GlacierShell {
     }
 
     pub(super) fn request_sim_push(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.connected || !self.sim_hardware_eq() || self.draft_pending() || self.hardware_busy
+        if !self.connection.connected
+            || !self.sim_hardware_eq()
+            || self.draft_pending()
+            || self.hardware_busy
         {
             return;
         }
@@ -1713,7 +1719,7 @@ impl GlacierShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.hardware_busy || !self.connected || self.draft_pending() {
+        if self.hardware_busy || !self.connection.connected || self.draft_pending() {
             return;
         }
         self.pause_live_apply_for_operation();
@@ -1724,7 +1730,7 @@ impl GlacierShell {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             let skip_verification = self.settings.skip_push_verification;
             let melody_slot = bank.and_then(|(slot, melody)| melody.then_some(slot));
             let fiio_slot = bank.and_then(|(slot, melody)| (!melody).then_some(slot));
@@ -1897,14 +1903,14 @@ impl GlacierShell {
     }
 
     pub(super) fn refresh_utility_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.hardware_busy || !self.connected {
+        if self.hardware_busy || !self.connection.connected {
             return;
         }
         let Some(identity) = self.selected_real_identity() else {
             return;
         };
         let identity_done = identity.clone();
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         self.run_hardware_task(
             window,
             cx,
@@ -1960,7 +1966,7 @@ impl GlacierShell {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             let mode = mode.to_string();
             self.run_hardware_task(
                 window,
@@ -1995,7 +2001,7 @@ impl GlacierShell {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.run_hardware_task(
                 window,
                 cx,
@@ -2029,7 +2035,7 @@ impl GlacierShell {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.run_hardware_task(
                 window,
                 cx,
@@ -2063,7 +2069,7 @@ impl GlacierShell {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.run_hardware_task(
                 window,
                 cx,
@@ -2097,7 +2103,7 @@ impl GlacierShell {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.run_hardware_task(
                 window,
                 cx,
@@ -2193,7 +2199,7 @@ impl GlacierShell {
     }
 
     pub(super) fn apply_sim_reset_eq(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.connected {
+        if !self.connection.connected {
             return;
         }
         if self.hardware_busy || self.draft_pending() {
@@ -2210,7 +2216,7 @@ impl GlacierShell {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.run_hardware_task(
                 window,
                 cx,
@@ -2303,7 +2309,7 @@ impl GlacierShell {
     }
 
     pub(super) fn apply_sim_reset_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.connected {
+        if !self.connection.connected {
             return;
         }
         if self.hardware_busy {
@@ -2314,7 +2320,7 @@ impl GlacierShell {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.run_hardware_task(
                 window,
                 cx,
@@ -2367,7 +2373,7 @@ impl GlacierShell {
     }
 
     pub(super) fn apply_sim_factory_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.connected {
+        if !self.connection.connected {
             return;
         }
         if self.hardware_busy {
@@ -2379,7 +2385,7 @@ impl GlacierShell {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.run_hardware_task(
                 window,
                 cx,
@@ -2479,7 +2485,7 @@ impl GlacierShell {
             .device_choice
             .clone()
             .or_else(|| self.selected_device.clone());
-        let connected = self.connected;
+        let connected = self.connection.connected;
         let mut list = v_flex().w_full().flex_col().gap(px(8.));
         if self.device_paths.is_empty() {
             list = list.child(

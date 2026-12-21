@@ -8,7 +8,7 @@ use crate::diagnostics::{self, Level};
 
 impl GlacierShell {
     fn diagnostic_context(&self) -> diagnostics::ReportContext {
-        let (device_name, device_id, protocol) = if self.connected
+        let (device_name, device_id, protocol) = if self.connection.connected
             && let Some(identity) = self.selected_real_identity()
         {
             let profile = glacier_core::device::get_supported_device_with_name(
@@ -24,7 +24,7 @@ impl GlacierShell {
                 )),
                 profile.map(|profile| profile.protocol.id.to_string()),
             )
-        } else if self.connected {
+        } else if self.connection.connected {
             match self.selected_sim_device() {
                 Some(device) => (
                     Some(device.profile_name.clone()),

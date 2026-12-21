@@ -1303,7 +1303,10 @@ impl GlacierShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.connected || !self.sim_hardware_eq() || self.draft_pending() || self.hardware_busy
+        if !self.connection.connected
+            || !self.sim_hardware_eq()
+            || self.draft_pending()
+            || self.hardware_busy
         {
             return;
         }
@@ -1350,11 +1353,11 @@ impl GlacierShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.hardware_busy || self.draft_pending() || !self.connected {
+        if self.hardware_busy || self.draft_pending() || !self.connection.connected {
             return;
         }
         let expected_revision = self.editor_revision;
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         if self.selected_real_device_index().is_some() {
             let Some(identity) = self.selected_real_identity() else {
                 return;
@@ -1448,7 +1451,10 @@ impl GlacierShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.connected || !self.sim_hardware_eq() || self.draft_pending() || self.hardware_busy
+        if !self.connection.connected
+            || !self.sim_hardware_eq()
+            || self.draft_pending()
+            || self.hardware_busy
         {
             return;
         }
@@ -1695,7 +1701,7 @@ impl GlacierShell {
             let profile_name_delete = profile.name.clone();
             let profile_name_dac = profile.name.clone();
             let profile_name_ram = profile.name.clone();
-            let ram_eligible = self.connected
+            let ram_eligible = self.connection.connected
                 && self.sim_hardware_eq()
                 && self.selected_sim_device().is_some_and(|device| {
                     device.capabilities.supports_ram_apply
@@ -1726,7 +1732,7 @@ impl GlacierShell {
                         ),
                 );
             }
-            if self.connected && self.sim_hardware_eq() {
+            if self.connection.connected && self.sim_hardware_eq() {
                 let save_dac_label = self.tr_args(
                     "library:profilesView.saveProfileToDac",
                     &[("name", &profile.name)],

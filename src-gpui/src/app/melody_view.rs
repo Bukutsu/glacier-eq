@@ -21,7 +21,7 @@ impl GlacierShell {
     }
 
     pub(super) fn is_melody_control(&self) -> bool {
-        self.connected
+        self.connection.connected
             && self.selected_sim_device().is_some_and(|device| {
                 device.controls == Some(glacier_core::device::Controls::Melody)
             })
@@ -41,7 +41,7 @@ impl GlacierShell {
     }
 
     pub(super) fn refresh_melody_names(&mut self, cx: &mut Context<Self>) {
-        if !self.connected || !self.is_melody_control() {
+        if !self.connection.connected || !self.is_melody_control() {
             self.melody_ui.names.clear();
             self.melody_ui.names_loaded = false;
             self.melody_ui.names_loading = false;
@@ -63,7 +63,7 @@ impl GlacierShell {
             if self.hardware_busy {
                 return;
             }
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.melody_ui.names_loading = true;
             self.melody_ui.names_error = None;
             cx.notify();
@@ -220,7 +220,7 @@ impl GlacierShell {
         self.melody_ui.bank = None;
         self.last_pushed_peq = None;
         let is_melody = device.controls == Some(glacier_core::device::Controls::Melody);
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         let expected_revision = self.editor_revision;
         if self.selected_real_device_index().is_some() {
             let Some(identity) = self.selected_real_identity() else {
@@ -301,8 +301,8 @@ impl GlacierShell {
         let current = if let Some(identity) = identity {
             self.is_current_real(identity, generation)
         } else {
-            self.connected
-                && self.connection_generation == generation
+            self.connection.connected
+                && self.connection.generation == generation
                 && self.selected_device.as_deref() == Some(path)
         };
         if !current {
@@ -424,7 +424,7 @@ impl GlacierShell {
     }
 
     pub(super) fn request_melody_preset(&mut self, preset: i32, cx: &mut Context<Self>) {
-        if !self.connected || self.hardware_busy || self.draft_pending() {
+        if !self.connection.connected || self.hardware_busy || self.draft_pending() {
             return;
         }
         if self.melody_experimental() && self.melody_ui.bank.is_some() && self.unsaved_on_dac() {
@@ -449,7 +449,7 @@ impl GlacierShell {
     }
 
     pub(super) fn perform_melody_preset(&mut self, preset: i32, cx: &mut Context<Self>) {
-        if !self.connected || self.hardware_busy || self.draft_pending() {
+        if !self.connection.connected || self.hardware_busy || self.draft_pending() {
             return;
         }
         self.pause_live_apply_for_operation();
@@ -464,7 +464,7 @@ impl GlacierShell {
             let Some(identity) = self.selected_real_identity() else {
                 return;
             };
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             let identity_for_done = identity.clone();
             let _ = self.spawn_hardware_task(
                 cx,
@@ -766,7 +766,7 @@ impl GlacierShell {
                 self.melody_ui.rename_busy = false;
                 return;
             };
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             let identity_for_done = identity.clone();
             let name_for_done = name.clone();
             let started =

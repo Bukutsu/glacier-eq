@@ -235,7 +235,7 @@ impl GlacierShell {
         let Some(identity) = self.selected_real_identity() else {
             return;
         };
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         if self.hardware_busy {
             return;
         }
@@ -356,7 +356,7 @@ impl GlacierShell {
         let Some(identity) = self.selected_real_identity() else {
             return;
         };
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         self.controls_ui.dawn.working = true;
         let identity_for_done = identity.clone();
         let control_owned = control.to_string();
@@ -389,7 +389,7 @@ impl GlacierShell {
                             window,
                             cx,
                         );
-                        if this.connected {
+                        if this.connection.connected {
                             this.refresh_dawn_controls(cx);
                         }
                     }
@@ -493,7 +493,7 @@ impl GlacierShell {
         let Some(identity) = self.selected_real_identity() else {
             return;
         };
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         if self.hardware_busy {
             return;
         }
@@ -705,7 +705,7 @@ impl GlacierShell {
             self.controls_ui.ja11_working = false;
             return;
         };
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         let key_owned = key.to_string();
         let key_for_done = key.to_string();
         let identity_for_done = identity.clone();
@@ -774,7 +774,7 @@ impl GlacierShell {
                             window,
                             cx,
                         );
-                        if !handled && this.connected {
+                        if !handled && this.connection.connected {
                             let label = this.ja11_control_label(key);
                             let status = this.tr_args(
                                 "device:ja11Controls.verificationFailed",
@@ -856,7 +856,7 @@ impl GlacierShell {
         let Some(identity) = self.selected_real_identity() else {
             return;
         };
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         if self.hardware_busy {
             return;
         }
@@ -1109,7 +1109,7 @@ impl GlacierShell {
             self.controls_ui.cayin_working = false;
             return;
         };
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         let control_owned = control.to_string();
         let control_for_done = control.to_string();
         let identity_for_done = identity.clone();
@@ -1190,7 +1190,7 @@ impl GlacierShell {
                         }
                     }
                 }
-                if this.connected {
+                if this.connection.connected {
                     this.sync_cayin_ui(window, cx);
                 }
                 cx.notify();

@@ -7,7 +7,7 @@ use super::*;
 
 impl GlacierShell {
     pub(super) fn melody_experimental(&self) -> bool {
-        if !self.connected {
+        if !self.connection.connected {
             return false;
         }
         let Some(device) = self.selected_sim_device() else {
@@ -20,7 +20,7 @@ impl GlacierShell {
     }
 
     pub(super) fn melody_banks_available(&self) -> bool {
-        if !self.connected {
+        if !self.connection.connected {
             return false;
         }
         self.selected_sim_device()
@@ -35,7 +35,7 @@ impl GlacierShell {
 
     /// Returns `(is_melody_preview, melody_bank)` when live apply is active.
     pub(super) fn live_apply_active_scope(&self) -> Option<(bool, Option<u8>)> {
-        if !self.connected || self.draft_pending() {
+        if !self.connection.connected || self.draft_pending() {
             return None;
         }
         let caps = self.active_caps();
@@ -107,7 +107,7 @@ impl GlacierShell {
     }
 
     pub(super) fn can_compare(&self) -> bool {
-        if !self.connected || self.draft_pending() {
+        if !self.connection.connected || self.draft_pending() {
             return false;
         }
         let Some(record) = self
@@ -171,7 +171,7 @@ impl GlacierShell {
             filter.enabled = false;
         }
         let bypassed = self.normalize_active_peq(&bypassed);
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         let real = self.selected_real_device_index().is_some();
         self.compare_starting = true;
         if real {
@@ -307,7 +307,7 @@ impl GlacierShell {
             self.live_apply_again = true;
             return;
         }
-        if self.hardware_busy || self.draft_pending() || !self.connected {
+        if self.hardware_busy || self.draft_pending() || !self.connection.connected {
             self.schedule_live_apply_delay(250, cx);
             return;
         }
@@ -328,7 +328,7 @@ impl GlacierShell {
                 self.live_apply_running = false;
                 return;
             };
-            let connection_generation = self.connection_generation;
+            let connection_generation = self.connection.generation;
             let identity_for_done = identity.clone();
             let melody_slot = if is_melody { bank } else { None };
             let started =
@@ -473,13 +473,13 @@ impl GlacierShell {
     }
 
     fn flush_live_save(&mut self, cx: &mut Context<Self>) {
-        if !self.connected
+        if !self.connection.connected
             || self.draft_pending()
             || self.live_apply_running
             || self.live_apply_saving
             || self.melody_experimental()
         {
-            if self.connected && self.live_apply_active_scope().is_some() {
+            if self.connection.connected && self.live_apply_active_scope().is_some() {
                 self.schedule_live_apply_delay(250, cx);
             }
             return;
@@ -512,7 +512,7 @@ impl GlacierShell {
         let Some(identity) = self.selected_real_identity() else {
             return;
         };
-        let connection_generation = self.connection_generation;
+        let connection_generation = self.connection.generation;
         let identity_for_done = identity.clone();
         let snapshot = self.peq.clone();
         let snapshot_for_done = snapshot.clone();

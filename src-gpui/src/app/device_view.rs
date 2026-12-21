@@ -33,7 +33,7 @@ impl GlacierShell {
             .gap(px(24.))
             .child(summary)
             .child(self.render_device_section_content(cx));
-        let body = if self.connected && self.compact {
+        let body = if self.connection.connected && self.compact {
             v_flex()
                 .flex_1()
                 .min_h(px(0.))
@@ -42,7 +42,7 @@ impl GlacierShell {
                 .gap(px(16.))
                 .child(self.render_device_nav_compact(cx))
                 .child(content)
-        } else if self.connected {
+        } else if self.connection.connected {
             h_flex()
                 .flex_1()
                 .min_h(px(0.))
@@ -201,7 +201,7 @@ impl GlacierShell {
         let muted = design::muted();
         let foreground = design::text();
         let selected = self.selected_sim_device();
-        let connected = self.connected;
+        let connected = self.connection.connected;
         let is_sim_selected = self.is_simulated_selected();
         let title = if connected || is_sim_selected {
             selected
@@ -438,7 +438,7 @@ impl GlacierShell {
     }
 
     fn device_section_title(&self) -> SharedString {
-        if self.connected {
+        if self.connection.connected {
             match self.device_section {
                 DeviceSection::Overview => self.t("device:deviceView.specifications"),
                 DeviceSection::Controls => self.t("device:deviceView.soundControls"),
@@ -463,13 +463,13 @@ impl GlacierShell {
         if cfg!(debug_assertions) && self.is_simulated_selected() {
             content = content.child(self.render_protocol_preview(cx));
         }
-        let section = if self.connected {
+        let section = if self.connection.connected {
             self.device_section
         } else {
             DeviceSection::Overview
         };
         if section == DeviceSection::Controls
-            && self.connected
+            && self.connection.connected
             && self.is_simulated_selected()
             && matches!(
                 self.selected_sim_device()
@@ -500,25 +500,25 @@ impl GlacierShell {
         let muted = design::muted();
         let foreground = design::text();
         let selected = self.selected_sim_device();
-        let caps = if self.connected {
+        let caps = if self.connection.connected {
             selected
                 .map(|device| device.capabilities.clone())
                 .unwrap_or_else(|| DESKTOP_DAC_CAPS.clone())
         } else {
             DESKTOP_DAC_CAPS.clone()
         };
-        let hardware_eq = if self.connected {
+        let hardware_eq = if self.connection.connected {
             selected.is_none_or(|device| device.hardware_eq)
         } else {
             true
         };
-        let official_spec = if self.connected || self.is_simulated_selected() {
+        let official_spec = if self.connection.connected || self.is_simulated_selected() {
             selected.and_then(|device| device.spec)
         } else {
             None
         };
         let mut rows: Vec<(String, String)> = Vec::new();
-        if self.connected
+        if self.connection.connected
             && let Some(spec) = official_spec
         {
             rows.push((
@@ -570,7 +570,7 @@ impl GlacierShell {
                 ));
             }
         }
-        if self.connected {
+        if self.connection.connected {
             if let Some(firmware) = &self.firmware_version {
                 rows.push((
                     self.t("device:deviceView.firmware").to_string(),
@@ -633,7 +633,7 @@ impl GlacierShell {
                 ),
             );
         }
-        let note_text = if self.connected {
+        let note_text = if self.connection.connected {
             self.t("device:deviceView.connectedSpecsNote")
         } else {
             self.t("device:deviceView.offlineSpecsNote")
@@ -653,7 +653,7 @@ impl GlacierShell {
     }
 
     fn render_device_controls(&self, cx: &mut Context<Self>) -> AnyElement {
-        if !self.connected {
+        if !self.connection.connected {
             return self.render_device_empty_card(
                 AssetIcon::SlidersVertical,
                 self.t("device:deviceView.deviceNotConnected"),
@@ -662,7 +662,7 @@ impl GlacierShell {
                 cx,
             );
         }
-        if self.connected {
+        if self.connection.connected {
             let simulated = self.is_simulated_selected();
             let controls = self
                 .selected_sim_device()
@@ -763,7 +763,7 @@ impl GlacierShell {
     }
 
     fn render_device_maintenance(&self, cx: &mut Context<Self>) -> AnyElement {
-        if !self.connected {
+        if !self.connection.connected {
             return self.render_device_empty_card(
                 AssetIcon::Wrench,
                 self.t("device:deviceView.deviceNotConnected"),
