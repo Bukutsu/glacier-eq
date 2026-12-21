@@ -32,6 +32,28 @@ use gpui_kit::*;
 
 const APP_ID: &str = "com.bukutsu.glaciereq";
 
+/// How the app window behaves in agent-driven runs.
+///
+/// Set `GLACIER_AGENT_WINDOW` to `hidden` (never shown), `inactive` (shown
+/// without taking focus) or `normal`. Driver runs default to `inactive` so an
+/// agent never steals the user's focus. See `src-gpui/scripts/agent-drive.sh --help`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AgentWindow {
+    Normal,
+    Inactive,
+    Hidden,
+}
+
+fn agent_window() -> AgentWindow {
+    match std::env::var("GLACIER_AGENT_WINDOW").as_deref() {
+        Ok("hidden") => AgentWindow::Hidden,
+        Ok("inactive") => AgentWindow::Inactive,
+        Ok("normal") => AgentWindow::Normal,
+        _ if std::env::var_os("GPUI_KIT_DRIVER").is_some() => AgentWindow::Inactive,
+        _ => AgentWindow::Normal,
+    }
+}
+
 fn main() {
     // Privileged helper mode: same binary, no UI, no diagnostics file log.
     // Intercepted before anything else can write into the user data dir
@@ -115,7 +137,8 @@ fn main() {
             theme::load_theme_registry(cx);
             let settings = settings::load();
 
-            let options = WindowOptions {
+            let agent_window = agent_window();
+            let mut options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(None, size(px(1340.), px(800.)), cx)),
                 window_min_size: Some(size(px(720.), px(500.))),
                 app_id: Some(APP_ID.into()),
@@ -123,6 +146,12 @@ fn main() {
                 window_decorations: Some(WindowDecorations::Client),
                 ..TitleBar::window_options()
             };
+            if agent_window != AgentWindow::Normal {
+                options.focus = false;
+            }
+            if agent_window == AgentWindow::Hidden {
+                options.show = false;
+            }
 
             gpui_kit::open_window(options, cx, move |window, cx| {
                 window.set_window_title("Glacier EQ");
@@ -131,6 +160,8 @@ fn main() {
             })
             .detach_and_log_err(cx);
 
-            cx.activate(true);
+            if agent_window == AgentWindow::Normal {
+                cx.activate(true);
+            }
         });
 }

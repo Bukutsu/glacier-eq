@@ -91,6 +91,9 @@ cargo clippy --all-targets --locked --manifest-path src-gpui/Cargo.toml -- -D wa
 bash src-gpui/scripts/build-web.sh
 ```
 
+Agents driving the desktop UI should use `src-gpui/scripts/agent-drive.sh`
+(`--help` prints the protocol) so the app never takes the user's focus.
+
 Android:
 
 ```sh
