@@ -202,12 +202,16 @@ fn reclaim_idle_pages() {
 }
 
 impl GlacierShell {
+    pub(super) fn connection_link(&self) -> Option<glacier_app::connection::Link<'_>> {
+        glacier_app::connection::resolve_link(
+            self.selected_device.as_deref(),
+            &self.sim_devices,
+            &self.real_devices,
+        )
+    }
+
     pub(super) fn selected_sim_device(&self) -> Option<&SimDevice> {
-        let path = self.selected_device.as_deref()?;
-        self.real_devices
-            .iter()
-            .find(|device| device.path == path)
-            .or_else(|| self.sim_devices.iter().find(|device| device.path == path))
+        self.connection_link().map(|link| link.device())
     }
 
     pub(super) fn selected_sim_device_index(&self) -> Option<usize> {

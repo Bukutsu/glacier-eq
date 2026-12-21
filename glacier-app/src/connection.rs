@@ -40,6 +40,46 @@ pub fn reconnect_candidate(scanned: &[SimDevice], target: &DeviceIdentity) -> Re
     }
 }
 
+/// The selected device resolved against both catalogs: a simulated
+/// preview or a real connected DAC. Real devices win a path collision,
+/// matching the selection lookup the UI has always used.
+#[derive(Clone, Copy, Debug)]
+pub enum Link<'a> {
+    Sim(&'a SimDevice),
+    Real(&'a SimDevice),
+}
+
+impl<'a> Link<'a> {
+    pub fn device(self) -> &'a SimDevice {
+        match self {
+            Link::Sim(device) | Link::Real(device) => device,
+        }
+    }
+
+    pub fn is_real(self) -> bool {
+        matches!(self, Link::Real(_))
+    }
+
+    pub fn identity(self) -> Option<DeviceIdentity> {
+        match self {
+            Link::Real(device) => Some(DeviceIdentity::from(device)),
+            Link::Sim(_) => None,
+        }
+    }
+}
+
+pub fn resolve_link<'a>(
+    selected_path: Option<&str>,
+    sim: &'a [SimDevice],
+    real: &'a [SimDevice],
+) -> Option<Link<'a>> {
+    let path = selected_path?;
+    real.iter()
+        .find(|device| device.path == path)
+        .map(Link::Real)
+        .or_else(|| sim.iter().find(|device| device.path == path).map(Link::Sim))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -71,5 +111,25 @@ mod tests {
             reconnect_candidate(&[], &target),
             ReconnectCandidate::Missing
         );
+    }
+
+    #[test]
+    fn resolve_link_prefers_real_then_sim_then_none() {
+        let previews = SimDevice::catalog_previews();
+        let first = previews.first().cloned().expect("preview");
+        let mut shadow = first.clone();
+        shadow.path = "shared/path".to_string();
+        let mut real_shadow = shadow.clone();
+        real_shadow.is_dummy = false;
+        let sim = vec![shadow];
+        let real = vec![real_shadow];
+        let link = resolve_link(Some("shared/path"), &sim, &real).expect("resolved");
+        assert!(link.is_real());
+        assert_eq!(link.identity(), Some(DeviceIdentity::from(&real[0])));
+        let sim_only = resolve_link(Some("shared/path"), &sim, &[]).expect("resolved");
+        assert!(!sim_only.is_real());
+        assert_eq!(sim_only.identity(), None);
+        assert!(resolve_link(Some("missing"), &sim, &real).is_none());
+        assert!(resolve_link(None, &sim, &real).is_none());
     }
 }

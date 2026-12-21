@@ -8,6 +8,7 @@ use super::simulation_view::{
     MELODY_PRESETS, cayin_auto_off_items, cayin_eq_mode_items, cayin_filter_items,
     dawn_filter_items, dawn_led_items, melody_preset_items,
 };
+use glacier_app::connection::Link;
 use glacier_app::controls::{
     CAYIN_READABLE_KEYS as CAYIN_READABLE, ControlConfirm, ControlFamily, JA11_KEYS, confirm_rule,
     ja11_max,
@@ -121,7 +122,7 @@ impl GlacierShell {
         reset_work_mode: bool,
         cx: &mut Context<Self>,
     ) {
-        let is_sim = self.selected_real_device_index().is_none();
+        let is_sim = matches!(self.connection_link(), Some(Link::Sim(_)));
         let controls = self
             .selected_sim_device()
             .and_then(|device| device.controls);
@@ -220,7 +221,7 @@ impl GlacierShell {
         {
             return;
         }
-        if self.selected_real_device_index().is_none() {
+        if matches!(self.connection_link(), Some(Link::Sim(_))) {
             let snapshot = device.dawn.clone();
             self.controls_ui.dawn.loading = false;
             self.controls_ui.dawn.working = false;
@@ -334,7 +335,7 @@ impl GlacierShell {
         self.controls_ui.dawn.volume_draft = Some(optimistic.volume_step);
         self.controls_ui.dawn.error = None;
         cx.notify();
-        if self.selected_real_device_index().is_none() {
+        if matches!(self.connection_link(), Some(Link::Sim(_))) {
             if let Some(index) = self.selected_sim_device_index()
                 && let Some(device) = self.sim_devices.get_mut(index)
             {
@@ -467,7 +468,7 @@ impl GlacierShell {
         {
             return;
         }
-        if self.selected_real_device_index().is_none() {
+        if matches!(self.connection_link(), Some(Link::Sim(_))) {
             let mut fields = BTreeMap::new();
             for (key, value) in [
                 ("microphone", device.ja11.microphone),
@@ -661,7 +662,7 @@ impl GlacierShell {
         self.controls_ui.ja11_working = true;
         self.controls_ui.ja11_error = None;
         cx.notify();
-        if self.selected_real_device_index().is_none() {
+        if matches!(self.connection_link(), Some(Link::Sim(_))) {
             let Some(index) = self.selected_sim_device_index() else {
                 self.controls_ui.ja11_working = false;
                 return;
@@ -830,7 +831,7 @@ impl GlacierShell {
             return;
         }
         let previous_work_mode = self.controls_ui.cayin.get("work_mode").cloned();
-        if self.selected_real_device_index().is_none() {
+        if matches!(self.connection_link(), Some(Link::Sim(_))) {
             let mut fields = BTreeMap::new();
             for key in CAYIN_READABLE {
                 let value = cayin_sim_value(&device.cayin, key);
@@ -1039,7 +1040,7 @@ impl GlacierShell {
         self.controls_ui.cayin_working = true;
         self.controls_ui.cayin_error = None;
         cx.notify();
-        if self.selected_real_device_index().is_none() {
+        if matches!(self.connection_link(), Some(Link::Sim(_))) {
             let result = self.selected_sim_device_index().map_or_else(
                 || Err("Simulated device is no longer available".to_string()),
                 |index| {
