@@ -217,7 +217,7 @@ impl GlacierApp {
         let epoch = self.online.download_epoch;
         self.spawn_background_task(
             cx,
-            online_db::OnlineDatabase::load_cached,
+            online_db::load_cached,
             move |this, result, window, cx| {
                 this.online.loading_index = false;
                 if epoch != this.online.download_epoch {
@@ -241,7 +241,7 @@ impl GlacierApp {
                     Err(error) => {
                         // Unreadable cache: discard it so the next open
                         // starts clean (TS openDb recovery deletes too).
-                        let _ = online_db::OnlineDatabase::clear_cache();
+                        let _ = online_db::clear_cache();
                         crate::diagnostics::record(
                             crate::diagnostics::Level::Warn,
                             "storage",
@@ -345,7 +345,7 @@ impl GlacierApp {
     }
 
     pub(super) fn clear_online_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match online_db::OnlineDatabase::clear_cache() {
+        match online_db::clear_cache() {
             Ok(()) => {
                 self.online.download_epoch = self.online.download_epoch.wrapping_add(1);
                 self.online.downloaded = false;

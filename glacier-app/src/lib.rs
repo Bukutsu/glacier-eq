@@ -8,4 +8,5 @@
 
 pub mod connection;
 pub mod draft;
+pub mod online;
 pub mod sim;

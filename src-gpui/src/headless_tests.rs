@@ -506,7 +506,8 @@ fn headless_inner(cx: &mut TestAppContext) {
     // Seed the online cache before creating the second window: the app
     // checks for a downloaded database at startup.
     let seed = "{\"meta\":{\"frequencies\":[20,100,1000,10000,20000]},\"curves\":{\"Test Owner::Test Brand Test Model\":{\"d\":[0,0,0,0,0]}}}";
-    crate::online_db::OnlineDatabase::from_json_bytes(seed.as_bytes()).expect("seed cache parses");
+    crate::online_db::OnlineDatabase::from_reader(std::io::Cursor::new(seed.as_bytes()))
+        .expect("seed cache parses");
     std::fs::write(home.join("online-curves.json"), seed).expect("seed online cache");
     let (mut vcx2, _entity2) = open_app(&mut vcx, size(px(1400.), px(800.)));
     draw(&mut vcx2);

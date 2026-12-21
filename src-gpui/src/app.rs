@@ -373,7 +373,7 @@ pub(super) struct OnlineUiState {
 impl OnlineUiState {
     fn new() -> Self {
         Self {
-            downloaded: online_db::OnlineDatabase::is_downloaded(),
+            downloaded: online_db::is_downloaded(),
             database: None,
             loading_index: false,
             downloading: false,
