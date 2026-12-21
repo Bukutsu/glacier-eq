@@ -41,9 +41,7 @@ pub(super) fn is_reserved_profile_name(name: &str) -> bool {
     profile_identity_key(stem) == profile_identity_key(DEFAULT_PROFILE_NAME)
 }
 
-fn fuzzy_match(query: &str, text: &str) -> bool {
-    crate::online_db::fuzzy_match(query, text)
-}
+use crate::online_db::fuzzy_match;
 
 fn paste_profile_name(headphone_name: Option<String>, translator: &Translator) -> String {
     if let Some(name) = headphone_name {

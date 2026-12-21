@@ -158,7 +158,7 @@ const MAX_HISTORY: usize = 50;
 const DRAG_THRESHOLD_PX: f32 = 4.0;
 const WHEEL_GESTURE_MS: u64 = 250;
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-const DEFAULT_PROFILE_NAME: &str = "Default EQ";
+pub(crate) use glacier_core::profiles::DEFAULT_PROFILE_NAME;
 const PULLED_PROFILE_NAME: &str = "Pulled from device";
 
 #[derive(Clone)]
