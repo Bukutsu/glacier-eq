@@ -54,6 +54,7 @@ use crate::online_db;
 use crate::settings::{self, AppSettings};
 use crate::theme;
 use crate::updater;
+use glacier_app::editor::History;
 use glacier_app::sim;
 use glacier_app::sim::SimDevice;
 use glacier_core::eq::dac_filter;
@@ -515,9 +516,7 @@ pub struct GlacierApp {
     active_band: usize,
     collapsed_bands: bool,
     drag: Option<DragGesture>,
-    past: Vec<HistoryEntry>,
-    future: Vec<HistoryEntry>,
-    redo_base: Option<HistoryEntry>,
+    history: History<HistoryEntry>,
     input_edit: Option<NumField>,
     slider_gesture: Option<NumField>,
     last_wheel: Option<(usize, Instant)>,
@@ -1298,9 +1297,7 @@ impl GlacierApp {
             active_band: 0,
             collapsed_bands: false,
             drag: None,
-            past: Vec::new(),
-            future: Vec::new(),
-            redo_base: None,
+            history: History::new(MAX_HISTORY),
             input_edit: None,
             slider_gesture: None,
             last_wheel: None,
@@ -3059,19 +3056,7 @@ impl GlacierApp {
 
     fn push_undo_snapshot(&mut self) {
         let entry = self.current_history_entry();
-        if self.past.last() == Some(&entry) {
-            return;
-        }
-        let sitting_at_redo_base =
-            !self.future.is_empty() && self.redo_base.as_ref() == Some(&entry);
-        self.past.push(entry);
-        if self.past.len() > MAX_HISTORY {
-            self.past.remove(0);
-        }
-        if !sitting_at_redo_base {
-            self.future.clear();
-            self.redo_base = None;
-        }
+        self.history.push(entry);
     }
 
     fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3079,23 +3064,9 @@ impl GlacierApp {
             return;
         }
         let current = self.current_history_entry();
-        let Some(previous) = self
-            .past
-            .iter()
-            .rposition(|snapshot| snapshot != &current)
-            .map(|index| {
-                let snapshot = self.past.remove(index);
-                self.past.truncate(index);
-                snapshot
-            })
-        else {
+        let Some(previous) = self.history.undo(&current) else {
             return;
         };
-        self.future.push(current);
-        if self.future.len() > MAX_HISTORY {
-            self.future.remove(0);
-        }
-        self.redo_base = Some(previous.clone());
         self.apply_history_state(previous, window, cx);
     }
 
@@ -3103,32 +3074,10 @@ impl GlacierApp {
         if self.draft_pending() {
             return;
         }
-        if self.future.is_empty() {
-            return;
-        }
         let current = self.current_history_entry();
-        if self.redo_base.as_ref() != Some(&current) {
-            self.future.clear();
-            self.redo_base = None;
-            return;
-        }
-        let Some(next) = self
-            .future
-            .iter()
-            .rposition(|snapshot| snapshot != &current)
-            .map(|index| {
-                let snapshot = self.future.remove(index);
-                self.future.truncate(index);
-                snapshot
-            })
-        else {
+        let Some(next) = self.history.redo(&current) else {
             return;
         };
-        self.past.push(current);
-        if self.past.len() > MAX_HISTORY {
-            self.past.remove(0);
-        }
-        self.redo_base = Some(next.clone());
         self.apply_history_state(next, window, cx);
     }
 
@@ -5389,8 +5338,8 @@ impl GlacierApp {
     fn render_header(&self, cx: &mut Context<Self>) -> Div {
         let muted = design::muted();
         let foreground = design::text();
-        let can_undo = !self.past.is_empty();
-        let can_redo = !self.future.is_empty();
+        let can_undo = self.history.can_undo();
+        let can_redo = self.history.can_redo();
         let undo_color = if can_undo {
             foreground.opacity(0.78)
         } else {
