@@ -664,15 +664,51 @@ impl GlacierShell {
         self.melody_rename_input.update(cx, |input, cx| {
             input.set_value(current, window, cx);
         });
+        let number = self.slot_bank_number(slot).to_string();
+        let title = self.tr_args("device:melodyBanks.renameLabel", &[("number", &number)]);
+        let weak = cx.entity().downgrade();
+        let weak_for_close = weak.clone();
+        {
+            let app = cx.borrow_mut();
+            window.open_dialog(app, move |dialog, _, cx| {
+                let (busy, body) = weak
+                    .update(cx, |this, cx| {
+                        (
+                            this.melody_ui.rename_busy,
+                            this.render_melody_rename_body(cx),
+                        )
+                    })
+                    .unwrap_or_else(|_| (false, div().into_any_element()));
+                let weak_close = weak_for_close.clone();
+                dialog
+                    .title(title.clone())
+                    .centered()
+                    .w(px(420.))
+                    .close_button(!busy)
+                    .overlay_closable(!busy)
+                    .keyboard(!busy)
+                    .child(body)
+                    .on_close(move |_, _, cx| {
+                        let _ = weak_close.update(cx, |this, cx| {
+                            if !this.melody_ui.rename_busy {
+                                this.melody_ui.rename_slot = None;
+                                this.melody_ui.rename_error = None;
+                                cx.notify();
+                            }
+                        });
+                    })
+            });
+        }
         cx.notify();
     }
 
-    pub(super) fn close_melody_rename(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_melody_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.melody_ui.rename_busy {
             return;
         }
         if self.melody_ui.rename_slot.take().is_some() {
             self.melody_ui.rename_error = None;
+            window.close_dialog(cx.borrow_mut());
             cx.notify();
         }
     }
@@ -737,6 +773,7 @@ impl GlacierShell {
                 self.melody_ui.names_loaded = true;
                 self.melody_ui.rename_slot = None;
                 self.melody_ui.rename_error = None;
+                window.close_dialog(cx.borrow_mut());
                 self.sync_bank_chooser_select(window, cx);
             }
             Err(error) => {
@@ -761,6 +798,7 @@ impl GlacierShell {
                 self.melody_ui.names_loaded = true;
                 self.melody_ui.rename_slot = None;
                 self.melody_ui.rename_error = None;
+                window.close_dialog(cx.borrow_mut());
                 self.sync_bank_chooser_select(window, cx);
             }
             Err(error) => {
@@ -1071,15 +1109,12 @@ impl GlacierShell {
         Some(section)
     }
 
-    pub(super) fn render_melody_rename_modal(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_melody_rename_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(slot) = self.melody_ui.rename_slot else {
             return div().into_any_element();
         };
         let muted = design::muted();
         let foreground = design::text();
-        let number = self.slot_bank_number(slot).to_string();
-        let title = self.tr_args("device:melodyBanks.renameLabel", &[("number", &number)]);
-        let close_label = self.tr_args("shell:actions.close", &[("title", &title)]);
         let busy = self.melody_ui.rename_busy;
         let name = self.melody_rename_input.read(cx).value().to_string();
         let valid = !name.is_empty()
@@ -1165,8 +1200,8 @@ impl GlacierShell {
                         .px(px(12.))
                         .rounded(px(6.))
                         .accessibility_label(cancel_label.clone())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.close_melody_rename(cx);
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.close_melody_rename(window, cx);
                         }))
                         .child(cancel_label),
                 )
@@ -1185,80 +1220,7 @@ impl GlacierShell {
                 ),
         );
 
-        div()
-            .id("melody-rename-backdrop")
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000073))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.close_melody_rename(cx)),
-            )
-            .child(
-                v_flex()
-                    .focus_trap("melody-rename-modal", &self.melody_rename_focus)
-                    .role(Role::Dialog)
-                    .aria_label(title.clone())
-                    .w(px(420.))
-                    .max_w(px(420.))
-                    .max_h(relative(0.85))
-                    .overflow_hidden()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(design::border())
-                    .bg(design::popover())
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(16.))
-                            .pt(px(20.))
-                            .pb(px(12.))
-                            .px(px(24.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_BODY))
-                                    .font_semibold()
-                                    .text_color(foreground)
-                                    .child(title),
-                            )
-                            .child(
-                                Button::new("melody-rename-close")
-                                    .ghost()
-                                    .disabled(busy)
-                                    .h(px(36.))
-                                    .w(px(36.))
-                                    .p(px(0.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(close_label)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.close_melody_rename(cx);
-                                    }))
-                                    .child(
-                                        Icon::new(AssetIcon::X)
-                                            .with_size(px(16.))
-                                            .text_color(muted),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        design::v_scroll("melody-rename-scroll")
-                            .flex_1()
-                            .min_h(px(0.))
-                            .child(body),
-                    ),
-            )
-            .into_any_element()
+        body.into_any_element()
     }
 
     pub(super) fn render_bank_chooser_modal(&self, cx: &mut Context<Self>) -> AnyElement {
