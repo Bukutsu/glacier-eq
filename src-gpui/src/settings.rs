@@ -16,7 +16,6 @@ use fs2::FileExt;
 use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
-const APP_IDENTIFIER: &str = "com.bukutsu.glaciereq";
 const MAX_SETTINGS_BYTES: u64 = 1 << 20;
 
 fn default_theme() -> String {
@@ -86,7 +85,7 @@ impl AppSettings {
     pub fn load() -> Self {
         #[cfg(target_family = "wasm")]
         {
-            return match crate::web_storage::read(WEB_SETTINGS_KEY) {
+            return match glacier_platform::storage::read_key(WEB_SETTINGS_KEY) {
                 Ok(Some(raw)) => match serde_json::from_str::<JsonValue>(&raw) {
                     Ok(JsonValue::Object(values)) => {
                         let (mut loaded, malformed) = parse_settings_values(values);
@@ -127,7 +126,7 @@ impl AppSettings {
         {
             let content = serde_json::to_string_pretty(self)
                 .map_err(|error| format!("Failed to serialize settings: {error}"))?;
-            return crate::web_storage::write(WEB_SETTINGS_KEY, &content);
+            return glacier_platform::storage::write_key(WEB_SETTINGS_KEY, &content);
         }
         #[cfg(not(target_family = "wasm"))]
         {
@@ -159,7 +158,7 @@ impl AppSettings {
         let result = (|| {
             let content = serde_json::to_string_pretty(self)
                 .map_err(|error| format!("Failed to serialize settings: {error}"))?;
-            crate::fsutil::atomic_write(&path, content.as_bytes())
+            glacier_platform::storage::atomic_write(&path, content.as_bytes())
         })();
         #[cfg(not(target_family = "wasm"))]
         let _ = lock.unlock();
@@ -167,76 +166,8 @@ impl AppSettings {
     }
 }
 
-/// App data directory compatible with the previous desktop app. `GLACIER_EQ_HOME` overrides it for
-/// tests and portable runs.
-pub fn data_dir() -> Result<PathBuf, String> {
-    #[cfg(target_family = "wasm")]
-    return Ok(PathBuf::from("/glacier-eq-web"));
-    #[cfg(not(target_family = "wasm"))]
-    {
-        let dir = if let Some(home) = std::env::var_os("GLACIER_EQ_HOME").filter(|v| !v.is_empty())
-        {
-            PathBuf::from(home)
-        } else {
-            default_data_dir()?
-        };
-        fs::create_dir_all(&dir)
-            .map_err(|error| format!("Failed to create {}: {error}", dir.display()))?;
-        Ok(dir)
-    }
-}
-
-fn default_data_dir() -> Result<PathBuf, String> {
-    #[cfg(target_os = "windows")]
-    {
-        let base = std::env::var_os("APPDATA")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .ok_or_else(|| {
-                "APPDATA is not set or is not absolute; cannot resolve Glacier EQ data directory"
-                    .to_string()
-            })?;
-        Ok(base.join(APP_IDENTIFIER))
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        resolve_unix_data_dir(APP_IDENTIFIER)
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn resolve_unix_data_dir(identifier: &str) -> Result<PathBuf, String> {
-    let xdg = std::env::var_os("XDG_DATA_HOME");
-    let home = std::env::var_os("HOME");
-    resolve_unix_data_dir_from(identifier, xdg.as_deref(), home.as_deref())
-}
-
-#[cfg(any(not(target_os = "windows"), test))]
-fn resolve_unix_data_dir_from(
-    identifier: &str,
-    xdg: Option<&std::ffi::OsStr>,
-    home: Option<&std::ffi::OsStr>,
-) -> Result<PathBuf, String> {
-    let xdg = xdg
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute());
-    let home = home
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute());
-    let base = xdg
-        .or_else(|| home.map(|home| home.join(".local/share")))
-        .ok_or_else(|| {
-            "Neither XDG_DATA_HOME nor absolute HOME is set; cannot resolve Glacier EQ data directory"
-                .to_string()
-        })?;
-    Ok(base.join(identifier))
-}
-
 pub fn settings_path() -> Result<PathBuf, String> {
-    Ok(data_dir()?.join("settings.json"))
+    Ok(glacier_platform::dirs::data_dir()?.join("settings.json"))
 }
 
 #[derive(Clone, Debug)]
@@ -519,7 +450,7 @@ fn parse_settings_str(content: &str) -> Result<AppSettings, String> {
 fn write_recovered_settings(path: &Path, settings: &AppSettings) -> Result<(), String> {
     let sanitized = serde_json::to_vec_pretty(settings)
         .map_err(|error| format!("Failed to serialize recovered settings: {error}"))?;
-    crate::fsutil::atomic_write(path, &sanitized)
+    glacier_platform::storage::atomic_write(path, &sanitized)
 }
 
 fn recover_oversized_settings(path: &Path) -> Result<(), String> {
@@ -531,8 +462,8 @@ fn recover_oversized_settings(path: &Path) -> Result<(), String> {
 }
 
 fn next_settings_backup(path: &Path) -> PathBuf {
-    let mut suffix = crate::clock::SystemTime::now()
-        .duration_since(crate::clock::UNIX_EPOCH)
+    let mut suffix = glacier_platform::clock::SystemTime::now()
+        .duration_since(glacier_platform::clock::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis();
     loop {
@@ -602,8 +533,8 @@ impl Drop for StagedRules {
 fn stage_rules() -> Result<StagedRules, String> {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     for _ in 0..10 {
-        let nonce = crate::clock::SystemTime::now()
-            .duration_since(crate::clock::UNIX_EPOCH)
+        let nonce = glacier_platform::clock::SystemTime::now()
+            .duration_since(glacier_platform::clock::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
         let dir =
@@ -830,8 +761,8 @@ mod tests {
         let directory = std::env::temp_dir().join(format!(
             "glacier-eq-settings-malformed-{}-{}",
             std::process::id(),
-            crate::clock::SystemTime::now()
-                .duration_since(crate::clock::UNIX_EPOCH)
+            glacier_platform::clock::SystemTime::now()
+                .duration_since(glacier_platform::clock::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));
@@ -860,8 +791,8 @@ mod tests {
         let directory = std::env::temp_dir().join(format!(
             "glacier-eq-settings-large-{}-{}",
             std::process::id(),
-            crate::clock::SystemTime::now()
-                .duration_since(crate::clock::UNIX_EPOCH)
+            glacier_platform::clock::SystemTime::now()
+                .duration_since(glacier_platform::clock::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));
@@ -889,30 +820,5 @@ mod tests {
         );
         assert!(path.is_file());
         let _ = fs::remove_dir_all(&directory);
-    }
-
-    #[test]
-    fn unix_data_dir_ignores_empty_and_relative_xdg() {
-        let empty = std::ffi::OsStr::new("");
-        let relative = std::ffi::OsStr::new("relative-data");
-        let home = std::ffi::OsStr::new("/home/tester");
-        assert_eq!(
-            resolve_unix_data_dir_from("com.bukutsu.glaciereq", Some(empty), Some(home)).unwrap(),
-            PathBuf::from("/home/tester/.local/share/com.bukutsu.glaciereq")
-        );
-        assert_eq!(
-            resolve_unix_data_dir_from("com.bukutsu.glaciereq", Some(relative), Some(home))
-                .unwrap(),
-            PathBuf::from("/home/tester/.local/share/com.bukutsu.glaciereq")
-        );
-        assert_eq!(
-            resolve_unix_data_dir_from(
-                "com.bukutsu.glaciereq",
-                Some(std::ffi::OsStr::new("/tmp/xdg")),
-                Some(home),
-            )
-            .unwrap(),
-            PathBuf::from("/tmp/xdg/com.bukutsu.glaciereq")
-        );
     }
 }

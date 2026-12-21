@@ -19,7 +19,7 @@ const MARKER: &str = "legacy-import.complete";
 /// Migrate once per data directory: only when nothing was imported before
 /// and the GPUI trace library does not already exist.
 pub fn migrate(settings: &mut AppSettings) {
-    let Ok(data_dir) = crate::settings::data_dir() else {
+    let Ok(data_dir) = glacier_platform::dirs::data_dir() else {
         return;
     };
     if migrate_in(&data_dir, settings) {

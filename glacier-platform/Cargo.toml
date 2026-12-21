@@ -1,0 +1,17 @@
+[package]
+name = "glacier-platform"
+version = "0.1.0"
+edition = "2024"
+description = "Platform I/O for Glacier EQ frontends: storage, clock, directories and file reads."
+license = "GPL-3.0-only"
+authors = ["Bukutsu"]
+publish = false
+
+[dependencies]
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+web-time = "1"
+web-sys = { version = "0.3", features = ["Window", "Storage"] }

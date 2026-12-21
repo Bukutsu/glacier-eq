@@ -8,8 +8,6 @@ use std::path::PathBuf;
 use glacier_core::{Filter, PEQData};
 use serde::{Deserialize, Serialize};
 
-use crate::settings;
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct EditorDraft {
     pub version: u8,
@@ -38,7 +36,7 @@ impl DraftRecovery {
 }
 
 fn draft_path() -> Result<PathBuf, String> {
-    settings::data_dir().map(|dir| dir.join("editor-draft.json"))
+    glacier_platform::dirs::data_dir().map(|dir| dir.join("editor-draft.json"))
 }
 
 fn hidden_filter_is_valid(filter: &Filter) -> bool {
@@ -84,7 +82,7 @@ pub fn load() -> (DraftRecovery, String) {
             return (DraftRecovery::None, "null".to_string());
         }
     };
-    let raw = match crate::platform_fs::read_bounded(&path, 65_536) {
+    let raw = match glacier_platform::storage::read_bounded(&path, 65_536) {
         Ok(bytes) => match String::from_utf8(bytes) {
             Ok(raw) => raw,
             Err(_) => return (DraftRecovery::Invalid, "null".to_string()),
@@ -124,13 +122,13 @@ pub fn write_value(value: &str) -> Result<(), String> {
             .map_err(|error| format!("Failed to create data dir: {error}"))?;
     }
     if value == "null" {
-        return match crate::platform_fs::remove(&path) {
+        return match glacier_platform::storage::remove(&path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(format!("Failed to clear editor draft: {error}")),
         };
     }
-    crate::platform_fs::write(&path, value.as_bytes())
+    glacier_platform::storage::write(&path, value.as_bytes())
         .map_err(|error| format!("Failed to save editor draft: {error}"))
 }
 

@@ -3,7 +3,7 @@
 
 //! In-process diagnostic event log for the GPUI spike.
 
-use crate::clock::{SystemTime, UNIX_EPOCH};
+use glacier_platform::clock::{SystemTime, UNIX_EPOCH};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
@@ -81,7 +81,7 @@ pub fn sanitize_message(message: &str) -> String {
 static LOG_IO_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
 fn log_path() -> Option<PathBuf> {
-    crate::settings::data_dir()
+    glacier_platform::dirs::data_dir()
         .ok()
         .map(|dir| dir.join("diagnostics.log"))
 }

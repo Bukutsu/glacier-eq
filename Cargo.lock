@@ -2198,6 +2198,7 @@ dependencies = [
  "base64 0.22.1",
  "fs2",
  "glacier-core",
+ "glacier-platform",
  "gpui-kit",
  "hidapi",
  "js-sys",
@@ -2212,6 +2213,14 @@ dependencies = [
  "ureq",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
+name = "glacier-platform"
+version = "0.1.0"
+dependencies = [
+ "libc",
  "web-sys",
  "web-time",
 ]

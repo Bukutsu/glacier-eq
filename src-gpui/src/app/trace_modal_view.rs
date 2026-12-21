@@ -539,7 +539,7 @@ impl GlacierApp {
             let parsed = cx
                 .background_executor()
                 .spawn(async move {
-                    let content = crate::textfile::read_import_file(&path)?;
+                    let content = glacier_platform::files::read_import_file(&path)?;
                     let raw_points: Vec<(f64, f64)> = parse_curve_text(&content)?;
                     let points = crate::traces_persist::validate_import_points(&raw_points)?;
                     let is_target = kind == TraceImportKind::General

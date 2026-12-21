@@ -7,7 +7,7 @@
 //! and a collection size limit for new additions. GPUI stores one JSON
 //! file (traces.json) in the shared app data directory, written atomically.
 
-use crate::clock::{SystemTime, UNIX_EPOCH};
+use glacier_platform::clock::{SystemTime, UNIX_EPOCH};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -66,7 +66,7 @@ struct StoredPoint {
 }
 
 pub fn path() -> Result<PathBuf, String> {
-    Ok(crate::settings::data_dir()?.join("traces.json"))
+    Ok(glacier_platform::dirs::data_dir()?.join("traces.json"))
 }
 
 pub fn load(builtin_ids: &BTreeSet<String>) -> (PersistedTraces, LoadReport) {
@@ -81,7 +81,7 @@ pub fn load_from(path: &Path, builtin_ids: &BTreeSet<String>) -> (PersistedTrace
     // parsed whole on the UI thread before recovery can run. The bound lives
     // in platform_fs so desktop and web share one implementation.
     const MAX_TRACES_BYTES: usize = 64 * 1024 * 1024;
-    let raw = match crate::platform_fs::read_bounded(path, MAX_TRACES_BYTES) {
+    let raw = match glacier_platform::storage::read_bounded(path, MAX_TRACES_BYTES) {
         Ok(raw) => raw,
         Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
             return (
@@ -237,7 +237,7 @@ pub fn save_to(path: &Path, traces: &PersistedTraces) -> Result<(), String> {
     };
     let bytes =
         serde_json::to_vec(&stored).map_err(|error| format!("serialize traces: {error}"))?;
-    crate::fsutil::atomic_write(path, &bytes)
+    glacier_platform::storage::atomic_write(path, &bytes)
 }
 
 fn stored_points(points: &[(f32, f32)]) -> Vec<StoredPoint> {

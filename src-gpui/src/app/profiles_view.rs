@@ -39,7 +39,7 @@ impl WebProfileStore {
     }
 
     fn entries(&self) -> Result<Vec<WebStoredProfile>, String> {
-        match crate::web_storage::read(WEB_PROFILES_KEY)? {
+        match glacier_platform::storage::read_key(WEB_PROFILES_KEY)? {
             None => Ok(Vec::new()),
             Some(raw) => serde_json::from_str(&raw)
                 .map_err(|error| format!("Saved profiles are unreadable: {error}")),
@@ -49,7 +49,7 @@ impl WebProfileStore {
     fn write_entries(&self, entries: &[WebStoredProfile]) -> Result<(), String> {
         let raw = serde_json::to_string(entries)
             .map_err(|error| format!("Failed to serialize profiles: {error}"))?;
-        crate::web_storage::write(WEB_PROFILES_KEY, &raw)
+        glacier_platform::storage::write_key(WEB_PROFILES_KEY, &raw)
     }
 
     fn validate_name(&self, name: &str) -> Result<String, String> {
@@ -106,8 +106,8 @@ impl WebProfileStore {
     fn save(&self, name: &str, peq: &PEQData) -> Result<(), String> {
         let name = self.validate_name(name)?;
         let data = glacier_core::profiles::normalize_for_storage(peq)?;
-        let modified = crate::clock::SystemTime::now()
-            .duration_since(crate::clock::UNIX_EPOCH)
+        let modified = glacier_platform::clock::SystemTime::now()
+            .duration_since(glacier_platform::clock::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as u64;
         let mut entries = self.entries()?;
@@ -158,7 +158,7 @@ pub(super) fn profile_store() -> Result<WebProfileStore, String> {
 
 #[cfg(not(target_family = "wasm"))]
 pub(super) fn profile_store() -> Result<ProfileStore, String> {
-    ProfileStore::new(settings::data_dir()?)
+    ProfileStore::new(glacier_platform::dirs::data_dir()?)
 }
 
 pub(super) fn default_profile_list() -> Vec<StoredProfile> {
@@ -797,7 +797,7 @@ impl GlacierApp {
             let Ok(Ok(Some(path))) = receiver.await else {
                 return;
             };
-            let write_result = crate::fsutil::atomic_write(&path, text.as_bytes());
+            let write_result = glacier_platform::storage::atomic_write(&path, text.as_bytes());
             let _ = this.update_in(cx, |this, _window, cx| {
                 if let Err(error) = write_result {
                     eprintln!("glacier-eq-gpui: failed to export EQ file: {error}");
@@ -852,7 +852,7 @@ impl GlacierApp {
                 .unwrap_or_default();
             let content = cx
                 .background_executor()
-                .spawn(async move { crate::textfile::read_import_file(&path) })
+                .spawn(async move { glacier_platform::files::read_import_file(&path) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match content {
                 Ok(content) => {

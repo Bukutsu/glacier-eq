@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "glacier-core",
+    "glacier-platform",
     "src-gpui",
 ]
 

@@ -6,14 +6,12 @@
 //! Scope: desktop GPUI app (Linux/Windows); web and Android are separate apps.
 
 mod app;
-mod clock;
 mod dac_filter;
 mod design;
 mod device_flow;
 mod diagnostics;
 mod draft;
 mod eq;
-mod fsutil;
 mod graph;
 mod hardware;
 #[cfg(test)]
@@ -21,7 +19,6 @@ mod headless_tests;
 #[cfg(target_os = "linux")]
 mod hid_helper;
 mod i18n;
-mod platform_fs;
 // Reads the previous desktop build's webview SQLite localStorage: desktop only.
 #[cfg(not(target_family = "wasm"))]
 mod legacy_import;
@@ -29,12 +26,9 @@ mod online_db;
 mod palette;
 mod settings;
 mod sim_device;
-mod textfile;
 mod theme;
 mod traces_persist;
 mod updater;
-#[cfg(target_family = "wasm")]
-mod web_storage;
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;

@@ -19,8 +19,6 @@ use serde::Deserialize;
 #[cfg(test)]
 use serde_json::Value;
 
-use crate::settings;
-
 pub const DATABASE_URL: &str =
     "https://raw.githubusercontent.com/PEQHUB/Squig-Rank/main/public/data/curves.json";
 const MAX_DATABASE_BYTES: u64 = 64 * 1024 * 1024;
@@ -433,20 +431,21 @@ impl OnlineDatabase {
 
     pub fn load_cached() -> Result<Option<Self>, String> {
         let path = cache_path()?;
-        if !crate::platform_fs::exists(&path) {
+        if !glacier_platform::storage::exists(&path) {
             return Ok(None);
         }
         #[cfg(target_family = "wasm")]
         {
-            let bytes = match crate::platform_fs::read_bounded(&path, MAX_DATABASE_BYTES as usize) {
-                Ok(bytes) => bytes,
-                Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
-                    return Err("Online database cache is too large".to_string());
-                }
-                Err(error) => {
-                    return Err(format!("Could not read database cache: {error}"));
-                }
-            };
+            let bytes =
+                match glacier_platform::storage::read_bounded(&path, MAX_DATABASE_BYTES as usize) {
+                    Ok(bytes) => bytes,
+                    Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                        return Err("Online database cache is too large".to_string());
+                    }
+                    Err(error) => {
+                        return Err(format!("Could not read database cache: {error}"));
+                    }
+                };
             return Self::from_reader(std::io::Cursor::new(bytes)).map(Some);
         }
         let metadata = fs::metadata(&path)
@@ -460,12 +459,12 @@ impl OnlineDatabase {
     }
 
     pub fn is_downloaded() -> bool {
-        cache_path().is_ok_and(|path| crate::platform_fs::exists(&path))
+        cache_path().is_ok_and(|path| glacier_platform::storage::exists(&path))
     }
 
     pub fn clear_cache() -> Result<(), String> {
         let path = cache_path()?;
-        match crate::platform_fs::remove(&path) {
+        match glacier_platform::storage::remove(&path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(format!("Could not delete database cache: {error}")),
@@ -614,7 +613,7 @@ pub fn fuzzy_match(query: &str, target: &str) -> bool {
 }
 
 pub fn cache_path() -> Result<PathBuf, String> {
-    Ok(settings::data_dir()?.join("online-curves.json"))
+    Ok(glacier_platform::dirs::data_dir()?.join("online-curves.json"))
 }
 
 #[derive(Clone, Debug, Default)]
@@ -668,7 +667,8 @@ fn download_database_blocking(progress: &DownloadProgress) -> Result<OnlineDatab
     }
     progress.total.store(total, Ordering::Relaxed);
     let path = cache_path()?;
-    let mut temporary = crate::fsutil::AtomicFile::create(&path, ".glacier-eq-online-")?;
+    let mut temporary =
+        glacier_platform::storage::AtomicFile::create(&path, ".glacier-eq-online-")?;
     let mut chunk = [0u8; 64 * 1024];
     let mut received = 0u64;
     let mut reader = response.body_mut().as_reader();
@@ -730,7 +730,7 @@ async fn download_database_web(progress: &DownloadProgress) -> Result<OnlineData
     // localStorage quota (~5 MB) is smaller than this database, so a failed
     // cache write must not fail the download; the parsed database still
     // serves this session.
-    if let Err(error) = crate::platform_fs::write(&path, &bytes) {
+    if let Err(error) = glacier_platform::storage::write(&path, &bytes) {
         crate::diagnostics::record(
             crate::diagnostics::Level::Warn,
             "traces",
