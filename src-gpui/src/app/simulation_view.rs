@@ -1496,11 +1496,11 @@ impl GlacierShell {
         if had_chooser {
             window.close_dialog(cx.borrow_mut());
         }
-        if self.compare_held.take().is_some() {
+        if self.compare.held.take().is_some() {
             self.hardware_busy = false;
         }
-        self.compare_starting = false;
-        self.compare_pending_end = false;
+        self.compare.starting = false;
+        self.compare.pending_end = false;
         self.stop_live_apply();
         self.reset_controls_ui();
         self.device_panel.last_pushed_peq = None;

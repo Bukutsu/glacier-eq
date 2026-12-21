@@ -9,11 +9,11 @@ use crate::draft;
 
 impl GlacierShell {
     pub(super) fn draft_pending(&self) -> bool {
-        self.draft_recovery.is_pending()
+        self.draft.recovery.is_pending()
     }
 
     pub(super) fn sync_draft(&mut self) {
-        if self.draft_recovery.is_pending() {
+        if self.draft.recovery.is_pending() {
             return;
         }
         let value = if self.is_dirty() {
@@ -25,8 +25,8 @@ impl GlacierShell {
             match serde_json::to_string(&draft) {
                 Ok(value) => value,
                 Err(error) => {
-                    if !self.draft_warned {
-                        self.draft_warned = true;
+                    if !self.draft.warned {
+                        self.draft.warned = true;
                         crate::diagnostics::record(
                             crate::diagnostics::Level::Error,
                             "draft",
@@ -39,17 +39,17 @@ impl GlacierShell {
         } else {
             "null".to_string()
         };
-        if value == self.draft_last_value {
+        if value == self.draft.last_value {
             return;
         }
         match draft::write_value(&value) {
             Ok(()) => {
-                self.draft_last_value = value;
-                self.draft_warned = false;
+                self.draft.last_value = value;
+                self.draft.warned = false;
             }
             Err(error) => {
-                if !self.draft_warned {
-                    self.draft_warned = true;
+                if !self.draft.warned {
+                    self.draft.warned = true;
                     crate::diagnostics::record(
                         crate::diagnostics::Level::Error,
                         "draft",
@@ -58,14 +58,14 @@ impl GlacierShell {
                     // TS notifies once; the last persisted draft is older
                     // than the editor, so silence would look like recovery.
                     let message = self.tr_args("editor:draft.saveFailed", &[("error", &error)]);
-                    self.pending_draft_error = Some(message);
+                    self.draft.pending_error = Some(message);
                 }
             }
         }
     }
 
     fn restore_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(pending) = self.draft_recovery.pending().cloned() else {
+        let Some(pending) = self.draft.recovery.pending().cloned() else {
             return;
         };
         self.push_undo_snapshot();
@@ -94,9 +94,9 @@ impl GlacierShell {
         self.profiles_panel.search_input.update(cx, |input, cx| {
             input.set_value("", window, cx);
         });
-        self.draft_recovery = draft::DraftRecovery::None;
-        self.draft_popover_open = false;
-        self.draft_last_value.clear();
+        self.draft.recovery = draft::DraftRecovery::None;
+        self.draft.popover_open = false;
+        self.draft.last_value.clear();
         self.drag = None;
         self.input_edit = None;
         self.slider_gesture = None;
@@ -114,16 +114,16 @@ impl GlacierShell {
     }
 
     fn discard_draft(&mut self, cx: &mut Context<Self>) {
-        self.draft_recovery = draft::DraftRecovery::None;
-        self.draft_popover_open = false;
-        self.draft_last_value.clear();
+        self.draft.recovery = draft::DraftRecovery::None;
+        self.draft.popover_open = false;
+        self.draft.last_value.clear();
         self.sync_draft();
         cx.notify();
     }
 
     pub(super) fn render_draft_chip(&self, cx: &mut Context<Self>) -> AnyElement {
-        let invalid = matches!(self.draft_recovery, draft::DraftRecovery::Invalid);
-        let pending = self.draft_recovery.is_pending();
+        let invalid = matches!(self.draft.recovery, draft::DraftRecovery::Invalid);
+        let pending = self.draft.recovery.is_pending();
         if !pending {
             return div().into_any_element();
         }
@@ -155,7 +155,7 @@ impl GlacierShell {
             .flex_none()
             .accessibility_label(label)
             .tooltip(title)
-            .selected(self.draft_popover_open)
+            .selected(self.draft.popover_open)
             .child(
                 h_flex()
                     .items_center()
@@ -211,10 +211,10 @@ impl GlacierShell {
         let weak_discard = weak.clone();
         let focus_handle = self.draft_popover_focus.clone();
         Popover::new("draft-recovery")
-            .open(self.draft_popover_open)
+            .open(self.draft.popover_open)
             .on_open_change(move |open, _, cx| {
                 let _ = weak_open.update(cx, |app, cx| {
-                    app.draft_popover_open = *open;
+                    app.draft.popover_open = *open;
                     cx.notify();
                 });
             })

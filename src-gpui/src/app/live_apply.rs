@@ -142,7 +142,7 @@ impl GlacierShell {
         if let Ok(curves) = compute_band_responses(&bypassed, sample_rate, model) {
             self.document.band_curves = curves;
         }
-        self.compare_held = Some(CompareHeld {
+        self.compare.held = Some(CompareHeld {
             playing,
             generation,
             was_live_active,
@@ -152,8 +152,8 @@ impl GlacierShell {
     }
 
     pub(super) fn start_compare(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.compare_held.is_some()
-            || self.compare_pending_end
+        if self.compare.held.is_some()
+            || self.compare.pending_end
             || self.hardware_busy
             || self.draft_pending()
             || !self.can_compare()
@@ -175,10 +175,10 @@ impl GlacierShell {
         let bypassed = self.normalize_active_peq(&bypassed);
         let generation = self.connection.generation;
         let real = self.selected_real_device_index().is_some();
-        self.compare_starting = true;
+        self.compare.starting = true;
         if real {
             let Some(identity) = self.selected_real_identity() else {
-                self.compare_starting = false;
+                self.compare.starting = false;
                 if was_live_active {
                     self.schedule_live_apply(cx);
                 }
@@ -197,7 +197,7 @@ impl GlacierShell {
                     if !this.is_current_real(&identity_done, generation) {
                         return;
                     }
-                    this.compare_starting = false;
+                    this.compare.starting = false;
                     match result {
                         Ok(_) => {
                             this.enter_compare_held(
@@ -207,13 +207,13 @@ impl GlacierShell {
                                 generation,
                                 cx,
                             );
-                            if this.compare_pending_end {
-                                this.compare_pending_end = false;
+                            if this.compare.pending_end {
+                                this.compare.pending_end = false;
                                 this.end_compare(window, cx);
                             }
                         }
                         Err(error) => {
-                            this.compare_pending_end = false;
+                            this.compare.pending_end = false;
                             if was_live_active && this.live_apply_active_scope().is_some() {
                                 this.schedule_live_apply(cx);
                             }
@@ -230,7 +230,7 @@ impl GlacierShell {
             return;
         }
         let Some(index) = self.selected_sim_device_index() else {
-            self.compare_starting = false;
+            self.compare.starting = false;
             if was_live_active {
                 self.schedule_live_apply(cx);
             }
@@ -239,16 +239,16 @@ impl GlacierShell {
         if let Some(device) = self.device_panel.sim_devices.get_mut(index) {
             device.live_apply(&bypassed);
         }
-        self.compare_starting = false;
+        self.compare.starting = false;
         self.enter_compare_held(playing, bypassed, was_live_active, generation, cx);
     }
 
     pub(super) fn end_compare(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some(held) = self.compare_held.take() else {
+        let Some(held) = self.compare.held.take() else {
             // Only a hold whose start is still in flight needs a deferred
             // end; a stray release must not wedge future holds.
-            if self.compare_starting {
-                self.compare_pending_end = true;
+            if self.compare.starting {
+                self.compare.pending_end = true;
             }
             return;
         };

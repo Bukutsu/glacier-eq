@@ -319,6 +319,21 @@ pub(super) struct UpdateUiState {
     downloaded_path: Option<PathBuf>,
 }
 
+pub(super) struct CompareUiState {
+    held: Option<CompareHeld>,
+    pending_end: bool,
+    starting: bool,
+    focus: FocusHandle,
+}
+
+pub(super) struct DraftUiState {
+    recovery: draft::DraftRecovery,
+    popover_open: bool,
+    last_value: String,
+    warned: bool,
+    pending_error: Option<SharedString>,
+}
+
 pub(super) struct Document {
     peq: PEQData,
     clean_peq: PEQData,
@@ -541,10 +556,7 @@ pub struct GlacierShell {
     settings: AppSettings,
     show_graph: bool,
     show_preamp: bool,
-    compare_held: Option<CompareHeld>,
-    compare_pending_end: bool,
-    compare_starting: bool,
-    compare_focus: FocusHandle,
+    compare: CompareUiState,
     debug_auto_discard: bool,
     pub(super) op_progress: Option<std::sync::Arc<crate::hardware::OpProgress>>,
     pub(super) op_progress_text: Option<(String, f32)>,
@@ -582,11 +594,7 @@ pub struct GlacierShell {
     confirm_binding: Option<ConfirmBinding>,
     toast: Option<ToastState>,
     diag_ui: DiagnosticsUiState,
-    draft_recovery: draft::DraftRecovery,
-    draft_popover_open: bool,
-    draft_last_value: String,
-    draft_warned: bool,
-    pub(super) pending_draft_error: Option<SharedString>,
+    draft: DraftUiState,
     drag: Option<DragGesture>,
     input_edit: Option<NumField>,
     slider_gesture: Option<NumField>,
@@ -1052,10 +1060,12 @@ impl GlacierShell {
             settings,
             show_graph: true,
             show_preamp,
-            compare_held: None,
-            compare_pending_end: false,
-            compare_starting: false,
-            compare_focus: cx.focus_handle(),
+            compare: CompareUiState {
+                held: None,
+                pending_end: false,
+                starting: false,
+                focus: cx.focus_handle(),
+            },
             debug_auto_discard: false,
             op_progress: None,
             op_progress_text: None,
@@ -1166,11 +1176,13 @@ impl GlacierShell {
                 seen_events: 0,
                 search_input: diag_search_input,
             },
-            draft_recovery,
-            draft_popover_open: false,
-            draft_last_value,
-            draft_warned: false,
-            pending_draft_error: None,
+            draft: DraftUiState {
+                recovery: draft_recovery,
+                popover_open: false,
+                last_value: draft_last_value,
+                warned: false,
+                pending_error: None,
+            },
             document: Document {
                 peq,
                 clean_peq: editor_clean_peq,
@@ -1830,7 +1842,7 @@ impl GlacierShell {
             })
         };
         this._subscriptions.push(keystroke_subscription);
-        if matches!(this.draft_recovery, draft::DraftRecovery::Invalid) {
+        if matches!(this.draft.recovery, draft::DraftRecovery::Invalid) {
             let message = this.t("editor:draft.recoverFailed");
             this.show_toast(message, ToastKind::Error, cx);
         }
@@ -1928,8 +1940,8 @@ impl GlacierShell {
                 self.cancel_device_chooser(window, cx);
                 return true;
             }
-            if self.draft_popover_open {
-                self.draft_popover_open = false;
+            if self.draft.popover_open {
+                self.draft.popover_open = false;
                 cx.notify();
                 return true;
             }
@@ -1949,7 +1961,7 @@ impl GlacierShell {
             || self.profiles_panel.import.is_some()
             || self.device_panel.chooser_open
             || self.diag_ui.open
-            || self.draft_recovery.is_pending()
+            || self.draft.recovery.is_pending()
             || self.hardware_busy
             || self.tuning.optimizing
         {
@@ -1972,7 +1984,7 @@ impl GlacierShell {
             self.input_edit = None;
         }
         let editing_text = self.input_edit.is_some() || self.text_input_focused(window, cx);
-        let overlay_open = self.curves_popover_open || self.draft_popover_open;
+        let overlay_open = self.curves_popover_open || self.draft.popover_open;
         if overlay_open && !editing_text && matches!(key, "z" | "y") {
             return true;
         }
@@ -2064,10 +2076,10 @@ impl GlacierShell {
                     self.live_apply.diverged = false;
                     self.schedule_live_apply(cx);
                 } else if !self.melody_experimental() {
-                    if self.compare_held.take().is_some() {
+                    if self.compare.held.take().is_some() {
                         self.hardware_busy = false;
                     }
-                    self.compare_pending_end = false;
+                    self.compare.pending_end = false;
                     self.stop_live_apply();
                 }
             }
@@ -3015,7 +3027,7 @@ impl GlacierShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         let freq = clamp_freq(freq as f32);
@@ -3046,7 +3058,7 @@ impl GlacierShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         let gain = self.clamp_gain_active(gain);
@@ -3077,7 +3089,7 @@ impl GlacierShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         let q = self.clamp_q_active(q);
@@ -3149,7 +3161,7 @@ impl GlacierShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         let gain = self.clamp_preamp_active(gain);
@@ -3363,7 +3375,7 @@ impl GlacierShell {
     }
 
     fn set_active_filter_type(&mut self, kind: FilterType, cx: &mut Context<Self>) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         if self.draft_pending() {
@@ -3393,7 +3405,7 @@ impl GlacierShell {
     }
 
     fn remove_active_band(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         if self.draft_pending() {
@@ -3423,7 +3435,7 @@ impl GlacierShell {
     }
 
     fn add_band(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         if self.draft_pending() {
@@ -3469,7 +3481,7 @@ impl GlacierShell {
         if self.draft_pending() {
             return;
         }
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         window.focus(&self.graph_focus, cx);
@@ -3498,7 +3510,7 @@ impl GlacierShell {
     }
 
     fn update_graph_hover(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         let bounds = self.graph_bounds.get();
@@ -3636,7 +3648,7 @@ impl GlacierShell {
         if self.draft_pending() {
             return;
         }
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         let bounds = self.graph_bounds.get();
@@ -5399,10 +5411,10 @@ impl GlacierShell {
         let curves_count = self.curves_visible_count();
 
         let compare_button = if self.can_compare() {
-            let held = self.compare_held.is_some();
+            let held = self.compare.held.is_some();
             div()
                 .id("compare-hold-wrapper")
-                .track_focus(&self.compare_focus)
+                .track_focus(&self.compare.focus)
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _event: &MouseDownEvent, window, cx| {
@@ -6550,7 +6562,7 @@ impl GlacierShell {
             Some(("profile-import", &self.profile_import_focus))
         } else if self.profiles_panel.rename_from.is_some() {
             Some(("rename", &self.rename_focus))
-        } else if self.draft_popover_open {
+        } else if self.draft.popover_open {
             Some(("draft-popover", &self.draft_popover_focus))
         } else {
             None
@@ -6616,7 +6628,7 @@ impl GlacierShell {
 
 impl Render for GlacierShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(message) = self.pending_draft_error.take() {
+        if let Some(message) = self.draft.pending_error.take() {
             self.show_toast(message, ToastKind::Error, cx);
         }
         self.flush_toast(window, cx);
@@ -6627,7 +6639,7 @@ impl Render for GlacierShell {
         self.compact = compact;
         self.window_width = window.viewport_size().width;
         self.sync_modal_focus(window, cx);
-        if self.compare_held.is_some() && !window.is_window_active() {
+        if self.compare.held.is_some() && !window.is_window_active() {
             // Losing window activation mid-hold (Alt+Tab) must not leave the
             // DAC bypassed or the hardware gate stuck.
             self.end_compare(window, cx);
