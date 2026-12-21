@@ -940,7 +940,7 @@ impl GlacierShell {
                     .child(self.graph_hover_chip(cx)),
             );
         // Painted after the canvas so the popover sits above the graph.
-        if self.curves_popover_open {
+        if self.curves_popover.open {
             card = card.child(self.render_curves_popup(cx, px(60.), px(16.)));
         }
         card

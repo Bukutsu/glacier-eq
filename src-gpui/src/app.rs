@@ -377,6 +377,11 @@ pub(super) struct LiveApplyState {
     diverged: bool,
 }
 
+pub(super) struct CurvesPopoverState {
+    open: bool,
+    search_input: Entity<InputState>,
+}
+
 pub(super) struct DevicePanelState {
     sim_devices: Vec<SimDevice>,
     real_devices: Vec<SimDevice>,
@@ -394,6 +399,8 @@ pub(super) struct DevicePanelState {
     filter_response_open: bool,
     filter_response_freq: bool,
     filter_response_hover: Option<f32>,
+    udev_status: settings::UdevStatus,
+    udev_note: Option<String>,
 }
 
 pub(super) struct ProfilesUiState {
@@ -561,8 +568,6 @@ pub struct GlacierShell {
     pub(super) op_progress: Option<std::sync::Arc<crate::hardware::OpProgress>>,
     pub(super) op_progress_text: Option<(String, f32)>,
     graph_hover: Option<(usize, Point<Pixels>)>,
-    udev_status: settings::UdevStatus,
-    udev_note: Option<String>,
     device_panel: DevicePanelState,
     connection: Connection,
     hardware_busy: bool,
@@ -584,8 +589,7 @@ pub struct GlacierShell {
     profiles_panel: ProfilesUiState,
     document: Document,
     traces: TraceLibraryState,
-    curves_popover_open: bool,
-    curves_search_input: Entity<InputState>,
+    curves_popover: CurvesPopoverState,
     trace_modal: TraceModalState,
     pub(super) online: OnlineUiState,
     tuning: TuningUiState,
@@ -1070,8 +1074,6 @@ impl GlacierShell {
             op_progress: None,
             op_progress_text: None,
             graph_hover: None,
-            udev_status: settings::udev_status(),
-            udev_note: None,
             device_panel: DevicePanelState {
                 sim_devices,
                 real_devices,
@@ -1089,6 +1091,8 @@ impl GlacierShell {
                 filter_response_open: false,
                 filter_response_freq: false,
                 filter_response_hover: None,
+                udev_status: settings::udev_status(),
+                udev_note: None,
             },
             connection: Connection {
                 connected: false,
@@ -1119,8 +1123,10 @@ impl GlacierShell {
                 active_target_ids: persisted_traces.active_target_ids,
                 save_blocked: traces_load_report.blocked,
             },
-            curves_popover_open: false,
-            curves_search_input,
+            curves_popover: CurvesPopoverState {
+                open: false,
+                search_input: curves_search_input,
+            },
             trace_modal: TraceModalState {
                 kind: None,
                 search_input: trace_search_input,
@@ -1661,7 +1667,7 @@ impl GlacierShell {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.curves_search_input,
+            &this.curves_popover.search_input,
             window,
             |this, _, event: &InputEvent, _window, cx| match event {
                 InputEvent::Change => cx.notify(),
@@ -1890,7 +1896,7 @@ impl GlacierShell {
             &self.profiles_panel.name_input,
             &self.profiles_panel.import_name_input,
             &self.profiles_panel.rename_input,
-            &self.curves_search_input,
+            &self.curves_popover.search_input,
             &self.diag_ui.search_input,
             &self.trace_modal.search_input,
             &self.tuning.bands_input,
@@ -1945,7 +1951,7 @@ impl GlacierShell {
                 cx.notify();
                 return true;
             }
-            if self.curves_popover_open {
+            if self.curves_popover.open {
                 self.toggle_curves_popover(window, cx);
                 return true;
             }
@@ -1984,7 +1990,7 @@ impl GlacierShell {
             self.input_edit = None;
         }
         let editing_text = self.input_edit.is_some() || self.text_input_focused(window, cx);
-        let overlay_open = self.curves_popover_open || self.draft.popover_open;
+        let overlay_open = self.curves_popover.open || self.draft.popover_open;
         if overlay_open && !editing_text && matches!(key, "z" | "y") {
             return true;
         }
@@ -2161,7 +2167,10 @@ impl GlacierShell {
                 "editor:diagnostics.searchPlaceholder",
                 &self.diag_ui.search_input,
             ),
-            ("editor:curves.searchPlaceholder", &self.curves_search_input),
+            (
+                "editor:curves.searchPlaceholder",
+                &self.curves_popover.search_input,
+            ),
         ];
         for (key, input) in placeholder_updates {
             let placeholder = self.t(key);
@@ -2269,7 +2278,7 @@ impl GlacierShell {
     }
 
     fn refresh_udev_status(&mut self) {
-        self.udev_status = settings::udev_status();
+        self.device_panel.udev_status = settings::udev_status();
     }
 
     pub(super) fn persist_traces(&mut self) -> Result<(), String> {
@@ -2705,7 +2714,7 @@ impl GlacierShell {
     }
 
     fn request_udev_install(&mut self, cx: &mut Context<Self>) {
-        let update = self.udev_status.installed;
+        let update = self.device_panel.udev_status.installed;
         let title = if update {
             self.t("settings:permissions.updateTitle")
         } else {
@@ -2730,17 +2739,18 @@ impl GlacierShell {
     }
 
     fn request_udev_remove(&mut self, cx: &mut Context<Self>) {
-        if self.udev_status.package_managed
-            && self.udev_status.dest_path == "/usr/lib/udev/rules.d/69-glacier-eq.rules"
+        if self.device_panel.udev_status.package_managed
+            && self.device_panel.udev_status.dest_path
+                == "/usr/lib/udev/rules.d/69-glacier-eq.rules"
         {
-            self.udev_note = Some(
+            self.device_panel.udev_note = Some(
                 self.t("settings:permissions.packageManagedHelp")
                     .to_string(),
             );
             cx.notify();
             return;
         }
-        let path = self.udev_status.dest_path.clone();
+        let path = self.device_panel.udev_status.dest_path.clone();
         self.open_confirm(
             ConfirmState {
                 title: self.t("settings:permissions.removeTitle"),
@@ -2764,7 +2774,7 @@ impl GlacierShell {
             move || async move { settings::install_udev_rules() },
             |this, result, window, cx| {
                 this.refresh_udev_status();
-                this.udev_note = Some(match result {
+                this.device_panel.udev_note = Some(match result {
                     Ok(()) => {
                         let message = this.t("settings:permissions.installed");
                         this.show_toast(message.clone(), ToastKind::Success, cx);
@@ -2786,10 +2796,11 @@ impl GlacierShell {
         if self.hardware_busy {
             return;
         }
-        if self.udev_status.package_managed
-            && self.udev_status.dest_path == "/usr/lib/udev/rules.d/69-glacier-eq.rules"
+        if self.device_panel.udev_status.package_managed
+            && self.device_panel.udev_status.dest_path
+                == "/usr/lib/udev/rules.d/69-glacier-eq.rules"
         {
-            self.udev_note = Some(
+            self.device_panel.udev_note = Some(
                 self.t("settings:permissions.packageManagedHelp")
                     .to_string(),
             );
@@ -2802,7 +2813,7 @@ impl GlacierShell {
             move || async move { settings::uninstall_udev_rules() },
             |this, result, _window, cx| {
                 this.refresh_udev_status();
-                this.udev_note = Some(match result {
+                this.device_panel.udev_note = Some(match result {
                     Ok(()) => {
                         let message = this.t("settings:permissions.removed");
                         this.show_toast(message.clone(), ToastKind::Success, cx);
@@ -4266,7 +4277,7 @@ impl GlacierShell {
         let muted = design::muted();
         let foreground = design::text();
         let mono = cx.theme().mono_font_family.clone();
-        let status = &self.udev_status;
+        let status = &self.device_panel.udev_status;
         let installed = status.installed;
         let current = status.up_to_date;
         let badge_text = if !installed {
@@ -4379,7 +4390,7 @@ impl GlacierShell {
             .gap(px(24.))
             .items_center()
             .justify_between();
-        if self.udev_note.is_some() {
+        if self.device_panel.udev_note.is_some() {
             row = row.border_b_1().border_color(design::border_medium());
         }
         let row = row
@@ -4453,7 +4464,7 @@ impl GlacierShell {
                     .child(self.t("settings:permissions.description")),
             )
             .child(row);
-        if let Some(note) = &self.udev_note {
+        if let Some(note) = &self.device_panel.udev_note {
             section = section.child(
                 div()
                     .pt(px(8.))
@@ -4593,7 +4604,7 @@ impl GlacierShell {
 
     fn render_settings_diagnostics(&self, cx: &mut Context<Self>) -> Div {
         let mut stack = v_flex().w_full().flex_col().gap(px(24.));
-        if self.udev_status.supported {
+        if self.device_panel.udev_status.supported {
             stack = stack.child(self.render_udev_section(cx));
         }
         let view_logs_label = self.t("settings:diagnostics.viewLog");
@@ -5568,7 +5579,7 @@ impl GlacierShell {
         }
         let mut card = card.child(self.render_graph_area(colors, cx));
         // Painted after the graph area so the popover sits above the canvas.
-        if self.curves_popover_open {
+        if self.curves_popover.open {
             card = card.child(self.render_curves_popup(cx, px(56.), px(16.)));
         }
         card

@@ -157,12 +157,13 @@ impl GlacierShell {
     }
 
     pub(super) fn toggle_curves_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.curves_popover_open = !self.curves_popover_open;
-        if self.curves_popover_open {
-            self.curves_search_input
+        self.curves_popover.open = !self.curves_popover.open;
+        if self.curves_popover.open {
+            self.curves_popover
+                .search_input
                 .update(cx, |input, cx| input.focus(window, cx));
         } else {
-            self.curves_search_input.update(cx, |input, cx| {
+            self.curves_popover.search_input.update(cx, |input, cx| {
                 input.set_value("", window, cx);
             });
         }
@@ -170,8 +171,8 @@ impl GlacierShell {
     }
 
     fn close_curves_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.curves_popover_open = false;
-        self.curves_search_input.update(cx, |input, cx| {
+        self.curves_popover.open = false;
+        self.curves_popover.search_input.update(cx, |input, cx| {
             input.set_value("", window, cx);
         });
         cx.notify();
@@ -181,7 +182,8 @@ impl GlacierShell {
     /// (measurements first, then targets — the popover's display order).
     pub(super) fn toggle_first_visible_curve(&mut self, cx: &mut Context<Self>) {
         let query = self
-            .curves_search_input
+            .curves_popover
+            .search_input
             .read(cx)
             .value()
             .trim()
@@ -332,8 +334,8 @@ impl GlacierShell {
         cx: &mut Context<Self>,
         kind: TraceImportKind,
     ) {
-        self.curves_popover_open = false;
-        self.curves_search_input.update(cx, |input, cx| {
+        self.curves_popover.open = false;
+        self.curves_popover.search_input.update(cx, |input, cx| {
             input.set_value("", window, cx);
         });
         self.trace_modal.kind = Some(kind);
@@ -375,7 +377,8 @@ impl GlacierShell {
         let muted = design::muted();
         let foreground = design::text();
         let query = self
-            .curves_search_input
+            .curves_popover
+            .search_input
             .read(cx)
             .value()
             .trim()
@@ -739,7 +742,7 @@ impl GlacierShell {
                             ),
                         )
                         .child(
-                            Input::new(&self.curves_search_input)
+                            Input::new(&self.curves_popover.search_input)
                                 .aria_label(search_aria)
                                 .appearance(false)
                                 .bordered(false)
