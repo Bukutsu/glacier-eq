@@ -587,6 +587,25 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_onlineFind<'local>(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_filterCurves<'local>(
+    env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    mode: JString<'local>,
+    length: jint,
+) -> jstring {
+    guarded(env, |env| {
+        let mode = string_arg(env, &mode)?;
+        let length = usize::try_from(length).map_err(|_| "Invalid curve length")?;
+        if length > 100_000 {
+            return Err("Invalid curve length".to_string());
+        }
+        let time = glacier_core::eq::dac_filter::time_curve(&mode, length);
+        let freq = glacier_core::eq::dac_filter::freq_curve(&mode, length);
+        Ok(json!({ "time": time, "freq": freq }).to_string())
+    })
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_onlineRank<'local>(
     env: JNIEnv<'local>,
     _this: JObject<'local>,
