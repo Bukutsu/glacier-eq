@@ -258,12 +258,7 @@ pub(super) struct ToastState {
     pub action: Option<(SharedString, String)>,
 }
 
-#[derive(Clone)]
-pub(super) struct TraceData {
-    pub id: String,
-    pub name: String,
-    pub points: Vec<(f32, f32)>,
-}
+pub(crate) use glacier_app::traces::TraceData;
 
 /// Undo/redo snapshot: PEQ plus the profile metadata it belongs to, so
 /// restoring a load also restores the preset name and clean baseline
