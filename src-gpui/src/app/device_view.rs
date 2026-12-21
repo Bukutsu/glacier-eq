@@ -333,8 +333,8 @@ impl GlacierShell {
                         .px(px(12.))
                         .rounded(px(6.))
                         .accessibility_label(change_label.clone())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.open_device_chooser(cx);
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_device_chooser(window, cx);
                         }))
                         .child(
                             h_flex()
@@ -358,8 +358,8 @@ impl GlacierShell {
                     .px(px(12.))
                     .rounded(px(6.))
                     .accessibility_label(connect_label.clone())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_device_chooser(cx);
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_device_chooser(window, cx);
                     }))
                     .child(
                         h_flex()
@@ -747,8 +747,8 @@ impl GlacierShell {
                     .px(px(12.))
                     .rounded(px(6.))
                     .accessibility_label(label.clone())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_device_chooser(cx);
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_device_chooser(window, cx);
                     }))
                     .child(
                         h_flex()

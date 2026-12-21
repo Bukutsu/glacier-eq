@@ -536,10 +536,42 @@ impl GlacierShell {
         self.sync_sim_controls(window, cx);
     }
 
-    pub(super) fn open_device_chooser(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn open_device_chooser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.device_chooser_open {
+            return;
+        }
         self.device_chooser_open = true;
         self.device_choice = self.selected_device.clone();
+        let title = self.t("shell:actions.connect");
+        let weak = cx.entity().downgrade();
+        let weak_for_close = weak.clone();
+        {
+            let app = cx.borrow_mut();
+            window.open_dialog(app, move |dialog, _, cx| {
+                let body = weak
+                    .update(cx, |this, cx| this.render_device_chooser_body(cx))
+                    .unwrap_or_else(|_| div().into_any_element());
+                let weak_close = weak_for_close.clone();
+                dialog
+                    .title(title.clone())
+                    .centered()
+                    .w(px(480.))
+                    .child(body)
+                    .on_close(move |_, _, cx| {
+                        let _ = weak_close.update(cx, |this, cx| {
+                            this.close_device_chooser(cx);
+                        });
+                    })
+            });
+        }
         cx.notify();
+    }
+
+    pub(super) fn cancel_device_chooser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.device_chooser_open {
+            window.close_dialog(cx.borrow_mut());
+            self.close_device_chooser(cx);
+        }
     }
 
     fn close_device_chooser(&mut self, cx: &mut Context<Self>) {
@@ -1177,8 +1209,12 @@ impl GlacierShell {
             let message = self.t("device:deviceView.firmwareReadFailed");
             self.show_toast(message, ToastKind::Error, cx);
         }
+        let chooser_was_open = self.device_chooser_open;
         self.device_chooser_open = false;
         self.device_choice = None;
+        if chooser_was_open {
+            window.close_dialog(cx.borrow_mut());
+        }
         self.initialize_controls_for_connection(true, window, cx);
         self.apply_tuning_caps(window, cx);
         let warnings = if let Some((raw, warnings)) = data.raw {
@@ -1267,8 +1303,12 @@ impl GlacierShell {
         self.stop_live_apply();
         self.last_pushed_peq = None;
         self.firmware_version = Some("DEV".to_string());
+        let chooser_was_open = self.device_chooser_open;
         self.device_chooser_open = false;
         self.device_choice = None;
+        if chooser_was_open {
+            window.close_dialog(cx.borrow_mut());
+        }
         self.initialize_controls_for_connection(false, window, cx);
         if hardware_eq && !self.draft_pending() {
             let normalized = normalize_to_caps(raw_peq, &caps);
@@ -2429,14 +2469,12 @@ impl GlacierShell {
         cx.notify();
     }
 
-    pub(super) fn render_device_chooser(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_device_chooser_body(&self, cx: &mut Context<Self>) -> AnyElement {
         if !self.device_chooser_open {
             return div().into_any_element();
         }
         let muted = design::muted();
         let foreground = design::text();
-        let title = self.t("shell:actions.connect");
-        let close_label = self.tr_args("shell:actions.close", &[("title", &title)]);
         let chosen = self
             .device_choice
             .clone()
@@ -2590,227 +2628,165 @@ impl GlacierShell {
         let reconnect_help = self.t("device:deviceChooser.reconnectHelp");
         let linux_help = self.t("device:deviceChooser.linuxSettingsHelp");
 
-        div()
-            .id("device-chooser-backdrop")
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000073))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.close_device_chooser(cx)),
-            )
+        v_flex()
+            .w_full()
+            .flex_col()
+            .max_h(px(560.))
             .child(
-                v_flex()
-                    .focus_trap("device-chooser-modal", &self.device_chooser_focus)
-                    .role(Role::Dialog)
-                    .aria_label(title.clone())
-                    .w(px(480.))
-                    .max_w(px(480.))
-                    .max_h(relative(0.85))
-                    .overflow_hidden()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(design::border())
-                    .bg(design::popover())
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                design::v_scroll("device-chooser-scroll")
+                    .w_full()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .pt(px(12.))
+                    .pb(px(24.))
+                    .px(px(24.))
+                    .gap(px(16.))
                     .child(
                         h_flex()
                             .w_full()
+                            .items_start()
+                            .gap(px(12.))
+                            .child(
+                                Icon::new(AssetIcon::Usb)
+                                    .with_size(px(22.))
+                                    .text_color(muted),
+                            )
+                            .child(
+                                div()
+                                    .id("device-chooser-intro")
+                                    .test_support()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .text_size(px(TYPE_BODY))
+                                    .line_height(relative(1.5))
+                                    .text_color(muted)
+                                    .child(intro),
+                            ),
+                    )
+                    .child(
+                        Button::new("device-scan")
+                            .secondary()
+                            .w_full()
+                            .h(px(40.))
+                            .rounded(px(6.))
+                            .accessibility_label(scan_label.clone())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.scan_sim_devices(window, cx);
+                            }))
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(Icon::new(AssetIcon::Search).with_size(px(18.)))
+                                    .child(
+                                        div()
+                                            .text_size(px(TYPE_LABEL))
+                                            .font_medium()
+                                            .child(scan_label),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        h_flex()
                             .items_center()
-                            .justify_between()
-                            .gap(px(16.))
-                            .pt(px(20.))
-                            .pb(px(12.))
-                            .px(px(24.))
+                            .gap(px(8.))
                             .child(
                                 div()
                                     .text_size(px(TYPE_BODY))
                                     .font_semibold()
                                     .text_color(foreground)
-                                    .child(title),
+                                    .child(available),
                             )
                             .child(
-                                Button::new("device-chooser-close")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .w(px(36.))
-                                    .p(px(0.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(close_label)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.close_device_chooser(cx);
-                                    }))
-                                    .child(
-                                        Icon::new(AssetIcon::X)
-                                            .with_size(px(16.))
-                                            .text_color(muted),
-                                    ),
+                                div()
+                                    .text_size(px(TYPE_SMALL))
+                                    .text_color(muted)
+                                    .child(count),
                             ),
                     )
+                    .child(list)
                     .child(
-                        design::v_scroll("device-chooser-scroll")
-                            .w_full()
-                            .flex_1()
-                            .min_h(px(0.))
-                            .pt(px(12.))
-                            .pb(px(24.))
-                            .px(px(24.))
-                            .gap(px(16.))
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .items_start()
-                                    .gap(px(12.))
-                                    .child(
-                                        Icon::new(AssetIcon::Usb)
-                                            .with_size(px(22.))
-                                            .text_color(muted),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("device-chooser-intro")
-                                            .test_support()
-                                            .flex_1()
-                                            .min_w(px(0.))
-                                            .text_size(px(TYPE_BODY))
-                                            .line_height(relative(1.5))
-                                            .text_color(muted)
-                                            .child(intro),
-                                    ),
-                            )
-                            .child(
-                                Button::new("device-scan")
-                                    .secondary()
-                                    .w_full()
-                                    .h(px(40.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(scan_label.clone())
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.scan_sim_devices(window, cx);
-                                    }))
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap(px(8.))
-                                            .child(Icon::new(AssetIcon::Search).with_size(px(18.)))
-                                            .child(
-                                                div()
-                                                    .text_size(px(TYPE_LABEL))
-                                                    .font_medium()
-                                                    .child(scan_label),
-                                            ),
-                                    ),
-                            )
+                        Button::new("device-browse-supported")
+                            .ghost()
+                            .h(px(36.))
+                            .px(px(4.))
+                            .rounded(px(6.))
+                            .accessibility_label(self.t("device:catalog.browse"))
+                            .on_click(|_, _, cx| {
+                                cx.open_url(
+                                    "https://bukutsu.github.io/glacier-eq/#/supported-devices",
+                                );
+                            })
                             .child(
                                 h_flex()
                                     .items_center()
-                                    .gap(px(8.))
+                                    .gap(px(6.))
                                     .child(
-                                        div()
-                                            .text_size(px(TYPE_BODY))
-                                            .font_semibold()
-                                            .text_color(foreground)
-                                            .child(available),
+                                        Icon::new(AssetIcon::ExternalLink)
+                                            .with_size(px(14.))
+                                            .text_color(design::blue()),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(TYPE_SMALL))
-                                            .text_color(muted)
-                                            .child(count),
-                                    ),
-                            )
-                            .child(list)
-                            .child(
-                                Button::new("device-browse-supported")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .px(px(4.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(self.t("device:catalog.browse"))
-                                    .on_click(|_, _, cx| {
-                                        cx.open_url(
-                                            "https://bukutsu.github.io/glacier-eq/#/supported-devices",
-                                        );
-                                    })
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap(px(6.))
-                                            .child(
-                                                Icon::new(AssetIcon::ExternalLink)
-                                                    .with_size(px(14.))
-                                                    .text_color(design::blue()),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(px(TYPE_SMALL))
-                                                    .text_color(design::blue())
-                                                    .child(self.t("device:catalog.browse")),
-                                            ),
-                                    ),
-                            )
-                            .child(
-                                v_flex()
-                                    .w_full()
-                                    .gap(px(4.))
-                                    .pt(px(12.))
-                                    .border_t_1()
-                                    .border_color(design::border_subtle())
-                                    .child(
-                                        div()
-                                            .text_size(px(TYPE_SMALL))
-                                            .font_medium()
-                                            .text_color(muted)
-                                            .child(help_label),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(TYPE_SMALL))
-                                            .line_height(relative(1.5))
-                                            .text_color(muted)
-                                            .child(format!("• {reconnect_help}")),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(TYPE_SMALL))
-                                            .line_height(relative(1.5))
-                                            .text_color(muted)
-                                            .child(format!("• {linux_help}")),
+                                            .text_color(design::blue())
+                                            .child(self.t("device:catalog.browse")),
                                     ),
                             ),
                     )
                     .child(
-                        h_flex()
+                        v_flex()
                             .w_full()
-                            .p(px(12.))
-                            .px(px(16.))
+                            .gap(px(4.))
+                            .pt(px(12.))
                             .border_t_1()
                             .border_color(design::border_subtle())
-                            .bg(design::card())
                             .child(
-                                Button::new("device-chooser-connect")
-                                    .primary()
-                                    .disabled(!can_connect)
-                                    .w_full()
-                                    .min_h(px(44.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(connect_label.clone())
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let Some(path) = this.device_choice.clone() else {
-                                            return;
-                                        };
-                                        this.request_connect_preview(&path, window, cx);
-                                    }))
-                                    .child(connect_label),
+                                div()
+                                    .text_size(px(TYPE_SMALL))
+                                    .font_medium()
+                                    .text_color(muted)
+                                    .child(help_label),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_SMALL))
+                                    .line_height(relative(1.5))
+                                    .text_color(muted)
+                                    .child(format!("• {reconnect_help}")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_SMALL))
+                                    .line_height(relative(1.5))
+                                    .text_color(muted)
+                                    .child(format!("• {linux_help}")),
                             ),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .p(px(12.))
+                    .px(px(16.))
+                    .border_t_1()
+                    .border_color(design::border_subtle())
+                    .bg(design::card())
+                    .child(
+                        Button::new("device-chooser-connect")
+                            .primary()
+                            .disabled(!can_connect)
+                            .w_full()
+                            .min_h(px(44.))
+                            .rounded(px(6.))
+                            .accessibility_label(connect_label.clone())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                let Some(path) = this.device_choice.clone() else {
+                                    return;
+                                };
+                                this.request_connect_preview(&path, window, cx);
+                            }))
+                            .child(connect_label),
                     ),
             )
             .into_any_element()

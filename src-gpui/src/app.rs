@@ -564,7 +564,6 @@ pub struct GlacierShell {
     trace_modal_focus: FocusHandle,
     profile_import_focus: FocusHandle,
     rename_focus: FocusHandle,
-    device_chooser_focus: FocusHandle,
     melody_rename_focus: FocusHandle,
     draft_popover_focus: FocusHandle,
     last_modal_focus: Option<&'static str>,
@@ -1158,7 +1157,6 @@ impl GlacierShell {
             trace_modal_focus: cx.focus_handle(),
             profile_import_focus: cx.focus_handle(),
             rename_focus: cx.focus_handle(),
-            device_chooser_focus: cx.focus_handle(),
             melody_rename_focus: cx.focus_handle(),
             draft_popover_focus: cx.focus_handle(),
             last_modal_focus: None,
@@ -1854,9 +1852,7 @@ impl GlacierShell {
                 return true;
             }
             if self.device_chooser_open {
-                self.device_chooser_open = false;
-                self.device_choice = None;
-                cx.notify();
+                self.cancel_device_chooser(window, cx);
                 return true;
             }
             if self.draft_popover_open {
@@ -5199,8 +5195,8 @@ impl GlacierShell {
                     .px(px(12.))
                     .rounded(px(6.))
                     .accessibility_label(connect_label.clone())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_device_chooser(cx);
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_device_chooser(window, cx);
                     }))
                     .child(
                         h_flex()
@@ -6447,8 +6443,6 @@ impl GlacierShell {
             Some(("profile-import", &self.profile_import_focus))
         } else if self.rename_from.is_some() {
             Some(("rename", &self.rename_focus))
-        } else if self.device_chooser_open {
-            Some(("device-chooser", &self.device_chooser_focus))
         } else if self.draft_popover_open {
             Some(("draft-popover", &self.draft_popover_focus))
         } else {
@@ -6593,7 +6587,6 @@ impl Render for GlacierShell {
         }
         root.child(self.render_titlebar(cx))
             .child(self.render_trace_modal(cx))
-            .child(self.render_device_chooser(cx))
     }
 }
 
