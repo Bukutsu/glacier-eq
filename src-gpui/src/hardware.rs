@@ -405,7 +405,7 @@ pub async fn select_user_bank_and_read(
 
 pub async fn ja11_read_all(identity: &DeviceIdentity) -> Result<Ja11ReadResults, String> {
     let mut results = Vec::new();
-    for key in ["microphone", "uac", "volume"] {
+    for key in glacier_app::controls::JA11_KEYS {
         let mut last_error = String::from("JA11 read timeout");
         let mut outcome = None;
         for attempt in 0..3 {

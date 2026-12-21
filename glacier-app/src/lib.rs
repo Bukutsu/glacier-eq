@@ -7,6 +7,7 @@
 //! crate owns persistence and transport.
 
 pub mod connection;
+pub mod controls;
 pub mod dawn;
 pub mod draft;
 pub mod editor;

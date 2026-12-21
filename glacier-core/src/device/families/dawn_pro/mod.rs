@@ -84,6 +84,11 @@ pub struct Volume {
     pub step: u8,
 }
 
+/// Attenuation code for a volume step (0..=60), if the step exists.
+pub fn volume_code(step: u8) -> Option<u8> {
+    VOLUME_CODES.get(usize::from(step)).copied()
+}
+
 pub struct DawnPro<'a> {
     io: &'a mut dyn DawnProIo,
 }

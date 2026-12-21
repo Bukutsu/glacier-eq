@@ -8,22 +8,12 @@ use super::simulation_view::{
     MELODY_PRESETS, cayin_auto_off_items, cayin_eq_mode_items, cayin_filter_items,
     dawn_filter_items, dawn_led_items, melody_preset_items,
 };
+use glacier_app::controls::{
+    CAYIN_READABLE_KEYS as CAYIN_READABLE, ControlConfirm, ControlFamily, JA11_KEYS, confirm_rule,
+    ja11_max,
+};
+
 use super::*;
-
-const CAYIN_READABLE: [&str; 10] = [
-    "eq_mode",
-    "volume",
-    "output_mode",
-    "gain",
-    "balance",
-    "filter",
-    "brightness",
-    "auto_off",
-    "theme",
-    "uac",
-];
-
-const JA11_KEYS: [&str; 3] = ["microphone", "uac", "volume"];
 
 fn cayin_sim_value(state: &sim::CayinState, key: &str) -> i32 {
     match key {
@@ -42,12 +32,7 @@ fn cayin_sim_value(state: &sim::CayinState, key: &str) -> i32 {
 }
 
 fn dawn_volume_raw(step: u8) -> u8 {
-    const CODES: [u8; 61] = [
-        255, 200, 180, 170, 160, 150, 140, 130, 122, 116, 110, 106, 102, 98, 94, 90, 88, 86, 84,
-        82, 80, 78, 76, 74, 72, 70, 68, 66, 64, 62, 60, 58, 56, 54, 52, 50, 48, 46, 44, 42, 40, 38,
-        36, 34, 32, 30, 28, 26, 24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2, 0,
-    ];
-    CODES.get(usize::from(step)).copied().unwrap_or(0)
+    glacier_core::device::dawn_pro::volume_code(step).unwrap_or(0)
 }
 
 impl GlacierApp {
@@ -629,11 +614,11 @@ impl GlacierApp {
             }
             return;
         }
-        let max = if key == "volume" { 60 } else { 1 };
+        let max = ja11_max(key);
         if !(0..=max).contains(&target) {
             return;
         }
-        if key == "volume" && target > current + 10 {
+        if confirm_rule(ControlFamily::Ja11, key, Some(current), target).is_some() {
             if let Some(window) = window {
                 if let Some(field) = self.controls_ui.ja11.get_mut(key) {
                     field.draft = Some(current);
@@ -987,8 +972,8 @@ impl GlacierApp {
             self.sync_cayin_ui(window, cx);
             return;
         }
-        let confirmation =
-            if control == "volume" && field.value.is_some_and(|value| target > value + 10) {
+        let confirmation = match confirm_rule(ControlFamily::Cayin, control, field.value, target) {
+            Some(ControlConfirm::VolumeJump) => {
                 let value = field.value.unwrap_or(0).to_string();
                 let target_text = target.to_string();
                 Some((
@@ -998,19 +983,17 @@ impl GlacierApp {
                         &[("value", &value), ("target", &target_text)],
                     ),
                 ))
-            } else if control == "output_mode" {
-                Some((
-                    "device:cayinControls.outputModeConfirmTitle",
-                    self.t("device:cayinControls.outputModeConfirm"),
-                ))
-            } else if control == "uac" {
-                Some((
-                    "device:cayinControls.uacConfirmTitle",
-                    self.t("device:cayinControls.uacConfirm"),
-                ))
-            } else {
-                None
-            };
+            }
+            Some(ControlConfirm::Always) if control == "output_mode" => Some((
+                "device:cayinControls.outputModeConfirmTitle",
+                self.t("device:cayinControls.outputModeConfirm"),
+            )),
+            Some(ControlConfirm::Always) => Some((
+                "device:cayinControls.uacConfirmTitle",
+                self.t("device:cayinControls.uacConfirm"),
+            )),
+            None => None,
+        };
         if let Some((title_key, message)) = confirmation {
             if let Some(field) = self.controls_ui.cayin.get_mut(control) {
                 field.draft = field.value;
