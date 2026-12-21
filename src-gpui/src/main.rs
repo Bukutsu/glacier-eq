@@ -6,12 +6,10 @@
 //! Scope: desktop GPUI app (Linux/Windows); web and Android are separate apps.
 
 mod app;
-mod dac_filter;
 mod design;
 
 mod diagnostics;
 mod draft;
-mod eq;
 mod graph;
 mod hardware;
 #[cfg(test)]

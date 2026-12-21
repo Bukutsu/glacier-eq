@@ -85,7 +85,7 @@ mod tests {
         let draft = EditorDraft {
             version: 1,
             name: "Draft".into(),
-            peq: crate::eq::default_peq(),
+            peq: glacier_core::eq::graph::default_peq(),
         };
         assert!(validate_draft(&draft).is_ok());
         let mut bad = draft.clone();

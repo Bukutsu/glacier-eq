@@ -46,16 +46,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 
-use crate::dac_filter;
 use crate::design::{self, TYPE_BODY, TYPE_CAPTION, TYPE_LABEL, TYPE_SMALL, TYPE_TITLE};
 use crate::draft;
-use crate::eq::{
-    BAND_GAIN_MAX, BAND_GAIN_MIN, FREQ_SLIDER_STEPS, MAX_FREQ, MIN_FREQ, PREAMP_MAX, PREAMP_MIN,
-    Q_SLIDER_STEPS, clamp_freq, compute_band_responses, compute_response_curve, constrain_freq,
-    db_to_norm, default_band_freq, default_peq, filter_type_key, filter_type_options,
-    format_freq_short, freq_to_norm, freq_to_slider, keyboard_step_frequency, next_frequency,
-    norm_to_db, norm_to_freq, q_to_slider, slider_to_freq,
-};
 use crate::graph::{self, GraphColors, GraphScene};
 use crate::i18n::{LANGUAGES, SYSTEM_LANGUAGE, Translator};
 use crate::online_db;
@@ -64,6 +56,14 @@ use crate::theme;
 use crate::updater;
 use glacier_app::sim;
 use glacier_app::sim::SimDevice;
+use glacier_core::eq::dac_filter;
+use glacier_core::eq::graph::{
+    BAND_GAIN_MAX, BAND_GAIN_MIN, FREQ_SLIDER_STEPS, MAX_FREQ, MIN_FREQ, PREAMP_MAX, PREAMP_MIN,
+    Q_SLIDER_STEPS, clamp_freq, compute_band_responses, compute_response_curve, constrain_freq,
+    db_to_norm, default_band_freq, default_peq, filter_type_key, filter_type_options,
+    format_freq_short, freq_to_norm, freq_to_slider, keyboard_step_frequency, next_frequency,
+    norm_to_db, norm_to_freq, q_to_slider, slider_to_freq,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NumField {

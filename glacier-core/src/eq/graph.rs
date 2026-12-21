@@ -9,10 +9,10 @@
 
 use std::f64::consts::TAU;
 
-use glacier_core::eq::iir_math::{
-    EqResponseModel, accumulate_response_values_cos_for_model, validate_dsp_sample_rate,
+use crate::eq::iir_math::{
+    accumulate_response_values_cos_for_model, validate_dsp_sample_rate, EqResponseModel,
 };
-use glacier_core::{Filter, FilterType, ISO_FREQUENCIES, PEQData};
+use crate::{Filter, FilterType, PEQData, ISO_FREQUENCIES};
 
 pub const MIN_FREQ: f32 = 20.0;
 pub const MAX_FREQ: f32 = 20_000.0;
@@ -563,27 +563,21 @@ mod tests {
         let peq = sample_peq();
         let response = compute_response(&peq).expect("sample response");
         assert_eq!(response.len(), RESPONSE_POINTS);
-        assert!(
-            response
-                .iter()
-                .all(|(freq, db)| freq.is_finite() && db.is_finite())
-        );
-        assert!(
-            response
-                .iter()
-                .any(|(_, db)| (*db - peq.global_gain as f32).abs() > 0.5)
-        );
+        assert!(response
+            .iter()
+            .all(|(freq, db)| freq.is_finite() && db.is_finite()));
+        assert!(response
+            .iter()
+            .any(|(_, db)| (*db - peq.global_gain as f32).abs() > 0.5));
     }
 
     #[test]
     fn disabled_bands_do_not_change_the_response() {
         let peq = sample_peq();
         let active = compute_response(&peq).unwrap();
-        assert!(
-            active
-                .iter()
-                .any(|(_, db)| (*db - peq.global_gain as f32).abs() > 0.1)
-        );
+        assert!(active
+            .iter()
+            .any(|(_, db)| (*db - peq.global_gain as f32).abs() > 0.1));
 
         let mut muted = peq.clone();
         muted

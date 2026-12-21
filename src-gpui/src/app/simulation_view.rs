@@ -4,9 +4,9 @@
 //! Simulated DAC connection, controls and chooser UI.
 
 use super::*;
-use crate::eq::{format_db, q_to_slider_range, slider_to_q_range};
 use glacier_app::sim::{SimDevice, normalize_to_caps};
 use glacier_core::device::capabilities::{DESKTOP_DAC_CAPS, DeviceCapabilities};
+use glacier_core::eq::graph::{format_db, q_to_slider_range, slider_to_q_range};
 
 pub(super) fn preview_index_from_label(
     label: &str,

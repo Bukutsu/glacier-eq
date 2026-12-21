@@ -5,8 +5,8 @@
 //! multi-slot bank workflow used by device writes.
 
 use super::*;
-use crate::eq::format_db;
 use glacier_app::sim::normalize_to_caps;
+use glacier_core::eq::graph::format_db;
 
 impl GlacierApp {
     pub(super) fn slot_bank_number(&self, slot: u8) -> usize {

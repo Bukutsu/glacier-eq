@@ -207,7 +207,7 @@ fn headless_inner(cx: &mut TestAppContext) {
     {
         // Seed a profile with all bands enabled for the band-picker phase.
         let store = glacier_platform::profiles::store().expect("profile store");
-        let mut peq = crate::eq::default_peq();
+        let mut peq = glacier_core::eq::graph::default_peq();
         for filter in &mut peq.filters {
             filter.enabled = true;
         }
@@ -496,7 +496,7 @@ fn headless_inner(cx: &mut TestAppContext) {
     let draft = EditorDraft {
         version: 1,
         name: "Default EQ".to_string(),
-        peq: crate::eq::default_peq(),
+        peq: glacier_core::eq::graph::default_peq(),
     };
     std::fs::write(
         home.join("editor-draft.json"),

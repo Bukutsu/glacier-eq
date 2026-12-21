@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use glacier_core::autoeq::{parse_autoeq_text, peq_to_autoeq};
 
 use super::*;
-use crate::eq::format_db;
+use glacier_core::eq::graph::format_db;
 
 pub(super) fn default_profile_list() -> Vec<StoredProfile> {
     vec![StoredProfile {
@@ -952,7 +952,7 @@ impl GlacierApp {
     }
 
     fn import_type_name(&self, filter_type: glacier_core::FilterType) -> SharedString {
-        let key = crate::eq::filter_type_key(filter_type);
+        let key = glacier_core::eq::graph::filter_type_key(filter_type);
         self.t(key)
     }
 

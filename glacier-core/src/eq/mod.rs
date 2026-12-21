@@ -6,7 +6,9 @@
 //! UI-agnostic — usable from the GPUI desktop app, CLI, or headless services.
 
 pub mod constants;
+pub mod dac_filter;
 pub mod filter;
+pub mod graph;
 pub mod iir_math;
 
 pub use filter::{snap_freq_to_iso, Filter, FilterType, PEQData};
