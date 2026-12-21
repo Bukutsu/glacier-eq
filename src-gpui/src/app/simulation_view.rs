@@ -308,7 +308,7 @@ impl GlacierShell {
                     .device_panel
                     .last_pushed_peq
                     .as_ref()
-                    .is_some_and(|pushed| self.normalize_active_peq(pushed) == self.peq);
+                    .is_some_and(|pushed| self.normalize_active_peq(pushed) == self.document.peq);
                 if matches {
                     (design::green(), self.t("shell:header.matches"))
                 } else if self.device_panel.last_pushed_peq.is_some() {
@@ -389,18 +389,19 @@ impl GlacierShell {
 
     pub(super) fn retarget_editor_to_active_caps(&mut self, cx: &mut Context<Self>) -> bool {
         let caps = self.active_caps();
-        let constrained = normalize_to_caps(self.peq.clone(), &caps);
-        let clean = normalize_to_caps(self.editor_clean_peq.clone(), &caps);
-        let changed = constrained != self.peq;
+        let constrained = normalize_to_caps(self.document.peq.clone(), &caps);
+        let clean = normalize_to_caps(self.document.clean_peq.clone(), &caps);
+        let changed = constrained != self.document.peq;
         if changed {
             self.push_undo_snapshot();
-            self.peq = constrained;
+            self.document.peq = constrained;
             self.clear_edit_gestures();
         }
-        self.editor_clean_peq = clean;
-        self.active_band = self
+        self.document.clean_peq = clean;
+        self.document.active_band = self
+            .document
             .active_band
-            .min(self.peq.filters.len().saturating_sub(1));
+            .min(self.document.peq.filters.len().saturating_sub(1));
         if changed {
             self.recompute(cx);
         }
@@ -414,9 +415,10 @@ impl GlacierShell {
         let preamp_min = f64::from(caps.global_gain_range.0);
         let preamp_max = f64::from(caps.global_gain_range.1);
         let active = self
+            .document
             .peq
             .filters
-            .get(self.active_band)
+            .get(self.document.active_band)
             .cloned()
             .unwrap_or(Filter {
                 index: 0,
@@ -451,7 +453,7 @@ impl GlacierShell {
                     q_max,
                 ))
         });
-        let peq_gain = self.peq.global_gain;
+        let peq_gain = self.document.peq.global_gain;
         let preamp_slider = cx.new(move |_| {
             SliderState::new()
                 .min(preamp_min as f32)
@@ -862,7 +864,7 @@ impl GlacierShell {
             return;
         };
         let deadline = Instant::now() + Duration::from_secs(15);
-        let expected_revision = self.editor_revision;
+        let expected_revision = self.document.revision;
         self.disconnect_session(false, window, cx);
         self.connection.reconnecting = Some(ReconnectTarget {
             identity,
@@ -1021,7 +1023,7 @@ impl GlacierShell {
             && (!self.connection.connected
                 || self
                     .selected_sim_device()
-                    .is_none_or(|current| current.read_eq() != self.peq));
+                    .is_none_or(|current| current.read_eq() != self.document.peq));
         if dirty_replace {
             self.open_confirm(
                 ConfirmState {
@@ -1114,7 +1116,7 @@ impl GlacierShell {
             .filter(|target| {
                 glacier_app::connection::same_physical_identity(&target.identity, &identity)
             })
-            .map_or(self.editor_revision, |target| target.expected_revision);
+            .map_or(self.document.revision, |target| target.expected_revision);
         let identity_for_done = identity.clone();
         let op_progress = self.begin_op_progress(cx);
         let op_progress_done = op_progress.clone();
@@ -1258,16 +1260,17 @@ impl GlacierShell {
         let warnings = if let Some((raw, warnings)) = data.raw {
             let normalized = normalize_to_caps(raw, &caps);
             self.device_panel.last_pushed_peq = Some(normalized.clone());
-            if self.debug_auto_discard || self.editor_revision == expected_revision {
+            if self.debug_auto_discard || self.document.revision == expected_revision {
                 self.push_undo_snapshot();
-                self.peq = normalized.clone();
+                self.document.peq = normalized.clone();
                 let key = normalized.clone();
                 let matched = self
                     .matching_pulled_profile_name(&key)
                     .unwrap_or_else(|| PULLED_PROFILE_NAME.to_string());
                 self.profiles_panel.selected_preset = matched;
-                self.editor_clean_peq = normalized;
-                self.active_band = self
+                self.document.clean_peq = normalized;
+                self.document.active_band = self
+                    .document
                     .peq
                     .filters
                     .iter()
@@ -1351,15 +1354,16 @@ impl GlacierShell {
         if hardware_eq && !self.draft_pending() {
             let normalized = normalize_to_caps(raw_peq, &caps);
             self.push_undo_snapshot();
-            self.peq = normalized.clone();
+            self.document.peq = normalized.clone();
             let key = normalized.clone();
             let matched = self
                 .matching_pulled_profile_name(&key)
                 .unwrap_or_else(|| PULLED_PROFILE_NAME.to_string());
             self.profiles_panel.selected_preset = matched;
-            self.editor_clean_peq = normalized.clone();
+            self.document.clean_peq = normalized.clone();
             self.device_panel.last_pushed_peq = Some(normalized);
-            self.active_band = self
+            self.document.active_band = self
+                .document
                 .peq
                 .filters
                 .iter()
@@ -1558,7 +1562,7 @@ impl GlacierShell {
         let Some(device) = self.selected_sim_device().cloned() else {
             return;
         };
-        let expected_revision = self.editor_revision;
+        let expected_revision = self.document.revision;
         let real = self.selected_real_device_index().is_some();
         if real {
             let identity = crate::hardware::DeviceIdentity::from(&device);
@@ -1610,7 +1614,7 @@ impl GlacierShell {
     ) {
         let caps = self.active_caps();
         let normalized = normalize_to_caps(raw, &caps);
-        if self.editor_revision != expected_revision {
+        if self.document.revision != expected_revision {
             self.device_panel.last_pushed_peq = Some(normalized);
             self.live_apply.diverged = false;
             self.schedule_live_apply(cx);
@@ -1621,12 +1625,13 @@ impl GlacierShell {
             .matching_pulled_profile_name(&normalized)
             .unwrap_or_else(|| PULLED_PROFILE_NAME.to_string());
         self.push_undo_snapshot();
-        self.peq = normalized.clone();
-        self.editor_clean_peq = normalized.clone();
+        self.document.peq = normalized.clone();
+        self.document.clean_peq = normalized.clone();
         self.device_panel.last_pushed_peq = Some(normalized);
         self.live_apply.diverged = false;
         self.profiles_panel.selected_preset = matched;
-        self.active_band = self
+        self.document.active_band = self
+            .document
             .peq
             .filters
             .iter()
@@ -1673,7 +1678,7 @@ impl GlacierShell {
         {
             return;
         }
-        let snapshot = self.peq.clone();
+        let snapshot = self.document.peq.clone();
         let active = snapshot
             .filters
             .iter()
@@ -1730,7 +1735,7 @@ impl GlacierShell {
     }
 
     pub(super) fn apply_push_sim(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let snapshot = self.peq.clone();
+        let snapshot = self.document.peq.clone();
         self.apply_push_selected(snapshot, None, false, window, cx);
     }
 
@@ -1758,7 +1763,7 @@ impl GlacierShell {
             return;
         }
         self.pause_live_apply_for_operation();
-        let expected_revision = self.editor_revision;
+        let expected_revision = self.document.revision;
         let real = self.selected_real_device_index().is_some();
         if real {
             let Some(identity) = self.selected_real_identity() else {
@@ -1860,10 +1865,11 @@ impl GlacierShell {
         cx: &mut Context<Self>,
     ) {
         let normalized = self.normalize_active_peq(&committed);
-        if self.editor_revision == expected_revision && normalized != self.peq {
+        if self.document.revision == expected_revision && normalized != self.document.peq {
             self.push_undo_snapshot();
-            self.peq = normalized.clone();
-            self.active_band = self
+            self.document.peq = normalized.clone();
+            self.document.active_band = self
+                .document
                 .peq
                 .filters
                 .iter()
@@ -1893,7 +1899,7 @@ impl GlacierShell {
                 self.melody_ui.preset = Some(slot);
             }
             if mark_bank_saved {
-                self.editor_clean_peq = normalized;
+                self.document.clean_peq = normalized;
                 self.profiles_panel.selected_preset = self.melody_editor_name(slot).to_string();
             }
         }
@@ -2245,7 +2251,7 @@ impl GlacierShell {
             return;
         }
         self.pause_live_apply_for_operation();
-        let expected_revision = self.editor_revision;
+        let expected_revision = self.document.revision;
         let is_melody = self.is_melody_control();
         let bank = self.melody_ui.bank;
         let melody_slot = if is_melody { bank } else { None };
@@ -2419,7 +2425,7 @@ impl GlacierShell {
             return;
         }
         if self.selected_real_device_index().is_some() {
-            let expected_revision = self.editor_revision;
+            let expected_revision = self.document.revision;
             let Some(identity) = self.selected_real_identity() else {
                 return;
             };
@@ -2487,7 +2493,7 @@ impl GlacierShell {
             );
             return;
         }
-        let expected_revision = self.editor_revision;
+        let expected_revision = self.document.revision;
         let raw = if let Some(index) = self.selected_sim_device_index()
             && let Some(device) = self.device_panel.sim_devices.get_mut(index)
         {

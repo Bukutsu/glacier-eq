@@ -116,7 +116,7 @@ impl GlacierShell {
     }
 
     pub(super) fn is_dirty(&self) -> bool {
-        self.peq != self.editor_clean_peq
+        self.document.peq != self.document.clean_peq
     }
 
     pub(super) fn selected_profile_is_saved(&self) -> bool {
@@ -205,14 +205,14 @@ impl GlacierShell {
                     .iter()
                     .find(|profile| {
                         profile_identity_key(&profile.name) != default_key
-                            && self.normalize_active_peq(&profile.data) == self.peq
+                            && self.normalize_active_peq(&profile.data) == self.document.peq
                     })
                     .cloned();
                 if let Some(found) = matching {
                     self.profiles_panel.selected_preset = found.name.clone();
                 } else {
                     self.profiles_panel.selected_preset = DEFAULT_PROFILE_NAME.to_string();
-                    self.editor_clean_peq = default_peq();
+                    self.document.clean_peq = default_peq();
                 }
             }
         }
@@ -232,10 +232,11 @@ impl GlacierShell {
             return;
         }
         self.push_undo_snapshot();
-        self.peq = data;
-        self.editor_clean_peq = clean;
+        self.document.peq = data;
+        self.document.clean_peq = clean;
         self.profiles_panel.selected_preset = name;
-        self.active_band = self
+        self.document.active_band = self
+            .document
             .peq
             .filters
             .iter()
@@ -474,10 +475,10 @@ impl GlacierShell {
     pub(super) fn reset_eq_confirmed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.push_undo_snapshot();
         let default = self.normalize_active_peq(&default_peq());
-        self.peq = default.clone();
-        self.editor_clean_peq = default;
+        self.document.peq = default.clone();
+        self.document.clean_peq = default;
         self.profiles_panel.selected_preset = DEFAULT_PROFILE_NAME.to_string();
-        self.active_band = 0;
+        self.document.active_band = 0;
         self.profiles_panel.save_as_open = false;
         self.clear_edit_gestures();
         self.clear_profile_inputs(window, cx);
@@ -568,7 +569,7 @@ impl GlacierShell {
         if name.is_empty() || is_reserved_profile_name(&name) {
             return;
         }
-        match create_profile_store(&name, &self.peq) {
+        match create_profile_store(&name, &self.document.peq) {
             Ok(true) => {}
             Ok(false) => {
                 self.show_toast(self.t("library:profiles.nameTaken"), ToastKind::Error, cx);
@@ -608,7 +609,7 @@ impl GlacierShell {
             .map(|profile| profile.name.clone())
             .unwrap_or(name);
         self.profiles_panel.selected_preset = canonical;
-        self.editor_clean_peq = self.peq.clone();
+        self.document.clean_peq = self.document.peq.clone();
         self.profiles_panel.save_as_open = false;
         self.clear_edit_gestures();
         self.clear_profile_inputs(window, cx);
@@ -624,7 +625,7 @@ impl GlacierShell {
             return;
         }
         let name = self.profiles_panel.selected_preset.clone();
-        if let Err(error) = save_profile_store(&name, &self.peq) {
+        if let Err(error) = save_profile_store(&name, &self.document.peq) {
             eprintln!("glacier-eq-gpui: failed to save profile: {error}");
             self.show_toast(
                 self.tr_args("library:profiles.failedToSaveProfile", &[("error", &error)]),
@@ -641,7 +642,7 @@ impl GlacierShell {
         if let Ok(list) = load_profile_list() {
             self.profiles_panel.profiles = list;
         }
-        self.editor_clean_peq = self.peq.clone();
+        self.document.clean_peq = self.document.peq.clone();
         self.profiles_panel.save_as_open = false;
         self.clear_profile_inputs(window, cx);
         self.sync_draft();
@@ -649,7 +650,7 @@ impl GlacierShell {
     }
 
     fn copy_current_eq(&mut self, cx: &mut Context<Self>) {
-        let normalized = self.normalize_active_peq(&self.peq);
+        let normalized = self.normalize_active_peq(&self.document.peq);
         let text = peq_to_autoeq(&normalized);
         let app: &mut App = cx.borrow_mut();
         app.write_to_clipboard(ClipboardItem::new_string(text));
@@ -661,7 +662,7 @@ impl GlacierShell {
     }
 
     pub(super) fn export_current_eq(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let normalized = self.normalize_active_peq(&self.peq);
+        let normalized = self.normalize_active_peq(&self.document.peq);
         let text = peq_to_autoeq(&normalized);
         let filename = self.export_filename();
         let directory = home_directory();
@@ -923,9 +924,10 @@ impl GlacierShell {
             };
             let data = self.normalize_active_peq(&import.peq);
             self.push_undo_snapshot();
-            self.peq = data;
+            self.document.peq = data;
             self.profiles_panel.selected_preset = name.clone();
-            self.active_band = self
+            self.document.active_band = self
+                .document
                 .peq
                 .filters
                 .iter()
@@ -996,10 +998,11 @@ impl GlacierShell {
             .unwrap_or(name);
         let data = self.normalize_active_peq(&import.peq);
         self.push_undo_snapshot();
-        self.peq = data;
-        self.editor_clean_peq = self.peq.clone();
+        self.document.peq = data;
+        self.document.clean_peq = self.document.peq.clone();
         self.profiles_panel.selected_preset = canonical.clone();
-        self.active_band = self
+        self.document.active_band = self
+            .document
             .peq
             .filters
             .iter()
@@ -1381,7 +1384,7 @@ impl GlacierShell {
         if self.hardware_busy || self.draft_pending() || !self.connection.connected {
             return;
         }
-        let expected_revision = self.editor_revision;
+        let expected_revision = self.document.revision;
         let generation = self.connection.generation;
         if self.selected_real_device_index().is_some() {
             let Some(identity) = self.selected_real_identity() else {
@@ -1431,13 +1434,14 @@ impl GlacierShell {
     ) {
         match result {
             Ok((committed, warnings)) => {
-                if self.editor_revision == expected_revision {
+                if self.document.revision == expected_revision {
                     self.push_undo_snapshot();
-                    self.peq = committed.clone();
-                    self.editor_clean_peq = committed.clone();
+                    self.document.peq = committed.clone();
+                    self.document.clean_peq = committed.clone();
                     self.device_panel.last_pushed_peq = Some(committed);
                     self.profiles_panel.selected_preset = name;
-                    self.active_band = self
+                    self.document.active_band = self
+                        .document
                         .peq
                         .filters
                         .iter()
@@ -1542,9 +1546,9 @@ impl GlacierShell {
 
     fn render_profile_preview(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = GraphColors::from_app(cx);
-        let curve = self.curve.clone();
-        let band_curves = self.band_curves.clone();
-        let peq = self.peq.clone();
+        let curve = self.document.curve.clone();
+        let band_curves = self.document.band_curves.clone();
+        let peq = self.document.peq.clone();
         let mono_font = cx.theme().mono_font_family.clone();
         let graph_bounds = self.graph_bounds.clone();
         let canvas = canvas(
@@ -2258,6 +2262,7 @@ impl GlacierShell {
         };
         let modified_badge = dirty || (!selected_saved && !selected_is_default);
         let enabled_bands = self
+            .document
             .peq
             .filters
             .iter()
@@ -2267,7 +2272,7 @@ impl GlacierShell {
             "library:profilesView.bandSummary",
             &[
                 ("count", &enabled_bands.to_string()),
-                ("preamp", &format_db(self.peq.global_gain)),
+                ("preamp", &format_db(self.document.peq.global_gain)),
             ],
         );
         let save_label = if show_save_as {

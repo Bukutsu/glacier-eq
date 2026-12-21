@@ -20,7 +20,7 @@ impl GlacierShell {
             let draft = draft::EditorDraft {
                 version: 1,
                 name: self.profiles_panel.selected_preset.clone(),
-                peq: self.peq.clone(),
+                peq: self.document.peq.clone(),
             };
             match serde_json::to_string(&draft) {
                 Ok(value) => value,
@@ -71,7 +71,7 @@ impl GlacierShell {
         self.push_undo_snapshot();
         let normalized =
             glacier_app::sim::normalize_to_caps(pending.peq.clone(), &self.active_caps());
-        self.peq = normalized;
+        self.document.peq = normalized;
         let name = if !pending.name.is_empty()
             && profile_identity_key(&pending.name) != profile_identity_key(DEFAULT_PROFILE_NAME)
         {
@@ -80,7 +80,8 @@ impl GlacierShell {
             self.t("editor:draft.recovered").to_string()
         };
         self.profiles_panel.selected_preset = name.clone();
-        self.active_band = self
+        self.document.active_band = self
+            .document
             .peq
             .filters
             .iter()

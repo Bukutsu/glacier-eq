@@ -319,6 +319,19 @@ pub(super) struct UpdateUiState {
     downloaded_path: Option<PathBuf>,
 }
 
+pub(super) struct Document {
+    peq: PEQData,
+    clean_peq: PEQData,
+    last_recomputed_peq: PEQData,
+    revision: u64,
+    active_band: usize,
+    collapsed_bands: bool,
+    history: History<HistoryEntry>,
+    curve: Vec<(f32, f32)>,
+    band_curves: Vec<Option<Vec<(f32, f32)>>>,
+    graph_error: Option<String>,
+}
+
 pub(super) struct EditorInputsState {
     freq_input: Entity<InputState>,
     gain_input: Entity<InputState>,
@@ -557,7 +570,7 @@ pub struct GlacierShell {
     cayin_balance_slider: Entity<SliderState>,
     cayin_brightness_slider: Entity<SliderState>,
     profiles_panel: ProfilesUiState,
-    editor_clean_peq: PEQData,
+    document: Document,
     traces: TraceLibraryState,
     curves_popover_open: bool,
     curves_search_input: Entity<InputState>,
@@ -574,13 +587,7 @@ pub struct GlacierShell {
     draft_last_value: String,
     draft_warned: bool,
     pub(super) pending_draft_error: Option<SharedString>,
-    peq: PEQData,
-    last_recomputed_peq: PEQData,
-    editor_revision: u64,
-    active_band: usize,
-    collapsed_bands: bool,
     drag: Option<DragGesture>,
-    history: History<HistoryEntry>,
     input_edit: Option<NumField>,
     slider_gesture: Option<NumField>,
     last_wheel: Option<(usize, Instant)>,
@@ -596,9 +603,6 @@ pub struct GlacierShell {
     editor_inputs: EditorInputsState,
     language_select: Entity<SelectState<Vec<SharedString>>>,
     theme_select: Entity<SelectState<Vec<SharedString>>>,
-    curve: Vec<(f32, f32)>,
-    band_curves: Vec<Option<Vec<(f32, f32)>>>,
-    graph_error: Option<String>,
     live_apply: LiveApplyState,
     window_handle: AnyWindowHandle,
     compact: bool,
@@ -1150,7 +1154,6 @@ impl GlacierShell {
                 rename_from: None,
                 save_as_open: false,
             },
-            editor_clean_peq,
             confirm_dialog: None,
             confirm_dialog_shown: false,
             confirm_binding: None,
@@ -1168,13 +1171,19 @@ impl GlacierShell {
             draft_last_value,
             draft_warned: false,
             pending_draft_error: None,
-            peq,
-            last_recomputed_peq: PEQData::default(),
-            editor_revision: 0,
-            active_band: 0,
-            collapsed_bands: false,
+            document: Document {
+                peq,
+                clean_peq: editor_clean_peq,
+                last_recomputed_peq: PEQData::default(),
+                revision: 0,
+                active_band: 0,
+                collapsed_bands: false,
+                history: History::new(MAX_HISTORY),
+                curve: Vec::new(),
+                band_curves: Vec::new(),
+                graph_error: None,
+            },
             drag: None,
-            history: History::new(MAX_HISTORY),
             input_edit: None,
             slider_gesture: None,
             last_wheel: None,
@@ -1200,9 +1209,6 @@ impl GlacierShell {
             },
             language_select,
             theme_select,
-            curve: Vec::new(),
-            band_curves: Vec::new(),
-            graph_error: None,
             live_apply: LiveApplyState {
                 generation: 0,
                 seq: 0,
@@ -1852,10 +1858,11 @@ impl GlacierShell {
     }
 
     fn active_filter(&self) -> &Filter {
-        self.peq
+        self.document
+            .peq
             .filters
-            .get(self.active_band)
-            .unwrap_or(&self.peq.filters[0])
+            .get(self.document.active_band)
+            .unwrap_or(&self.document.peq.filters[0])
     }
 
     fn text_input_focused(&self, window: &Window, cx: &App) -> bool {
@@ -2659,10 +2666,10 @@ impl GlacierShell {
             ConfirmAction::SimPull => self.apply_pull_sim(window, cx),
             ConfirmAction::SimPush => self.apply_push_sim(window, cx),
             ConfirmAction::PushToBank { slot, melody } => {
-                self.apply_push_to_bank(self.peq.clone(), slot, melody, false, window, cx);
+                self.apply_push_to_bank(self.document.peq.clone(), slot, melody, false, window, cx);
             }
             ConfirmAction::SaveEditorToBank { slot, melody } => {
-                self.apply_push_to_bank(self.peq.clone(), slot, melody, true, window, cx);
+                self.apply_push_to_bank(self.document.peq.clone(), slot, melody, true, window, cx);
             }
             ConfirmAction::MelodyBankSwitch(slot) => {
                 self.perform_melody_bank_switch(slot, window, cx);
@@ -2811,16 +2818,16 @@ impl GlacierShell {
                 == profiles_view::profile_identity_key(&self.profiles_panel.selected_preset)
         });
         HistoryEntry {
-            peq: self.peq.clone(),
+            peq: self.document.peq.clone(),
             preset: self.profiles_panel.selected_preset.clone(),
-            clean: self.editor_clean_peq.clone(),
+            clean: self.document.clean_peq.clone(),
             is_saved_preset,
         }
     }
 
     fn push_undo_snapshot(&mut self) {
         let entry = self.current_history_entry();
-        self.history.push(entry);
+        self.document.history.push(entry);
     }
 
     fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2828,7 +2835,7 @@ impl GlacierShell {
             return;
         }
         let current = self.current_history_entry();
-        let Some(previous) = self.history.undo(&current) else {
+        let Some(previous) = self.document.history.undo(&current) else {
             return;
         };
         self.apply_history_state(previous, window, cx);
@@ -2839,7 +2846,7 @@ impl GlacierShell {
             return;
         }
         let current = self.current_history_entry();
-        let Some(next) = self.history.redo(&current) else {
+        let Some(next) = self.document.history.redo(&current) else {
             return;
         };
         self.apply_history_state(next, window, cx);
@@ -2851,7 +2858,7 @@ impl GlacierShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.peq = entry.peq.clone();
+        self.document.peq = entry.peq.clone();
         let preset_exists = !entry.is_saved_preset
             || self.profiles_panel.profiles.iter().any(|profile| {
                 profiles_view::profile_identity_key(&profile.name)
@@ -2859,14 +2866,14 @@ impl GlacierShell {
             });
         if preset_exists {
             self.profiles_panel.selected_preset = entry.preset.clone();
-            self.editor_clean_peq = self.normalize_active_peq(&entry.clean);
+            self.document.clean_peq = self.normalize_active_peq(&entry.clean);
         } else {
             self.profiles_panel.selected_preset = DEFAULT_PROFILE_NAME.to_string();
             if let Some(default_profile) = self.profiles_panel.profiles.iter().find(|profile| {
                 profiles_view::profile_identity_key(&profile.name)
                     == profiles_view::profile_identity_key(DEFAULT_PROFILE_NAME)
             }) {
-                self.editor_clean_peq = self.normalize_active_peq(&default_profile.data);
+                self.document.clean_peq = self.normalize_active_peq(&default_profile.data);
             }
         }
         let name_value = if entry.is_saved_preset {
@@ -2881,17 +2888,24 @@ impl GlacierShell {
         self.input_edit = None;
         self.slider_gesture = None;
         self.last_wheel = None;
-        self.active_band = self
+        self.document.active_band = self
+            .document
             .active_band
-            .min(self.peq.filters.len().saturating_sub(1));
+            .min(self.document.peq.filters.len().saturating_sub(1));
         if !self
+            .document
             .peq
             .filters
-            .get(self.active_band)
+            .get(self.document.active_band)
             .is_some_and(|filter| filter.enabled)
-            && let Some(next) = self.peq.filters.iter().position(|filter| filter.enabled)
+            && let Some(next) = self
+                .document
+                .peq
+                .filters
+                .iter()
+                .position(|filter| filter.enabled)
         {
-            self.active_band = next;
+            self.document.active_band = next;
         }
         self.sync_controls_to_active(window, cx);
         self.sync_preamp_controls(window, cx);
@@ -2900,27 +2914,27 @@ impl GlacierShell {
     }
 
     fn recompute(&mut self, cx: &mut Context<Self>) {
-        if self.peq != self.last_recomputed_peq {
-            self.last_recomputed_peq = self.peq.clone();
-            self.editor_revision = self.editor_revision.wrapping_add(1);
+        if self.document.peq != self.document.last_recomputed_peq {
+            self.document.last_recomputed_peq = self.document.peq.clone();
+            self.document.revision = self.document.revision.wrapping_add(1);
         }
-        self.graph_error = None;
+        self.document.graph_error = None;
         let level = self.settings.graph_view_mode() == "level";
         let sample_rate = self.active_caps().dsp_sample_rate;
         let model = self.active_response_model();
-        match compute_response_curve(&self.peq, level, sample_rate, model) {
-            Ok(curve) => self.curve = curve,
+        match compute_response_curve(&self.document.peq, level, sample_rate, model) {
+            Ok(curve) => self.document.curve = curve,
             Err(error) => {
-                self.graph_error = Some(error);
-                self.curve.clear();
+                self.document.graph_error = Some(error);
+                self.document.curve.clear();
             }
         }
-        match compute_band_responses(&self.peq, sample_rate, model) {
-            Ok(curves) => self.band_curves = curves,
+        match compute_band_responses(&self.document.peq, sample_rate, model) {
+            Ok(curves) => self.document.band_curves = curves,
             Err(error) => {
-                self.graph_error.get_or_insert(error);
-                self.band_curves = std::iter::repeat_with(|| None)
-                    .take(self.peq.filters.len())
+                self.document.graph_error.get_or_insert(error);
+                self.document.band_curves = std::iter::repeat_with(|| None)
+                    .take(self.document.peq.filters.len())
                     .collect();
             }
         }
@@ -2984,7 +2998,7 @@ impl GlacierShell {
     }
 
     fn sync_preamp_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let gain = self.peq.global_gain;
+        let gain = self.document.peq.global_gain;
         self.editor_inputs.preamp_input.update(cx, |input, cx| {
             input.set_value(format!("{gain:.2}"), window, cx);
         });
@@ -3005,10 +3019,10 @@ impl GlacierShell {
             return;
         }
         let freq = clamp_freq(freq as f32);
-        if self.peq.filters[self.active_band].freq == freq {
+        if self.document.peq.filters[self.document.active_band].freq == freq {
             return;
         }
-        self.peq.filters[self.active_band].freq = freq;
+        self.document.peq.filters[self.document.active_band].freq = freq;
         if sync_input {
             self.editor_inputs.freq_input.update(cx, |input, cx| {
                 input.set_value(freq.to_string(), window, cx);
@@ -3036,10 +3050,10 @@ impl GlacierShell {
             return;
         }
         let gain = self.clamp_gain_active(gain);
-        if (self.peq.filters[self.active_band].gain - gain).abs() < 1e-9 {
+        if (self.document.peq.filters[self.document.active_band].gain - gain).abs() < 1e-9 {
             return;
         }
-        self.peq.filters[self.active_band].gain = gain;
+        self.document.peq.filters[self.document.active_band].gain = gain;
         if sync_input {
             self.editor_inputs.gain_input.update(cx, |input, cx| {
                 input.set_value(format!("{gain:.2}"), window, cx);
@@ -3067,10 +3081,10 @@ impl GlacierShell {
             return;
         }
         let q = self.clamp_q_active(q);
-        if (self.peq.filters[self.active_band].q - q).abs() < 1e-9 {
+        if (self.document.peq.filters[self.document.active_band].q - q).abs() < 1e-9 {
             return;
         }
-        self.peq.filters[self.active_band].q = q;
+        self.document.peq.filters[self.document.active_band].q = q;
         if sync_input {
             self.editor_inputs.q_input.update(cx, |input, cx| {
                 input.set_value(format!("{q:.2}"), window, cx);
@@ -3095,7 +3109,7 @@ impl GlacierShell {
         if self.show_preamp {
             return;
         }
-        let mut probe = self.peq.clone();
+        let mut probe = self.document.peq.clone();
         probe.global_gain = 0.0;
         // Headroom needs the absolute DSP response: the Shape display curve
         // is normalized at 1 kHz, which would hide a boost centered there.
@@ -3111,9 +3125,9 @@ impl GlacierShell {
         if !peak.is_finite() {
             return;
         }
-        let mut target = self.peq.clone();
+        let mut target = self.document.peq.clone();
         target.global_gain = -f64::from(peak);
-        self.peq.global_gain = self.normalize_active_peq(&target).global_gain;
+        self.document.peq.global_gain = self.normalize_active_peq(&target).global_gain;
     }
 
     /// Typing/committing an exact preamp value in the NumField switches
@@ -3139,10 +3153,10 @@ impl GlacierShell {
             return;
         }
         let gain = self.clamp_preamp_active(gain);
-        if (self.peq.global_gain - gain).abs() < 1e-9 {
+        if (self.document.peq.global_gain - gain).abs() < 1e-9 {
             return;
         }
-        self.peq.global_gain = gain;
+        self.document.peq.global_gain = gain;
         if sync_input {
             self.editor_inputs.preamp_input.update(cx, |input, cx| {
                 input.set_value(format!("{:.2}", normalize_zero(gain)), window, cx);
@@ -3223,7 +3237,7 @@ impl GlacierShell {
                     let (min, max) = self.preamp_range();
                     if let Some(parsed) = parse_numeric_input(&text)
                         && (min..=max).contains(&parsed)
-                        && (parsed - self.peq.global_gain).abs() > 1e-9
+                        && (parsed - self.document.peq.global_gain).abs() > 1e-9
                     {
                         self.leave_preamp_auto(cx);
                     }
@@ -3338,7 +3352,7 @@ impl GlacierShell {
                 if !self.show_preamp {
                     return;
                 }
-                let current = self.peq.global_gain;
+                let current = self.document.peq.global_gain;
                 let next = round2(self.clamp_preamp_active(current + dir * 0.05));
                 if (next - current).abs() > 1e-9 {
                     self.push_undo_snapshot();
@@ -3355,24 +3369,24 @@ impl GlacierShell {
         if self.draft_pending() {
             return;
         }
-        if self.peq.filters[self.active_band].filter_type == kind {
+        if self.document.peq.filters[self.document.active_band].filter_type == kind {
             return;
         }
         self.push_undo_snapshot();
-        self.peq.filters[self.active_band].filter_type = kind;
+        self.document.peq.filters[self.document.active_band].filter_type = kind;
         self.apply_auto_preamp();
         self.recompute(cx);
         cx.notify();
     }
 
     fn select_band(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if index >= self.peq.filters.len() || !self.peq.filters[index].enabled {
+        if index >= self.document.peq.filters.len() || !self.document.peq.filters[index].enabled {
             return;
         }
-        if index == self.active_band {
+        if index == self.document.active_band {
             return;
         }
-        self.active_band = index;
+        self.document.active_band = index;
         self.drag = None;
         self.sync_controls_to_active(window, cx);
         cx.notify();
@@ -3385,13 +3399,19 @@ impl GlacierShell {
         if self.draft_pending() {
             return;
         }
-        if !self.peq.filters[self.active_band].enabled {
+        if !self.document.peq.filters[self.document.active_band].enabled {
             return;
         }
         self.push_undo_snapshot();
-        self.peq.filters[self.active_band].enabled = false;
-        if let Some(next) = self.peq.filters.iter().position(|filter| filter.enabled) {
-            self.active_band = next;
+        self.document.peq.filters[self.document.active_band].enabled = false;
+        if let Some(next) = self
+            .document
+            .peq
+            .filters
+            .iter()
+            .position(|filter| filter.enabled)
+        {
+            self.document.active_band = next;
         }
         self.drag = None;
         self.input_edit = None;
@@ -3409,17 +3429,23 @@ impl GlacierShell {
         if self.draft_pending() {
             return;
         }
-        let Some(index) = self.peq.filters.iter().position(|filter| !filter.enabled) else {
+        let Some(index) = self
+            .document
+            .peq
+            .filters
+            .iter()
+            .position(|filter| !filter.enabled)
+        else {
             return;
         };
         self.push_undo_snapshot();
-        let num_bands = self.peq.filters.len();
-        let filter = &mut self.peq.filters[index];
+        let num_bands = self.document.peq.filters.len();
+        let filter = &mut self.document.peq.filters[index];
         filter.enabled = true;
         if filter.gain == 0.0 {
             filter.freq = default_band_freq(index, num_bands);
         }
-        self.active_band = index;
+        self.document.active_band = index;
         self.drag = None;
         self.input_edit = None;
         self.slider_gesture = None;
@@ -3430,7 +3456,7 @@ impl GlacierShell {
     }
 
     fn toggle_bands_collapsed(&mut self, cx: &mut Context<Self>) {
-        self.collapsed_bands = !self.collapsed_bands;
+        self.document.collapsed_bands = !self.document.collapsed_bands;
         cx.notify();
     }
 
@@ -3448,13 +3474,13 @@ impl GlacierShell {
         }
         window.focus(&self.graph_focus, cx);
         let bounds = self.graph_bounds.get();
-        let Some(index) = graph::hit_test_band(event.position, bounds, &self.peq) else {
+        let Some(index) = graph::hit_test_band(event.position, bounds, &self.document.peq) else {
             self.drag = None;
             return;
         };
-        let filter = self.peq.filters[index].clone();
-        if self.active_band != index {
-            self.active_band = index;
+        let filter = self.document.peq.filters[index].clone();
+        if self.document.active_band != index {
+            self.document.active_band = index;
             self.sync_controls_to_active(window, cx);
         }
         self.drag = Some(DragGesture {
@@ -3476,7 +3502,8 @@ impl GlacierShell {
             return;
         }
         let bounds = self.graph_bounds.get();
-        let next = graph::hit_test_band(position, bounds, &self.peq).map(|index| (index, position));
+        let next = graph::hit_test_band(position, bounds, &self.document.peq)
+            .map(|index| (index, position));
         if next != self.graph_hover {
             self.graph_hover = next;
             cx.notify();
@@ -3487,7 +3514,7 @@ impl GlacierShell {
         let Some((index, position)) = self.graph_hover else {
             return div().into_any_element();
         };
-        let Some(filter) = self.peq.filters.get(index) else {
+        let Some(filter) = self.document.peq.filters.get(index) else {
             return div().into_any_element();
         };
         let bounds = self.graph_bounds.get();
@@ -3589,8 +3616,8 @@ impl GlacierShell {
             return;
         }
         gesture.current = next.clone();
-        self.peq.filters[gesture.index] = next;
-        self.active_band = gesture.index;
+        self.document.peq.filters[gesture.index] = next;
+        self.document.active_band = gesture.index;
         // Restore the gesture before recompute so its draft-sync guard
         // sees an active drag and defers the file write until release.
         self.drag = Some(gesture);
@@ -3613,7 +3640,7 @@ impl GlacierShell {
             return;
         }
         let bounds = self.graph_bounds.get();
-        let Some(index) = graph::hit_test_band(event.position, bounds, &self.peq) else {
+        let Some(index) = graph::hit_test_band(event.position, bounds, &self.document.peq) else {
             return;
         };
         let (dx, dy) = match &event.delta {
@@ -3626,11 +3653,11 @@ impl GlacierShell {
         }
         window.prevent_default();
         cx.stop_propagation();
-        if self.active_band != index {
-            self.active_band = index;
+        if self.document.active_band != index {
+            self.document.active_band = index;
             self.sync_controls_to_active(window, cx);
         }
-        let filter = self.peq.filters[index].clone();
+        let filter = self.document.peq.filters[index].clone();
         // GPUI wheel-up is positive; the TS WheelEvent treats negative as up.
         let direction = if delta > 0.0 { 1.0 } else { -1.0 };
         let mut next = filter.clone();
@@ -3656,7 +3683,7 @@ impl GlacierShell {
             self.push_undo_snapshot();
         }
         self.last_wheel = Some((index, now));
-        self.peq.filters[index] = next;
+        self.document.peq.filters[index] = next;
         self.sync_controls_to_active(window, cx);
         self.apply_auto_preamp();
         self.recompute(cx);
@@ -3678,9 +3705,10 @@ impl GlacierShell {
         }
         window.prevent_default();
         if !self
+            .document
             .peq
             .filters
-            .get(self.active_band)
+            .get(self.document.active_band)
             .is_some_and(|filter| filter.enabled)
         {
             return;
@@ -5106,8 +5134,8 @@ impl GlacierShell {
     fn render_header(&self, cx: &mut Context<Self>) -> Div {
         let muted = design::muted();
         let foreground = design::text();
-        let can_undo = self.history.can_undo();
-        let can_redo = self.history.can_redo();
+        let can_undo = self.document.history.can_undo();
+        let can_redo = self.document.history.can_redo();
         let undo_color = if can_undo {
             foreground.opacity(0.78)
         } else {
@@ -5518,7 +5546,7 @@ impl GlacierShell {
                     .child(self.render_graph_legend())
                     .child(toolbar),
             );
-        if self.graph_error.is_some() {
+        if self.document.graph_error.is_some() {
             card = card.child(
                 div()
                     .text_size(px(TYPE_SMALL))
@@ -5536,11 +5564,11 @@ impl GlacierShell {
 
     fn render_graph_area(&self, colors: GraphColors, cx: &mut Context<Self>) -> impl IntoElement {
         let graph_bounds = self.graph_bounds.clone();
-        let curve = self.curve.clone();
-        let band_curves = self.band_curves.clone();
+        let curve = self.document.curve.clone();
+        let band_curves = self.document.band_curves.clone();
         let traces = self.editor_graph_traces();
-        let peq = self.peq.clone();
-        let active_band = self.active_band;
+        let peq = self.document.peq.clone();
+        let active_band = self.document.active_band;
         let mono_font = cx.theme().mono_font_family.clone();
 
         let canvas = canvas(
@@ -5589,7 +5617,7 @@ impl GlacierShell {
             return div();
         }
         // Normalize negative zero so the readout never shows "-0".
-        let gain = normalize_zero(self.peq.global_gain);
+        let gain = normalize_zero(self.document.peq.global_gain);
         let auto = !self.show_preamp;
         let gain_label = self.t("editor:preamp.gain").to_string();
         v_flex()
@@ -5656,23 +5684,24 @@ impl GlacierShell {
         let muted = design::muted();
         let foreground = design::text();
         let visible: Vec<usize> = self
+            .document
             .peq
             .filters
             .iter()
             .enumerate()
             .filter_map(|(index, filter)| filter.enabled.then_some(index))
             .collect();
-        let total = self.peq.filters.len();
+        let total = self.document.peq.filters.len();
         let visible_count = visible.len();
         let empty = visible_count == 0;
         let bands_full = visible_count >= total;
-        let full_width_header = self.collapsed_bands || empty;
+        let full_width_header = self.document.collapsed_bands || empty;
 
         let mut chip_row = h_flex().min_w(px(0.)).h_full().items_center().gap(px(4.));
-        if !self.collapsed_bands && !empty {
+        if !self.document.collapsed_bands && !empty {
             for index in visible {
-                let filter = &self.peq.filters[index];
-                let active = index == self.active_band;
+                let filter = &self.document.peq.filters[index];
+                let active = index == self.document.active_band;
                 let band_color = graph::band_color(&colors, index);
                 let number = (index + 1).to_string();
                 let frequency = filter.freq.to_string();
@@ -5782,7 +5811,7 @@ impl GlacierShell {
                             .child(format!("{visible_count}/{total}")),
                     )
                     .child(
-                        Icon::new(if self.collapsed_bands {
+                        Icon::new(if self.document.collapsed_bands {
                             AssetIcon::ChevronDown
                         } else {
                             AssetIcon::ChevronUp
@@ -5813,7 +5842,7 @@ impl GlacierShell {
             .bg(design::card())
             .overflow_hidden();
 
-        if self.collapsed_bands {
+        if self.document.collapsed_bands {
             card = card.child(
                 h_flex()
                     .w_full()
@@ -5852,7 +5881,13 @@ impl GlacierShell {
                         ),
                 )
                 .child(div().w_full().h(px(1.)).bg(design::border()));
-            if let Some(active) = self.peq.filters.get(self.active_band).filter(|f| f.enabled) {
+            if let Some(active) = self
+                .document
+                .peq
+                .filters
+                .get(self.document.active_band)
+                .filter(|f| f.enabled)
+            {
                 card = card.child(self.render_band_editor(active, cx));
             }
         }
@@ -5861,7 +5896,7 @@ impl GlacierShell {
 
     fn render_bands_empty(&self, cx: &mut Context<Self>) -> Div {
         let muted = design::muted();
-        let count = self.peq.filters.len().to_string();
+        let count = self.document.peq.filters.len().to_string();
         let types = filter_type_options()
             .into_iter()
             .map(|kind| self.translator.text(filter_type_key(kind), &[]))
@@ -5922,7 +5957,7 @@ impl GlacierShell {
     fn render_band_editor(&self, active: &Filter, cx: &mut Context<Self>) -> Div {
         let muted = design::muted();
         let foreground = design::text();
-        let number = (self.active_band + 1).to_string();
+        let number = (self.document.active_band + 1).to_string();
         let band_title = self.tr_args("editor:bands.band", &[("number", &number)]);
         let remove_label = self.tr_args("editor:bands.removeBand", &[("number", &number)]);
         let type_label = self.tr_args("editor:bands.typeLabel", &[("number", &number)]);
@@ -6074,7 +6109,7 @@ impl GlacierShell {
         cx: &mut Context<Self>,
     ) -> Div {
         let muted = design::muted();
-        let number = (self.active_band + 1).to_string();
+        let number = (self.document.active_band + 1).to_string();
         let value_label = match field {
             NumField::Frequency => {
                 self.tr_args("editor:bands.frequencyValue", &[("number", &number)])
@@ -6747,10 +6782,10 @@ impl GlacierShell {
 
     fn render_floating_graph_preview(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = GraphColors::from_app(cx);
-        let curve = self.curve.clone();
-        let band_curves = self.band_curves.clone();
+        let curve = self.document.curve.clone();
+        let band_curves = self.document.band_curves.clone();
         let traces = self.editor_graph_traces();
-        let peq = self.peq.clone();
+        let peq = self.document.peq.clone();
         let mono_font = cx.theme().mono_font_family.clone();
         let canvas = canvas(
             |_, _, _| {},

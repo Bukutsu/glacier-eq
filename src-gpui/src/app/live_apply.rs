@@ -31,7 +31,7 @@ impl GlacierShell {
         self.device_panel
             .last_pushed_peq
             .as_ref()
-            .map_or_else(|| self.is_dirty(), |pushed| *pushed != self.peq)
+            .map_or_else(|| self.is_dirty(), |pushed| *pushed != self.document.peq)
     }
 
     /// Returns `(is_melody_preview, melody_bank)` when live apply is active.
@@ -101,7 +101,7 @@ impl GlacierShell {
 
     fn compare_playing(&self) -> Option<PEQData> {
         if self.live_apply_active_scope().is_some() {
-            Some(self.peq.clone())
+            Some(self.document.peq.clone())
         } else {
             self.device_panel.last_pushed_peq.clone()
         }
@@ -137,10 +137,10 @@ impl GlacierShell {
         let sample_rate = self.active_caps().dsp_sample_rate;
         let model = self.active_response_model();
         if let Ok(curve) = compute_response_curve(&bypassed, level, sample_rate, model) {
-            self.curve = curve;
+            self.document.curve = curve;
         }
         if let Ok(curves) = compute_band_responses(&bypassed, sample_rate, model) {
-            self.band_curves = curves;
+            self.document.band_curves = curves;
         }
         self.compare_held = Some(CompareHeld {
             playing,
@@ -317,7 +317,7 @@ impl GlacierShell {
         if !unsaved && !self.live_apply.diverged {
             return;
         }
-        let peq = self.peq.clone();
+        let peq = self.document.peq.clone();
         let sent_snapshot = peq.clone();
         let generation = self.live_apply.generation;
         let real = self.selected_real_device_index().is_some();
@@ -417,7 +417,7 @@ impl GlacierShell {
                     );
                 }
                 let _ = committed;
-                let editor_drifted = self.peq != sent_snapshot;
+                let editor_drifted = self.document.peq != sent_snapshot;
                 let still_unsaved = self.unsaved_on_dac();
                 self.live_apply.diverged = editor_drifted || still_unsaved;
                 if editor_drifted {
@@ -516,7 +516,7 @@ impl GlacierShell {
         };
         let connection_generation = self.connection.generation;
         let identity_for_done = identity.clone();
-        let snapshot = self.peq.clone();
+        let snapshot = self.document.peq.clone();
         let snapshot_for_done = snapshot.clone();
         let snapshot_for_work = snapshot.clone();
         let skip_verification = self.settings.skip_push_verification;
@@ -583,11 +583,12 @@ impl GlacierShell {
                 let normalized = self.normalize_active_peq(&outcome.committed);
                 self.device_panel.last_pushed_peq = Some(normalized.clone());
                 self.live_apply.diverged = false;
-                if self.peq == snapshot {
-                    if self.peq != normalized {
+                if self.document.peq == snapshot {
+                    if self.document.peq != normalized {
                         self.push_undo_snapshot();
-                        self.peq = normalized;
-                        self.active_band = self
+                        self.document.peq = normalized;
+                        self.document.active_band = self
+                            .document
                             .peq
                             .filters
                             .iter()

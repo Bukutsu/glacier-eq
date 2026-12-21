@@ -51,6 +51,7 @@ impl GlacierShell {
                 // Evaluate on the EQ response grid so narrow peaks
                 // between sparse measurement samples are not lost.
                 let applied = self
+                    .document
                     .curve
                     .iter()
                     .map(|&(frequency, eq_db)| {

@@ -627,7 +627,7 @@ impl GlacierShell {
             .map(|&(freq, db)| (freq as f64, db as f64))
             .collect();
         let (caps, protocol) = self.autoeq_target();
-        let expected_revision = self.editor_revision;
+        let expected_revision = self.document.revision;
         let expected_generation = self.connection.generation;
         let request_seq = self.tuning.request_seq;
         let caps_for_task = caps.clone();
@@ -672,7 +672,7 @@ impl GlacierShell {
                     || this.tuning.steps != steps
                     || this.tuning.smooth != smooth
                     || this.tuning.fs != fs
-                    || this.editor_revision != expected_revision
+                    || this.document.revision != expected_revision
                     || this.connection.generation != expected_generation
                 {
                     let message = this.t("library:autoEq.inputsChanged");
@@ -686,7 +686,7 @@ impl GlacierShell {
                         let warning_count = warnings.len();
                         this.tuning.warnings = warnings;
                         this.push_undo_snapshot();
-                        this.peq = normalized;
+                        this.document.peq = normalized;
                         let clean_name = |name: &str| {
                             let without_parens = name.split(" (").next().unwrap_or(name).trim();
                             without_parens.to_string()
@@ -696,7 +696,8 @@ impl GlacierShell {
                             clean_name(&measurement_name),
                             clean_name(&target_name)
                         );
-                        this.active_band = this
+                        this.document.active_band = this
+                            .document
                             .peq
                             .filters
                             .iter()
@@ -883,9 +884,9 @@ impl GlacierShell {
             .min_w(px(0.))
             .child(legend_target)
             .child(legend_eq);
-        let peq = self.peq.clone();
-        let curve = self.curve.clone();
-        let band_curves = self.band_curves.clone();
+        let peq = self.document.peq.clone();
+        let curve = self.document.curve.clone();
+        let band_curves = self.document.band_curves.clone();
         let mono_font = cx.theme().mono_font_family.clone();
         let graph_bounds = self.graph_bounds.clone();
         let canvas = canvas(

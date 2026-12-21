@@ -221,7 +221,7 @@ impl GlacierShell {
         self.device_panel.last_pushed_peq = None;
         let is_melody = device.controls == Some(glacier_core::device::Controls::Melody);
         let generation = self.connection.generation;
-        let expected_revision = self.editor_revision;
+        let expected_revision = self.document.revision;
         if self.selected_real_device_index().is_some() {
             let Some(identity) = self.selected_real_identity() else {
                 self.melody_ui.switching = false;
@@ -312,7 +312,7 @@ impl GlacierShell {
         self.melody_ui.switching = false;
         match result {
             Ok((raw, warnings)) => {
-                if self.editor_revision != expected_revision {
+                if self.document.revision != expected_revision {
                     self.melody_ui.bank = None;
                     self.device_panel.last_pushed_peq = None;
                     cx.notify();
@@ -321,11 +321,12 @@ impl GlacierShell {
                 let caps = self.active_caps();
                 let normalized = normalize_to_caps(raw, &caps);
                 self.push_undo_snapshot();
-                self.peq = normalized.clone();
-                self.editor_clean_peq = normalized.clone();
+                self.document.peq = normalized.clone();
+                self.document.clean_peq = normalized.clone();
                 self.device_panel.last_pushed_peq = Some(normalized);
                 self.profiles_panel.selected_preset = self.melody_editor_name(slot).to_string();
-                self.active_band = self
+                self.document.active_band = self
+                    .document
                     .peq
                     .filters
                     .iter()
@@ -390,13 +391,14 @@ impl GlacierShell {
         let is_melody = self.is_melody_control();
         let number = self.slot_bank_number(slot).to_string();
         let count = self
+            .document
             .peq
             .filters
             .iter()
             .filter(|filter| filter.enabled)
             .count()
             .to_string();
-        let preamp = format_db(self.peq.global_gain);
+        let preamp = format_db(self.document.peq.global_gain);
         let title = self.tr_args("device:pushEq.writeMelodyBankTitle", &[("bank", &number)]);
         let message = self.translator.text(
             if count == "1" {
