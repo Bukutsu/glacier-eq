@@ -502,6 +502,7 @@ pub struct GlacierShell {
     rename_from: Option<String>,
     save_as_open: bool,
     confirm_dialog: Option<ConfirmState>,
+    confirm_dialog_shown: bool,
     confirm_binding: Option<ConfirmBinding>,
     toast: Option<ToastState>,
     diagnostics_open: bool,
@@ -560,7 +561,6 @@ pub struct GlacierShell {
     window_width: Pixels,
     floating_preview_shown: bool,
     floating_preview_seq: u64,
-    confirm_focus: FocusHandle,
     trace_modal_focus: FocusHandle,
     profile_import_focus: FocusHandle,
     rename_focus: FocusHandle,
@@ -1097,6 +1097,7 @@ impl GlacierShell {
             rename_from: None,
             save_as_open: false,
             confirm_dialog: None,
+            confirm_dialog_shown: false,
             confirm_binding: None,
             toast: None,
             diagnostics_open: false,
@@ -1155,7 +1156,6 @@ impl GlacierShell {
             window_width: px(1280.),
             floating_preview_shown: false,
             floating_preview_seq: 0,
-            confirm_focus: cx.focus_handle(),
             trace_modal_focus: cx.focus_handle(),
             profile_import_focus: cx.focus_handle(),
             rename_focus: cx.focus_handle(),
@@ -1828,7 +1828,7 @@ impl GlacierShell {
         let mods = event.keystroke.modifiers;
         if key == "escape" {
             if self.confirm_dialog.is_some() {
-                self.cancel_confirm(cx);
+                self.cancel_confirm(window, cx);
                 return true;
             }
             if self.rename_from.is_some() {
@@ -2409,6 +2409,89 @@ impl GlacierShell {
         .detach();
     }
 
+    fn flush_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.confirm_dialog.is_none() || self.confirm_dialog_shown {
+            return;
+        }
+        self.confirm_dialog_shown = true;
+        let weak = cx.entity().downgrade();
+        let weak_for_close = weak.clone();
+        let handle = window.window_handle();
+        cx.spawn(async move |_, cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                window.open_dialog(cx, move |dialog, _, cx| {
+                    let built = weak
+                        .update(cx, |this, cx| {
+                            let state = this.confirm_dialog.clone()?;
+                            let mut confirm_button = Button::new("confirm-action")
+                                .h(px(36.))
+                                .px(px(12.))
+                                .rounded(px(6.))
+                                .accessibility_label(state.confirm_label.clone())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.confirm_action(window, cx);
+                                    window.close_dialog(cx.borrow_mut());
+                                }))
+                                .child(state.confirm_label.clone());
+                            confirm_button = if state.danger {
+                                confirm_button.danger()
+                            } else {
+                                confirm_button.primary()
+                            };
+                            let footer = h_flex()
+                                .w_full()
+                                .items_center()
+                                .justify_end()
+                                .gap(px(8.))
+                                .child(
+                                    Button::new("confirm-cancel")
+                                        .secondary()
+                                        .h(px(36.))
+                                        .px(px(12.))
+                                        .rounded(px(6.))
+                                        .accessibility_label(state.cancel_label.clone())
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.cancel_confirm(window, cx);
+                                        }))
+                                        .child(state.cancel_label.clone()),
+                                )
+                                .child(confirm_button)
+                                .into_any_element();
+                            Some((state.title, state.message, footer))
+                        })
+                        .ok()
+                        .flatten();
+                    let (title, message, footer) = built.unwrap_or_else(|| {
+                        (
+                            SharedString::default(),
+                            SharedString::default(),
+                            div().into_any_element(),
+                        )
+                    });
+                    let weak_close = weak_for_close.clone();
+                    dialog
+                        .title(title)
+                        .centered()
+                        .w(px(480.))
+                        .child(
+                            div()
+                                .text_size(px(TYPE_LABEL))
+                                .line_height(relative(1.6))
+                                .text_color(design::muted())
+                                .child(message),
+                        )
+                        .footer(footer)
+                        .on_close(move |_, _, cx| {
+                            let _ = weak_close.update(cx, |this, cx| {
+                                this.take_confirm_closed(cx);
+                            });
+                        })
+                });
+            });
+        })
+        .detach();
+    }
+
     fn open_confirm(&mut self, state: ConfirmState, cx: &mut Context<Self>) {
         self.pause_live_apply_for_operation();
         self.confirm_binding = Some(ConfirmBinding {
@@ -2421,10 +2504,20 @@ impl GlacierShell {
         cx.notify();
     }
 
-    fn cancel_confirm(&mut self, cx: &mut Context<Self>) {
+    fn take_confirm_closed(&mut self, cx: &mut Context<Self>) -> bool {
         if self.confirm_dialog.take().is_some() {
             self.confirm_binding = None;
+            self.confirm_dialog_shown = false;
             self.schedule_live_apply(cx);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn cancel_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.take_confirm_closed(cx) {
+            window.close_dialog(cx.borrow_mut());
             cx.notify();
         }
     }
@@ -2466,6 +2559,7 @@ impl GlacierShell {
         let Some(state) = self.confirm_dialog.take() else {
             return;
         };
+        self.confirm_dialog_shown = false;
         let binding = self.confirm_binding.take();
         if Self::confirm_needs_device(&state.action)
             && !binding
@@ -2526,136 +2620,6 @@ impl GlacierShell {
             ConfirmAction::ConnectReal(path) => self.connect_real(&path, window, cx),
         }
         cx.notify();
-    }
-
-    fn render_confirm_dialog(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(state) = &self.confirm_dialog else {
-            return div().into_any_element();
-        };
-        let title = state.title.clone();
-        let message = state.message.clone();
-        let confirm_label = state.confirm_label.clone();
-        let cancel_label = state.cancel_label.clone();
-        let danger = state.danger;
-        let close_label = self.tr_args("shell:actions.close", &[("title", &title)]);
-        let mut confirm_button = Button::new("confirm-action")
-            .h(px(36.))
-            .px(px(12.))
-            .rounded(px(6.))
-            .accessibility_label(confirm_label.clone())
-            .on_click(cx.listener(|this, _, window, cx| this.confirm_action(window, cx)))
-            .child(confirm_label);
-        confirm_button = if danger {
-            confirm_button.danger()
-        } else {
-            confirm_button.primary()
-        };
-        div()
-            .id("modal-backdrop")
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000073))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.cancel_confirm(cx)),
-            )
-            .child(
-                v_flex()
-                    .focus_trap("confirm-modal", &self.confirm_focus)
-                    .role(Role::AlertDialog)
-                    .aria_label(title.clone())
-                    .w(px(480.))
-                    .max_w(px(480.))
-                    .max_h(relative(0.85))
-                    .overflow_hidden()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(design::border())
-                    .bg(design::popover())
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(16.))
-                            .pt(px(24.))
-                            .pb(px(12.))
-                            .px(px(24.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_BODY))
-                                    .font_semibold()
-                                    .line_height(relative(1.4))
-                                    .text_color(design::text())
-                                    .child(title),
-                            )
-                            .child(
-                                Button::new("confirm-close")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .w(px(36.))
-                                    .p(px(0.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(close_label)
-                                    .on_click(cx.listener(|this, _, _, cx| this.cancel_confirm(cx)))
-                                    .child(
-                                        Icon::new(AssetIcon::X)
-                                            .with_size(px(16.))
-                                            .text_color(design::muted()),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        design::v_scroll("confirm-scroll")
-                            .flex_1()
-                            .min_h(px(0.))
-                            .child(
-                                v_flex()
-                                    .w_full()
-                                    .pt(px(12.))
-                                    .px(px(24.))
-                                    .pb(px(24.))
-                                    .gap(px(16.))
-                                    .child(
-                                        div()
-                                            .text_size(px(TYPE_LABEL))
-                                            .line_height(relative(1.6))
-                                            .text_color(design::muted())
-                                            .child(message),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .w_full()
-                                            .items_center()
-                                            .justify_end()
-                                            .gap(px(8.))
-                                            .child(
-                                                Button::new("confirm-cancel")
-                                                    .secondary()
-                                                    .h(px(36.))
-                                                    .px(px(12.))
-                                                    .rounded(px(6.))
-                                                    .accessibility_label(cancel_label.clone())
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.cancel_confirm(cx)
-                                                    }))
-                                                    .child(cancel_label),
-                                            )
-                                            .child(confirm_button),
-                                    ),
-                            ),
-                    ),
-            )
-            .into_any_element()
     }
 
     fn request_udev_install(&mut self, cx: &mut Context<Self>) {
@@ -6477,9 +6441,7 @@ impl GlacierShell {
 
 impl GlacierShell {
     fn sync_modal_focus(&mut self, window: &mut Window, cx: &mut App) {
-        let active: Option<(&'static str, &FocusHandle)> = if self.confirm_dialog.is_some() {
-            Some(("confirm", &self.confirm_focus))
-        } else if self.melody_ui.rename_slot.is_some() {
+        let active: Option<(&'static str, &FocusHandle)> = if self.melody_ui.rename_slot.is_some() {
             Some(("melody-rename", &self.melody_rename_focus))
         } else if self.trace_modal_kind.is_some() {
             Some(("trace", &self.trace_modal_focus))
@@ -6556,6 +6518,7 @@ impl Render for GlacierShell {
             self.show_toast(message, ToastKind::Error, cx);
         }
         self.flush_toast(window, cx);
+        self.flush_confirm(window, cx);
         self.last_activity = Instant::now();
         self.idle_reclaimed = false;
         let compact = window.viewport_size().width < px(850.0);
@@ -6637,7 +6600,6 @@ impl Render for GlacierShell {
             .child(self.render_device_chooser(cx))
             .child(self.render_bank_chooser_modal(cx))
             .child(self.render_profile_import_dialog(cx))
-            .child(self.render_confirm_dialog(cx))
     }
 }
 
