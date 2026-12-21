@@ -691,7 +691,7 @@ impl GlacierShell {
                             let without_parens = name.split(" (").next().unwrap_or(name).trim();
                             without_parens.to_string()
                         };
-                        this.selected_preset = format!(
+                        this.profiles_panel.selected_preset = format!(
                             "{} @ {}",
                             clean_name(&measurement_name),
                             clean_name(&target_name)
@@ -702,7 +702,7 @@ impl GlacierShell {
                             .iter()
                             .position(|filter| filter.enabled)
                             .unwrap_or(0);
-                        this.save_as_open = false;
+                        this.profiles_panel.save_as_open = false;
                         this.drag = None;
                         this.input_edit = None;
                         this.slider_gesture = None;

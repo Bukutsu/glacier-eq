@@ -638,7 +638,8 @@ impl GlacierShell {
             .unwrap_or(&glacier_core::device::protocol::UNKNOWN);
         glacier_core::profile_match::matching_profile_name(
             peq,
-            self.profiles
+            self.profiles_panel
+                .profiles
                 .iter()
                 .filter(|profile| profile.modified.is_some())
                 .map(|profile| glacier_core::profile_match::ProfileCandidate {
@@ -1230,7 +1231,7 @@ impl GlacierShell {
                 let matched = self
                     .matching_pulled_profile_name(&key)
                     .unwrap_or_else(|| PULLED_PROFILE_NAME.to_string());
-                self.selected_preset = matched;
+                self.profiles_panel.selected_preset = matched;
                 self.editor_clean_peq = normalized;
                 self.active_band = self
                     .peq
@@ -1238,7 +1239,7 @@ impl GlacierShell {
                     .iter()
                     .position(|filter| filter.enabled)
                     .unwrap_or(0);
-                self.save_as_open = false;
+                self.profiles_panel.save_as_open = false;
                 self.clear_profile_inputs(window, cx);
                 self.clear_edit_gestures();
             }
@@ -1321,7 +1322,7 @@ impl GlacierShell {
             let matched = self
                 .matching_pulled_profile_name(&key)
                 .unwrap_or_else(|| PULLED_PROFILE_NAME.to_string());
-            self.selected_preset = matched;
+            self.profiles_panel.selected_preset = matched;
             self.editor_clean_peq = normalized.clone();
             self.last_pushed_peq = Some(normalized);
             self.active_band = self
@@ -1330,7 +1331,7 @@ impl GlacierShell {
                 .iter()
                 .position(|filter| filter.enabled)
                 .unwrap_or(0);
-            self.save_as_open = false;
+            self.profiles_panel.save_as_open = false;
             self.clear_profile_inputs(window, cx);
             self.drag = None;
             self.input_edit = None;
@@ -1590,14 +1591,14 @@ impl GlacierShell {
         self.editor_clean_peq = normalized.clone();
         self.last_pushed_peq = Some(normalized);
         self.live_apply_diverged = false;
-        self.selected_preset = matched;
+        self.profiles_panel.selected_preset = matched;
         self.active_band = self
             .peq
             .filters
             .iter()
             .position(|filter| filter.enabled)
             .unwrap_or(0);
-        self.save_as_open = false;
+        self.profiles_panel.save_as_open = false;
         self.clear_profile_inputs(window, cx);
         self.drag = None;
         self.input_edit = None;
@@ -1859,7 +1860,7 @@ impl GlacierShell {
             }
             if mark_bank_saved {
                 self.editor_clean_peq = normalized;
-                self.selected_preset = self.melody_editor_name(slot).to_string();
+                self.profiles_panel.selected_preset = self.melody_editor_name(slot).to_string();
             }
         }
         if restarts {

@@ -319,6 +319,20 @@ pub(super) struct UpdateUiState {
     downloaded_path: Option<PathBuf>,
 }
 
+pub(super) struct ProfilesUiState {
+    profiles: Vec<StoredProfile>,
+    selected_preset: String,
+    search_input: Entity<InputState>,
+    name_input: Entity<InputState>,
+    import: Option<ProfileImportState>,
+    import_name_input: Entity<InputState>,
+    import_overwrite_select: Entity<SelectState<Vec<SharedString>>>,
+    import_temporary: bool,
+    rename_input: Entity<InputState>,
+    rename_from: Option<String>,
+    save_as_open: bool,
+}
+
 pub(super) struct TraceLibraryState {
     builtin_targets: Vec<TraceData>,
     builtin_target_ids: std::collections::BTreeSet<String>,
@@ -508,8 +522,7 @@ pub struct GlacierShell {
     cayin_volume_slider: Entity<SliderState>,
     cayin_balance_slider: Entity<SliderState>,
     cayin_brightness_slider: Entity<SliderState>,
-    profiles: Vec<StoredProfile>,
-    selected_preset: String,
+    profiles_panel: ProfilesUiState,
     editor_clean_peq: PEQData,
     traces: TraceLibraryState,
     curves_popover_open: bool,
@@ -521,15 +534,6 @@ pub struct GlacierShell {
     pub(super) online: OnlineUiState,
     trace_error: Option<SharedString>,
     tuning: TuningUiState,
-    profile_search_input: Entity<InputState>,
-    profile_name_input: Entity<InputState>,
-    profile_import: Option<ProfileImportState>,
-    profile_import_name_input: Entity<InputState>,
-    profile_import_overwrite_select: Entity<SelectState<Vec<SharedString>>>,
-    profile_import_temporary: bool,
-    rename_input: Entity<InputState>,
-    rename_from: Option<String>,
-    save_as_open: bool,
     confirm_dialog: Option<ConfirmState>,
     confirm_dialog_shown: bool,
     confirm_binding: Option<ConfirmBinding>,
@@ -1113,18 +1117,20 @@ impl GlacierShell {
                 fs_select: tuning_fs_select,
                 bands_input: tuning_bands_input,
             },
-            profiles,
-            selected_preset,
+            profiles_panel: ProfilesUiState {
+                profiles,
+                selected_preset,
+                search_input: profile_search_input,
+                name_input: profile_name_input,
+                import: None,
+                import_name_input: profile_import_name_input,
+                import_overwrite_select: profile_import_overwrite_select,
+                import_temporary: false,
+                rename_input,
+                rename_from: None,
+                save_as_open: false,
+            },
             editor_clean_peq,
-            profile_search_input,
-            profile_name_input,
-            profile_import: None,
-            profile_import_name_input,
-            profile_import_overwrite_select,
-            profile_import_temporary: false,
-            rename_input,
-            rename_from: None,
-            save_as_open: false,
             confirm_dialog: None,
             confirm_dialog_shown: false,
             confirm_binding: None,
@@ -1301,7 +1307,7 @@ impl GlacierShell {
             },
         ));
         subscriptions.push(cx.subscribe(
-            &this.profile_search_input,
+            &this.profiles_panel.search_input,
             |_this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
@@ -1309,7 +1315,7 @@ impl GlacierShell {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.profile_name_input,
+            &this.profiles_panel.name_input,
             window,
             |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => cx.notify(),
@@ -1320,7 +1326,7 @@ impl GlacierShell {
             },
         ));
         subscriptions.push(cx.subscribe(
-            &this.profile_import_name_input,
+            &this.profiles_panel.import_name_input,
             |_this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
@@ -1574,7 +1580,7 @@ impl GlacierShell {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.profile_import_overwrite_select,
+            &this.profiles_panel.import_overwrite_select,
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
@@ -1584,15 +1590,17 @@ impl GlacierShell {
                             .translator
                             .text("library:profilesView.selectProfile", &[])
                 {
-                    this.profile_import_name_input.update(cx, |input, cx| {
-                        input.set_value(label.as_ref(), window, cx);
-                    });
+                    this.profiles_panel
+                        .import_name_input
+                        .update(cx, |input, cx| {
+                            input.set_value(label.as_ref(), window, cx);
+                        });
                     cx.notify();
                 }
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.rename_input,
+            &this.profiles_panel.rename_input,
             window,
             |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => cx.notify(),
@@ -1835,10 +1843,10 @@ impl GlacierShell {
             &self.gain_input,
             &self.q_input,
             &self.preamp_input,
-            &self.profile_search_input,
-            &self.profile_name_input,
-            &self.profile_import_name_input,
-            &self.rename_input,
+            &self.profiles_panel.search_input,
+            &self.profiles_panel.name_input,
+            &self.profiles_panel.import_name_input,
+            &self.profiles_panel.rename_input,
             &self.curves_search_input,
             &self.diag_ui.search_input,
             &self.trace_search_input,
@@ -1861,7 +1869,7 @@ impl GlacierShell {
                 self.cancel_confirm(window, cx);
                 return true;
             }
-            if self.rename_from.is_some() {
+            if self.profiles_panel.rename_from.is_some() {
                 self.cancel_rename_dialog(window, cx);
                 return true;
             }
@@ -1877,7 +1885,7 @@ impl GlacierShell {
                 self.cancel_bank_chooser(window, cx);
                 return true;
             }
-            if self.profile_import.is_some() {
+            if self.profiles_panel.import.is_some() {
                 self.close_profile_import(window, cx);
                 return true;
             }
@@ -1903,11 +1911,11 @@ impl GlacierShell {
         if self.confirm_dialog.is_some() {
             return false;
         }
-        if self.rename_from.is_some()
+        if self.profiles_panel.rename_from.is_some()
             || self.melody_ui.rename_slot.is_some()
             || self.trace_modal_kind.is_some()
             || self.melody_ui.chooser.is_some()
-            || self.profile_import.is_some()
+            || self.profiles_panel.import.is_some()
             || self.device_chooser_open
             || self.diag_ui.open
             || self.draft_recovery.is_pending()
@@ -1958,7 +1966,7 @@ impl GlacierShell {
                         self.select_tab(ActiveTab::Profiles, cx);
                     }
                     if !self.selected_profile_is_saved() && self.is_dirty() {
-                        self.save_as_open = true;
+                        self.profiles_panel.save_as_open = true;
                         cx.notify();
                     }
                 }
@@ -2092,15 +2100,15 @@ impl GlacierShell {
         let placeholder_updates = [
             (
                 "library:profilesView.searchPlaceholder",
-                &self.profile_search_input,
+                &self.profiles_panel.search_input,
             ),
             (
                 "library:profilesView.namePlaceholder",
-                &self.profile_name_input,
+                &self.profiles_panel.name_input,
             ),
             (
                 "library:profilesView.namePlaceholder",
-                &self.profile_import_name_input,
+                &self.profiles_panel.import_name_input,
             ),
             (
                 "library:addTraceModal.searchPlaceholder",
@@ -2774,13 +2782,13 @@ impl GlacierShell {
     }
 
     fn current_history_entry(&self) -> HistoryEntry {
-        let is_saved_preset = self.profiles.iter().any(|profile| {
+        let is_saved_preset = self.profiles_panel.profiles.iter().any(|profile| {
             profiles_view::profile_identity_key(&profile.name)
-                == profiles_view::profile_identity_key(&self.selected_preset)
+                == profiles_view::profile_identity_key(&self.profiles_panel.selected_preset)
         });
         HistoryEntry {
             peq: self.peq.clone(),
-            preset: self.selected_preset.clone(),
+            preset: self.profiles_panel.selected_preset.clone(),
             clean: self.editor_clean_peq.clone(),
             is_saved_preset,
         }
@@ -2821,16 +2829,16 @@ impl GlacierShell {
     ) {
         self.peq = entry.peq.clone();
         let preset_exists = !entry.is_saved_preset
-            || self.profiles.iter().any(|profile| {
+            || self.profiles_panel.profiles.iter().any(|profile| {
                 profiles_view::profile_identity_key(&profile.name)
                     == profiles_view::profile_identity_key(&entry.preset)
             });
         if preset_exists {
-            self.selected_preset = entry.preset.clone();
+            self.profiles_panel.selected_preset = entry.preset.clone();
             self.editor_clean_peq = self.normalize_active_peq(&entry.clean);
         } else {
-            self.selected_preset = DEFAULT_PROFILE_NAME.to_string();
-            if let Some(default_profile) = self.profiles.iter().find(|profile| {
+            self.profiles_panel.selected_preset = DEFAULT_PROFILE_NAME.to_string();
+            if let Some(default_profile) = self.profiles_panel.profiles.iter().find(|profile| {
                 profiles_view::profile_identity_key(&profile.name)
                     == profiles_view::profile_identity_key(DEFAULT_PROFILE_NAME)
             }) {
@@ -2842,7 +2850,8 @@ impl GlacierShell {
         } else {
             entry.preset.clone()
         };
-        self.profile_name_input
+        self.profiles_panel
+            .name_input
             .update(cx, |input, cx| input.set_value(name_value, window, cx));
         self.drag = None;
         self.input_edit = None;
@@ -6477,9 +6486,9 @@ impl GlacierShell {
     fn sync_modal_focus(&mut self, window: &mut Window, cx: &mut App) {
         let active: Option<(&'static str, &FocusHandle)> = if self.melody_ui.rename_slot.is_some() {
             Some(("melody-rename", &self.melody_rename_focus))
-        } else if self.profile_import.is_some() {
+        } else if self.profiles_panel.import.is_some() {
             Some(("profile-import", &self.profile_import_focus))
-        } else if self.rename_from.is_some() {
+        } else if self.profiles_panel.rename_from.is_some() {
             Some(("rename", &self.rename_focus))
         } else if self.draft_popover_open {
             Some(("draft-popover", &self.draft_popover_focus))
@@ -6504,10 +6513,15 @@ impl GlacierShell {
                 if !handle.contains_focused(window, cx) {
                     let modal_input = match key {
                         "trace" => Some(self.trace_search_input.read(cx).focus_handle(cx)),
-                        "profile-import" => {
-                            Some(self.profile_import_name_input.read(cx).focus_handle(cx))
+                        "profile-import" => Some(
+                            self.profiles_panel
+                                .import_name_input
+                                .read(cx)
+                                .focus_handle(cx),
+                        ),
+                        "rename" => {
+                            Some(self.profiles_panel.rename_input.read(cx).focus_handle(cx))
                         }
-                        "rename" => Some(self.rename_input.read(cx).focus_handle(cx)),
                         "diagnostics" => Some(self.diag_ui.search_input.read(cx).focus_handle(cx)),
                         "melody-rename" => Some(self.melody_rename_input.read(cx).focus_handle(cx)),
                         _ => None,

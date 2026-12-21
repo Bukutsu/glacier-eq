@@ -100,10 +100,10 @@ fn clipboard_text(cx: &mut Context<GlacierShell>) -> Option<String> {
 
 impl GlacierShell {
     pub(super) fn profile_title(&self) -> SharedString {
-        if self.selected_preset == PULLED_PROFILE_NAME {
+        if self.profiles_panel.selected_preset == PULLED_PROFILE_NAME {
             self.t("library:profiles.pulledFromDac")
         } else {
-            SharedString::from(self.selected_preset.clone())
+            SharedString::from(self.profiles_panel.selected_preset.clone())
         }
     }
 
@@ -120,8 +120,9 @@ impl GlacierShell {
     }
 
     pub(super) fn selected_profile_is_saved(&self) -> bool {
-        let key = profile_identity_key(&self.selected_preset);
-        self.profiles
+        let key = profile_identity_key(&self.profiles_panel.selected_preset);
+        self.profiles_panel
+            .profiles
             .iter()
             .any(|profile| profile.modified.is_some() && profile_identity_key(&profile.name) == key)
     }
@@ -137,7 +138,8 @@ impl GlacierShell {
     }
 
     fn profile_search_query(&self, cx: &Context<Self>) -> String {
-        self.profile_search_input
+        self.profiles_panel
+            .search_input
             .read(cx)
             .value()
             .trim()
@@ -145,18 +147,22 @@ impl GlacierShell {
     }
 
     fn profile_name_value(&self, cx: &Context<Self>) -> String {
-        self.profile_name_input.read(cx).value().to_string()
+        self.profiles_panel.name_input.read(cx).value().to_string()
     }
 
     fn rename_name_value(&self, cx: &Context<Self>) -> String {
-        self.rename_input.read(cx).value().to_string()
+        self.profiles_panel
+            .rename_input
+            .read(cx)
+            .value()
+            .to_string()
     }
 
     pub(super) fn clear_profile_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.profile_search_input.update(cx, |input, cx| {
+        self.profiles_panel.search_input.update(cx, |input, cx| {
             input.set_value("", window, cx);
         });
-        self.profile_name_input.update(cx, |input, cx| {
+        self.profiles_panel.name_input.update(cx, |input, cx| {
             input.set_value("", window, cx);
         });
     }
@@ -169,7 +175,7 @@ impl GlacierShell {
     }
 
     pub(super) fn reload_profiles(&mut self, cx: &mut Context<Self>) {
-        let previous = self.profiles.clone();
+        let previous = self.profiles_panel.profiles.clone();
         let next = match load_profile_list() {
             Ok(next) => next,
             Err(error) => {
@@ -183,12 +189,12 @@ impl GlacierShell {
                 return;
             }
         };
-        let selected_key = profile_identity_key(&self.selected_preset);
+        let selected_key = profile_identity_key(&self.profiles_panel.selected_preset);
         if let Some(matched) = next
             .iter()
             .find(|profile| profile_identity_key(&profile.name) == selected_key)
         {
-            self.selected_preset = matched.name.clone();
+            self.profiles_panel.selected_preset = matched.name.clone();
         } else {
             let was_saved = previous.iter().any(|profile| {
                 profile.modified.is_some() && profile_identity_key(&profile.name) == selected_key
@@ -203,14 +209,14 @@ impl GlacierShell {
                     })
                     .cloned();
                 if let Some(found) = matching {
-                    self.selected_preset = found.name.clone();
+                    self.profiles_panel.selected_preset = found.name.clone();
                 } else {
-                    self.selected_preset = DEFAULT_PROFILE_NAME.to_string();
+                    self.profiles_panel.selected_preset = DEFAULT_PROFILE_NAME.to_string();
                     self.editor_clean_peq = default_peq();
                 }
             }
         }
-        self.profiles = next;
+        self.profiles_panel.profiles = next;
         cx.notify();
     }
 
@@ -228,15 +234,15 @@ impl GlacierShell {
         self.push_undo_snapshot();
         self.peq = data;
         self.editor_clean_peq = clean;
-        self.selected_preset = name;
+        self.profiles_panel.selected_preset = name;
         self.active_band = self
             .peq
             .filters
             .iter()
             .position(|filter| filter.enabled)
             .unwrap_or(0);
-        self.save_as_open = false;
-        self.rename_from = None;
+        self.profiles_panel.save_as_open = false;
+        self.profiles_panel.rename_from = None;
         self.clear_edit_gestures();
         self.clear_profile_inputs(window, cx);
         self.sync_controls_to_active(window, cx);
@@ -246,11 +252,11 @@ impl GlacierShell {
     }
 
     fn request_load_profile(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(profile) = self.profiles.get(index).cloned() else {
+        let Some(profile) = self.profiles_panel.profiles.get(index).cloned() else {
             return;
         };
-        let same =
-            profile_identity_key(&profile.name) == profile_identity_key(&self.selected_preset);
+        let same = profile_identity_key(&profile.name)
+            == profile_identity_key(&self.profiles_panel.selected_preset);
         if same && !self.is_dirty() {
             return;
         }
@@ -279,6 +285,7 @@ impl GlacierShell {
     ) {
         let key = profile_identity_key(name);
         let Some(profile) = self
+            .profiles_panel
             .profiles
             .iter()
             .find(|profile| profile_identity_key(&profile.name) == key)
@@ -315,7 +322,8 @@ impl GlacierShell {
         cx: &mut Context<Self>,
     ) {
         let deleted_key = profile_identity_key(name);
-        let was_selected = profile_identity_key(&self.selected_preset) == deleted_key;
+        let was_selected =
+            profile_identity_key(&self.profiles_panel.selected_preset) == deleted_key;
         let result = glacier_platform::profiles::store().and_then(|store| store.delete(name));
         if let Err(error) = result {
             eprintln!("glacier-eq-gpui: failed to delete profile: {error}");
@@ -350,8 +358,8 @@ impl GlacierShell {
     }
 
     fn open_rename_dialog(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.rename_from = Some(name.clone());
-        self.rename_input.update(cx, |input, cx| {
+        self.profiles_panel.rename_from = Some(name.clone());
+        self.profiles_panel.rename_input.update(cx, |input, cx| {
             input.set_value(name, window, cx);
         });
         let title = self.t("library:profilesView.renameProfile");
@@ -371,7 +379,7 @@ impl GlacierShell {
                     .child(body)
                     .on_close(move |_, _, cx| {
                         let _ = weak_close.update(cx, |this, cx| {
-                            this.rename_from = None;
+                            this.profiles_panel.rename_from = None;
                             cx.notify();
                         });
                     })
@@ -381,15 +389,15 @@ impl GlacierShell {
     }
 
     pub(super) fn cancel_rename_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.rename_from.is_some() {
-            self.rename_from = None;
+        if self.profiles_panel.rename_from.is_some() {
+            self.profiles_panel.rename_from = None;
             window.close_dialog(cx.borrow_mut());
             cx.notify();
         }
     }
 
     fn can_rename(&self, cx: &Context<Self>) -> bool {
-        let Some(from) = self.rename_from.as_deref() else {
+        let Some(from) = self.profiles_panel.rename_from.as_deref() else {
             return false;
         };
         let target = self.rename_name_value(cx);
@@ -399,7 +407,7 @@ impl GlacierShell {
         }
         let from_key = profile_identity_key(from);
         let target_key = profile_identity_key(target);
-        !self.profiles.iter().any(|profile| {
+        !self.profiles_panel.profiles.iter().any(|profile| {
             profile.modified.is_some()
                 && profile_identity_key(&profile.name) == target_key
                 && profile_identity_key(&profile.name) != from_key
@@ -410,7 +418,7 @@ impl GlacierShell {
         if !self.can_rename(cx) {
             return;
         }
-        let Some(from) = self.rename_from.clone() else {
+        let Some(from) = self.profiles_panel.rename_from.clone() else {
             return;
         };
         let to = self.rename_name_value(cx).trim().to_string();
@@ -433,17 +441,18 @@ impl GlacierShell {
             ToastKind::Success,
             cx,
         );
-        self.rename_from = None;
+        self.profiles_panel.rename_from = None;
         window.close_dialog(cx.borrow_mut());
         self.reload_profiles(cx);
-        if profile_identity_key(&self.selected_preset) == old_key {
+        if profile_identity_key(&self.profiles_panel.selected_preset) == old_key {
             let canonical = self
+                .profiles_panel
                 .profiles
                 .iter()
                 .find(|profile| profile_identity_key(&profile.name) == profile_identity_key(&to))
                 .map(|profile| profile.name.clone())
                 .unwrap_or(to.clone());
-            self.selected_preset = canonical;
+            self.profiles_panel.selected_preset = canonical;
         }
         cx.notify();
     }
@@ -467,9 +476,9 @@ impl GlacierShell {
         let default = self.normalize_active_peq(&default_peq());
         self.peq = default.clone();
         self.editor_clean_peq = default;
-        self.selected_preset = DEFAULT_PROFILE_NAME.to_string();
+        self.profiles_panel.selected_preset = DEFAULT_PROFILE_NAME.to_string();
         self.active_band = 0;
-        self.save_as_open = false;
+        self.profiles_panel.save_as_open = false;
         self.clear_edit_gestures();
         self.clear_profile_inputs(window, cx);
         self.sync_controls_to_active(window, cx);
@@ -479,14 +488,14 @@ impl GlacierShell {
     }
 
     fn begin_save_as(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.save_as_open = true;
+        self.profiles_panel.save_as_open = true;
         // Prefill with the EQ's current name (TS falls back to it on save).
         let prefill = if self.selected_profile_is_saved() {
             String::new()
         } else {
-            self.selected_preset.clone()
+            self.profiles_panel.selected_preset.clone()
         };
-        self.profile_name_input.update(cx, |input, cx| {
+        self.profiles_panel.name_input.update(cx, |input, cx| {
             input.set_value(prefill, window, cx);
         });
         cx.notify();
@@ -496,15 +505,15 @@ impl GlacierShell {
     fn effective_save_name(&self, cx: &Context<Self>) -> String {
         let typed = self.profile_name_value(cx).trim().to_string();
         if typed.is_empty() {
-            self.selected_preset.trim().to_string()
+            self.profiles_panel.selected_preset.trim().to_string()
         } else {
             typed
         }
     }
 
     fn cancel_save_as(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.save_as_open = false;
-        self.profile_name_input.update(cx, |input, cx| {
+        self.profiles_panel.save_as_open = false;
+        self.profiles_panel.name_input.update(cx, |input, cx| {
             input.set_value("", window, cx);
         });
         cx.notify();
@@ -512,13 +521,14 @@ impl GlacierShell {
 
     fn name_already_saved(&self, name: &str) -> bool {
         let key = profile_identity_key(name);
-        self.profiles
+        self.profiles_panel
+            .profiles
             .iter()
             .any(|profile| profile.modified.is_some() && profile_identity_key(&profile.name) == key)
     }
 
     pub(super) fn try_save_new_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.save_as_open && self.selected_profile_is_saved() {
+        if !self.profiles_panel.save_as_open && self.selected_profile_is_saved() {
             return;
         }
         let name = self.effective_save_name(cx);
@@ -580,7 +590,7 @@ impl GlacierShell {
             cx,
         );
         match load_profile_list() {
-            Ok(list) => self.profiles = list,
+            Ok(list) => self.profiles_panel.profiles = list,
             Err(error) => {
                 let message = self.tr_args(
                     "library:profiles.failedToLoadProfiles",
@@ -591,14 +601,15 @@ impl GlacierShell {
         }
         let key = profile_identity_key(&name);
         let canonical = self
+            .profiles_panel
             .profiles
             .iter()
             .find(|profile| profile_identity_key(&profile.name) == key)
             .map(|profile| profile.name.clone())
             .unwrap_or(name);
-        self.selected_preset = canonical;
+        self.profiles_panel.selected_preset = canonical;
         self.editor_clean_peq = self.peq.clone();
-        self.save_as_open = false;
+        self.profiles_panel.save_as_open = false;
         self.clear_edit_gestures();
         self.clear_profile_inputs(window, cx);
         self.sync_draft();
@@ -612,7 +623,7 @@ impl GlacierShell {
         if !self.selected_profile_is_saved() || !self.is_dirty() {
             return;
         }
-        let name = self.selected_preset.clone();
+        let name = self.profiles_panel.selected_preset.clone();
         if let Err(error) = save_profile_store(&name, &self.peq) {
             eprintln!("glacier-eq-gpui: failed to save profile: {error}");
             self.show_toast(
@@ -628,10 +639,10 @@ impl GlacierShell {
             cx,
         );
         if let Ok(list) = load_profile_list() {
-            self.profiles = list;
+            self.profiles_panel.profiles = list;
         }
         self.editor_clean_peq = self.peq.clone();
-        self.save_as_open = false;
+        self.profiles_panel.save_as_open = false;
         self.clear_profile_inputs(window, cx);
         self.sync_draft();
         cx.notify();
@@ -646,7 +657,7 @@ impl GlacierShell {
     }
 
     fn export_filename(&self) -> String {
-        sanitized_export_name(&self.selected_preset)
+        sanitized_export_name(&self.profiles_panel.selected_preset)
     }
 
     pub(super) fn export_current_eq(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -778,24 +789,28 @@ impl GlacierShell {
             }
         };
         let name = paste_profile_name(headphone_name.or(fallback_name), &self.translator);
-        self.profile_import = Some(ProfileImportState {
+        self.profiles_panel.import = Some(ProfileImportState {
             peq: data,
             warnings,
         });
-        self.profile_import_temporary = false;
-        self.profile_import_name_input.update(cx, |input, cx| {
-            input.set_value(name, window, cx);
-        });
+        self.profiles_panel.import_temporary = false;
+        self.profiles_panel
+            .import_name_input
+            .update(cx, |input, cx| {
+                input.set_value(name, window, cx);
+            });
 
         let placeholder = self.t("library:profilesView.selectProfile");
         let mut items = vec![placeholder];
         items.extend(
-            self.profiles
+            self.profiles_panel
+                .profiles
                 .iter()
                 .filter(|profile| profile.modified.is_some())
                 .map(|profile| SharedString::from(profile.name.clone())),
         );
-        self.profile_import_overwrite_select
+        self.profiles_panel
+            .import_overwrite_select
             .update(cx, |select, cx| {
                 select.set_items(items, window, cx);
             });
@@ -816,8 +831,8 @@ impl GlacierShell {
                     .child(body)
                     .on_close(move |_, _, cx| {
                         let _ = weak_close.update(cx, |this, cx| {
-                            this.profile_import = None;
-                            this.profile_import_temporary = false;
+                            this.profiles_panel.import = None;
+                            this.profiles_panel.import_temporary = false;
                             cx.notify();
                         });
                     })
@@ -827,21 +842,22 @@ impl GlacierShell {
     }
 
     pub(super) fn close_profile_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.profile_import.is_some() {
-            self.profile_import = None;
-            self.profile_import_temporary = false;
+        if self.profiles_panel.import.is_some() {
+            self.profiles_panel.import = None;
+            self.profiles_panel.import_temporary = false;
             window.close_dialog(cx.borrow_mut());
             cx.notify();
         }
     }
 
     fn try_confirm_profile_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.profile_import.is_none() || self.draft_pending() {
+        if self.profiles_panel.import.is_none() || self.draft_pending() {
             return;
         }
-        let temporary = self.profile_import_temporary;
+        let temporary = self.profiles_panel.import_temporary;
         let name = self
-            .profile_import_name_input
+            .profiles_panel
+            .import_name_input
             .read(cx)
             .value()
             .trim()
@@ -885,15 +901,16 @@ impl GlacierShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(import) = self.profile_import.clone() else {
+        let Some(import) = self.profiles_panel.import.clone() else {
             return;
         };
         if self.draft_pending() {
             return;
         }
-        let temporary = self.profile_import_temporary;
+        let temporary = self.profiles_panel.import_temporary;
         let raw_name = self
-            .profile_import_name_input
+            .profiles_panel
+            .import_name_input
             .read(cx)
             .value()
             .trim()
@@ -907,22 +924,22 @@ impl GlacierShell {
             let data = self.normalize_active_peq(&import.peq);
             self.push_undo_snapshot();
             self.peq = data;
-            self.selected_preset = name.clone();
+            self.profiles_panel.selected_preset = name.clone();
             self.active_band = self
                 .peq
                 .filters
                 .iter()
                 .position(|filter| filter.enabled)
                 .unwrap_or(0);
-            self.save_as_open = true;
-            self.profile_name_input.update(cx, |input, cx| {
+            self.profiles_panel.save_as_open = true;
+            self.profiles_panel.name_input.update(cx, |input, cx| {
                 input.set_value(name, window, cx);
             });
-            self.profile_search_input.update(cx, |input, cx| {
+            self.profiles_panel.search_input.update(cx, |input, cx| {
                 input.set_value("", window, cx);
             });
-            self.profile_import = None;
-            self.profile_import_temporary = false;
+            self.profiles_panel.import = None;
+            self.profiles_panel.import_temporary = false;
             window.close_dialog(cx.borrow_mut());
             self.clear_edit_gestures();
             self.sync_controls_to_active(window, cx);
@@ -960,7 +977,7 @@ impl GlacierShell {
             }
         }
         match load_profile_list() {
-            Ok(list) => self.profiles = list,
+            Ok(list) => self.profiles_panel.profiles = list,
             Err(error) => {
                 let message = self.tr_args(
                     "library:profiles.failedToLoadProfiles",
@@ -971,6 +988,7 @@ impl GlacierShell {
         }
         let key = profile_identity_key(&name);
         let canonical = self
+            .profiles_panel
             .profiles
             .iter()
             .find(|profile| profile_identity_key(&profile.name) == key)
@@ -980,16 +998,16 @@ impl GlacierShell {
         self.push_undo_snapshot();
         self.peq = data;
         self.editor_clean_peq = self.peq.clone();
-        self.selected_preset = canonical.clone();
+        self.profiles_panel.selected_preset = canonical.clone();
         self.active_band = self
             .peq
             .filters
             .iter()
             .position(|filter| filter.enabled)
             .unwrap_or(0);
-        self.save_as_open = false;
-        self.profile_import = None;
-        self.profile_import_temporary = false;
+        self.profiles_panel.save_as_open = false;
+        self.profiles_panel.import = None;
+        self.profiles_panel.import_temporary = false;
         window.close_dialog(cx.borrow_mut());
         self.clear_edit_gestures();
         self.clear_profile_inputs(window, cx);
@@ -1010,17 +1028,23 @@ impl GlacierShell {
     }
 
     pub(super) fn render_profile_import_body(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(import) = &self.profile_import else {
+        let Some(import) = &self.profiles_panel.import else {
             return div().into_any_element();
         };
         let muted = design::muted();
         let foreground = design::text();
-        let temporary = self.profile_import_temporary;
-        let name_value = self.profile_import_name_input.read(cx).value().to_string();
+        let temporary = self.profiles_panel.import_temporary;
+        let name_value = self
+            .profiles_panel
+            .import_name_input
+            .read(cx)
+            .value()
+            .to_string();
         let name = name_value.trim().to_string();
         let reserved = is_reserved_profile_name(&name);
         let existing = !name.is_empty() && self.name_already_saved(&name);
         let saved_count = self
+            .profiles_panel
             .profiles
             .iter()
             .filter(|profile| profile.modified.is_some())
@@ -1037,7 +1061,7 @@ impl GlacierShell {
             .selected(save_mode)
             .accessibility_label(save_label.clone())
             .on_click(cx.listener(|this, _, _, cx| {
-                this.profile_import_temporary = false;
+                this.profiles_panel.import_temporary = false;
                 cx.notify();
             }))
             .child(save_label);
@@ -1053,7 +1077,7 @@ impl GlacierShell {
             .selected(editor_mode)
             .accessibility_label(editor_label.clone())
             .on_click(cx.listener(|this, _, _, cx| {
-                this.profile_import_temporary = true;
+                this.profiles_panel.import_temporary = true;
                 cx.notify();
             }))
             .child(editor_label);
@@ -1111,7 +1135,7 @@ impl GlacierShell {
                         })
                         .bg(design::field())
                         .child(
-                            Input::new(&self.profile_import_name_input)
+                            Input::new(&self.profiles_panel.import_name_input)
                                 .appearance(false)
                                 .bordered(false)
                                 .focus_bordered(false)
@@ -1146,7 +1170,7 @@ impl GlacierShell {
                             .child(overwrite_label.clone()),
                     )
                     .child(
-                        Select::new(&self.profile_import_overwrite_select)
+                        Select::new(&self.profiles_panel.import_overwrite_select)
                             .accessibility_label(overwrite_label)
                             .w_full()
                             .h(px(36.))
@@ -1318,6 +1342,7 @@ impl GlacierShell {
         }
         let key = profile_identity_key(&name);
         let Some(profile) = self
+            .profiles_panel
             .profiles
             .iter()
             .find(|profile| profile_identity_key(&profile.name) == key)
@@ -1411,14 +1436,14 @@ impl GlacierShell {
                     self.peq = committed.clone();
                     self.editor_clean_peq = committed.clone();
                     self.last_pushed_peq = Some(committed);
-                    self.selected_preset = name;
+                    self.profiles_panel.selected_preset = name;
                     self.active_band = self
                         .peq
                         .filters
                         .iter()
                         .position(|filter| filter.enabled)
                         .unwrap_or(0);
-                    self.save_as_open = false;
+                    self.profiles_panel.save_as_open = false;
                     self.clear_edit_gestures();
                     self.clear_profile_inputs(window, cx);
                     self.sync_controls_to_active(window, cx);
@@ -1460,6 +1485,7 @@ impl GlacierShell {
         }
         let key = profile_identity_key(&name);
         let Some(profile) = self
+            .profiles_panel
             .profiles
             .iter()
             .find(|profile| profile_identity_key(&profile.name) == key)
@@ -1467,8 +1493,8 @@ impl GlacierShell {
         else {
             return;
         };
-        let same =
-            profile_identity_key(&profile.name) == profile_identity_key(&self.selected_preset);
+        let same = profile_identity_key(&profile.name)
+            == profile_identity_key(&self.profiles_panel.selected_preset);
         if same && !self.is_dirty() {
             self.request_sim_push(window, cx);
             return;
@@ -1561,7 +1587,7 @@ impl GlacierShell {
         let is_default =
             profile_identity_key(&profile.name) == profile_identity_key(DEFAULT_PROFILE_NAME);
         let key = profile_identity_key(&profile.name);
-        let is_selected = key == profile_identity_key(&self.selected_preset);
+        let is_selected = key == profile_identity_key(&self.profiles_panel.selected_preset);
         let bands = profile
             .data
             .filters
@@ -1838,12 +1864,14 @@ impl GlacierShell {
 
     fn render_profiles_library(&self, cx: &mut Context<Self>) -> Div {
         let saved_count = self
+            .profiles_panel
             .profiles
             .iter()
             .filter(|profile| profile.modified.is_some())
             .count();
         let query = self.profile_search_query(cx);
         let filtered: Vec<(usize, &StoredProfile)> = self
+            .profiles_panel
             .profiles
             .iter()
             .enumerate()
@@ -1945,7 +1973,7 @@ impl GlacierShell {
                             ),
                     ),
             );
-        let search_bar = self.profile_search_input.read(cx).value().is_empty();
+        let search_bar = self.profiles_panel.search_input.read(cx).value().is_empty();
         let mut search = div()
             .w_full()
             .h(px(36.))
@@ -1962,7 +1990,7 @@ impl GlacierShell {
                 ),
             )
             .child(
-                Input::new(&self.profile_search_input)
+                Input::new(&self.profiles_panel.search_input)
                     .appearance(false)
                     .bordered(false)
                     .focus_bordered(false)
@@ -1988,7 +2016,7 @@ impl GlacierShell {
                     .rounded(px(6.))
                     .accessibility_label(clear_label)
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.profile_search_input.update(cx, |input, cx| {
+                        this.profiles_panel.search_input.update(cx, |input, cx| {
                             input.set_value("", window, cx);
                         });
                         cx.notify();
@@ -2042,7 +2070,7 @@ impl GlacierShell {
                             .rounded(px(6.))
                             .accessibility_label(clear_label.clone())
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.profile_search_input.update(cx, |input, cx| {
+                                this.profiles_panel.search_input.update(cx, |input, cx| {
                                     input.set_value("", window, cx);
                                 });
                                 cx.notify();
@@ -2051,7 +2079,7 @@ impl GlacierShell {
                     ),
             );
         } else {
-            let selected_key = profile_identity_key(&self.selected_preset);
+            let selected_key = profile_identity_key(&self.profiles_panel.selected_preset);
             for (index, profile) in filtered {
                 let selected = profile_identity_key(&profile.name) == selected_key;
                 list = list.child(self.render_profile_list_row(index, profile, selected, cx));
@@ -2195,21 +2223,21 @@ impl GlacierShell {
 
     fn render_profiles_editor(&self, cx: &mut Context<Self>) -> Div {
         let selected_saved = self.selected_profile_is_saved();
-        let selected_is_default = profile_identity_key(&self.selected_preset)
+        let selected_is_default = profile_identity_key(&self.profiles_panel.selected_preset)
             == profile_identity_key(DEFAULT_PROFILE_NAME);
         let dirty = self.is_dirty();
         let name_value = self.profile_name_value(cx);
         let save_name = {
             let typed = name_value.trim();
             if typed.is_empty() {
-                self.selected_preset.trim().to_string()
+                self.profiles_panel.selected_preset.trim().to_string()
             } else {
                 typed.to_string()
             }
         };
         let reserved_save_name = is_reserved_profile_name(&save_name);
         let overwrite = !save_name.is_empty() && self.name_already_saved(&save_name);
-        let show_save_as = (!selected_saved && dirty) || self.save_as_open;
+        let show_save_as = (!selected_saved && dirty) || self.profiles_panel.save_as_open;
         let can_save = if show_save_as {
             !save_name.is_empty() && !reserved_save_name
         } else {
@@ -2325,7 +2353,7 @@ impl GlacierShell {
                 })
                 .bg(design::field())
                 .child(
-                    Input::new(&self.profile_name_input)
+                    Input::new(&self.profiles_panel.name_input)
                         .appearance(false)
                         .bordered(false)
                         .focus_bordered(false)
@@ -2377,7 +2405,7 @@ impl GlacierShell {
                 .gap(px(8.))
                 .mt(px(16.))
                 .child(save_button);
-            if self.save_as_open {
+            if self.profiles_panel.save_as_open {
                 let cancel_label = self.t("library:profilesView.cancel");
                 actions = actions.child(
                     Button::new("profile-save-cancel")
@@ -2581,7 +2609,7 @@ impl GlacierShell {
     }
 
     pub(super) fn render_profile_rename_body(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(from) = self.rename_from.clone() else {
+        let Some(from) = self.profiles_panel.rename_from.clone() else {
             return div().into_any_element();
         };
         let target = self.rename_name_value(cx);
@@ -2590,7 +2618,7 @@ impl GlacierShell {
         let from_key = profile_identity_key(&from);
         let taken = !reserved
             && !target_trimmed.is_empty()
-            && self.profiles.iter().any(|profile| {
+            && self.profiles_panel.profiles.iter().any(|profile| {
                 profile.modified.is_some()
                     && profile_identity_key(&profile.name) == profile_identity_key(target_trimmed)
                     && profile_identity_key(&profile.name) != from_key
@@ -2634,7 +2662,7 @@ impl GlacierShell {
                             })
                             .bg(design::field())
                             .child(
-                                Input::new(&self.rename_input)
+                                Input::new(&self.profiles_panel.rename_input)
                                     .appearance(false)
                                     .bordered(false)
                                     .focus_bordered(false)

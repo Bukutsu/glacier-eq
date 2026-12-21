@@ -323,14 +323,14 @@ impl GlacierShell {
                 self.peq = normalized.clone();
                 self.editor_clean_peq = normalized.clone();
                 self.last_pushed_peq = Some(normalized);
-                self.selected_preset = self.melody_editor_name(slot).to_string();
+                self.profiles_panel.selected_preset = self.melody_editor_name(slot).to_string();
                 self.active_band = self
                     .peq
                     .filters
                     .iter()
                     .position(|filter| filter.enabled)
                     .unwrap_or(0);
-                self.save_as_open = false;
+                self.profiles_panel.save_as_open = false;
                 self.clear_profile_inputs(window, cx);
                 self.drag = None;
                 self.input_edit = None;

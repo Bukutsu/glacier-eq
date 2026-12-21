@@ -19,7 +19,7 @@ impl GlacierShell {
         let value = if self.is_dirty() {
             let draft = draft::EditorDraft {
                 version: 1,
-                name: self.selected_preset.clone(),
+                name: self.profiles_panel.selected_preset.clone(),
                 peq: self.peq.clone(),
             };
             match serde_json::to_string(&draft) {
@@ -79,18 +79,18 @@ impl GlacierShell {
         } else {
             self.t("editor:draft.recovered").to_string()
         };
-        self.selected_preset = name.clone();
+        self.profiles_panel.selected_preset = name.clone();
         self.active_band = self
             .peq
             .filters
             .iter()
             .position(|filter| filter.enabled)
             .unwrap_or(0);
-        self.save_as_open = true;
-        self.profile_name_input.update(cx, |input, cx| {
+        self.profiles_panel.save_as_open = true;
+        self.profiles_panel.name_input.update(cx, |input, cx| {
             input.set_value(name, window, cx);
         });
-        self.profile_search_input.update(cx, |input, cx| {
+        self.profiles_panel.search_input.update(cx, |input, cx| {
             input.set_value("", window, cx);
         });
         self.draft_recovery = draft::DraftRecovery::None;
