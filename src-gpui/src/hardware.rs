@@ -12,11 +12,13 @@ use std::time::Duration;
 
 use glacier_core::device::dawn_pro::{DawnPro, DawnProIo, INPUT_LEN, OUTPUT_LEN};
 use glacier_core::device::families::cayin::Ru3Control;
+#[cfg(target_family = "wasm")]
+use glacier_core::device::get_supported_device_with_name;
+#[cfg(target_family = "wasm")]
 use glacier_core::device::profile::SupportedDeviceInfo;
-use glacier_core::device::session::{BlockingIo, HID_READ_BUFFER_BYTES};
+use glacier_core::device::session::BlockingIo;
 use glacier_core::device::{
     BlockingDeviceIo as BlockingDeviceIoTrait, Controls, DeviceProfile, DeviceSession,
-    get_supported_device_with_name,
 };
 use glacier_core::eq::PEQData;
 
@@ -26,9 +28,10 @@ use glacier_core::device::session::{DeviceCommand, DeviceOutcome};
 use wasm_bindgen::JsCast as _;
 
 use glacier_app::sim::SimDevice;
-
 #[cfg(not(target_family = "wasm"))]
-use std::ffi::CString;
+use glacier_platform::hid::{
+    HidBlockingIo, HidDawnIo, is_permission_error, matched_profile, open_device,
+};
 
 static NONCE: AtomicU8 = AtomicU8::new(0);
 static HID_LOCK: Mutex<()> = Mutex::new(());
@@ -52,93 +55,6 @@ pub struct PushOutcome {
 
 pub type Ja11ReadResults = Vec<(String, Result<u8, String>)>;
 pub type CayinReadResults = Vec<(String, Result<i16, String>)>;
-
-#[cfg(not(target_family = "wasm"))]
-struct HidDawnIo<'a> {
-    device: &'a hidapi::HidDevice,
-}
-
-#[cfg(not(target_family = "wasm"))]
-impl DawnProIo for HidDawnIo<'_> {
-    fn write(&mut self, report: &[u8; OUTPUT_LEN]) -> Result<(), String> {
-        let _ = self
-            .device
-            .write(report)
-            .map_err(|error| error.to_string())?;
-        Ok(())
-    }
-
-    fn get_input_report(&mut self, report: &mut [u8; INPUT_LEN]) -> Result<usize, String> {
-        match self.device.get_input_report(report) {
-            Ok(length) if length <= report.len() => Ok(length),
-            Ok(length) => Err(format!(
-                "Oversized Dawn Pro reply: expected at most {} bytes, got {length}",
-                report.len()
-            )),
-            Err(error) => {
-                let length =
-                    self.device
-                        .read_timeout(&mut report[1..], 500)
-                        .map_err(|read_error| {
-                            format!("Dawn Pro report: {error}; interrupt read: {read_error}")
-                        })?;
-                if length == 0 {
-                    return Err(error.to_string());
-                }
-                if length >= report.len() {
-                    return Err(format!(
-                        "Oversized Dawn Pro interrupt reply: expected at most {} bytes, got {length}",
-                        report.len() - 1
-                    ));
-                }
-                Ok(length + 1)
-            }
-        }
-    }
-}
-
-#[cfg(not(target_family = "wasm"))]
-struct HidBlockingIo<'a> {
-    device: &'a hidapi::HidDevice,
-    protocol: &'static glacier_core::device::Protocol,
-}
-
-#[cfg(not(target_family = "wasm"))]
-impl BlockingDeviceIoTrait for HidBlockingIo<'_> {
-    fn write(&mut self, data: &[u8]) -> Result<(), String> {
-        #[cfg(target_os = "windows")]
-        if self.protocol.quirks().set_report_writes {
-            return self
-                .device
-                .send_output_report(data)
-                .map(|_| ())
-                .map_err(|error| error.to_string());
-        }
-        #[cfg(not(target_os = "windows"))]
-        let _ = self.protocol;
-        let written = self.device.write(data).map_err(|error| error.to_string())?;
-        if written < data.len() {
-            return Err(format!(
-                "Short HID write: expected at least {} bytes, actual {written}",
-                data.len()
-            ));
-        }
-        Ok(())
-    }
-
-    fn read(&mut self, timeout_ms: i32) -> Result<Vec<u8>, String> {
-        let mut buffer = [0u8; HID_READ_BUFFER_BYTES];
-        let length = self
-            .device
-            .read_timeout(&mut buffer, timeout_ms)
-            .map_err(|error| error.to_string())?;
-        Ok(buffer[..length].to_vec())
-    }
-
-    fn reads_include_report_id(&self) -> bool {
-        true
-    }
-}
 
 /// Blocking I/O over the opt-in elevated helper (Linux only). Mirrors
 /// HidBlockingIo semantics so the same session code runs over either
@@ -244,111 +160,20 @@ fn with_elevated_transport<T>(
     }
 }
 
-fn is_permission_error(message: &str) -> bool {
-    let lower = message.to_lowercase();
-    lower.contains("permission denied") || lower.contains("os error 13")
-}
-
-#[cfg(not(target_family = "wasm"))]
-fn matched_profile(
-    api: &hidapi::HidApi,
-    identity: &DeviceIdentity,
-) -> Result<&'static DeviceProfile, String> {
-    for info in api.device_list() {
-        if info.path().to_string_lossy() != identity.path {
-            continue;
-        }
-        if info.vendor_id() != identity.vendor_id || info.product_id() != identity.product_id {
-            return Err("Device at this path changed (previous DAC disconnected)".to_string());
-        }
-        let profile = get_supported_device_with_name(
-            info.vendor_id(),
-            info.product_id(),
-            info.product_string(),
-        )
-        .ok_or_else(|| {
-            format!(
-                "No profile registered for {:04x}:{:04x}",
-                info.vendor_id(),
-                info.product_id()
-            )
-        })?;
-        if profile.name != identity.profile_name {
-            return Err("Device at this path changed (previous DAC disconnected)".to_string());
-        }
-        return Ok(profile);
-    }
-    Err(format!("Device not found: {}", identity.path))
-}
-
-#[cfg(not(target_family = "wasm"))]
-fn open_device(
-    identity: &DeviceIdentity,
-) -> Result<(hidapi::HidDevice, &'static DeviceProfile), String> {
-    let api = hidapi::HidApi::new().map_err(|error| error.to_string())?;
-    let profile = matched_profile(&api, identity)?;
-    let cpath =
-        CString::new(identity.path.as_bytes()).map_err(|_| "Invalid device path".to_string())?;
-    // After a udev rule is installed the node can take a few hundred
-    // milliseconds to settle before it becomes writable.
-    let mut last_error = None;
-    for attempt in 0..6 {
-        match api.open_path(&cpath) {
-            Ok(device) => return Ok((device, profile)),
-            Err(error) => {
-                let message = error.to_string();
-                let retry = is_permission_error(&message) && attempt < 5;
-                last_error = Some(message);
-                if !retry {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            }
-        }
-    }
-    let message = last_error.unwrap_or_else(|| format!("Failed to open device: {}", identity.path));
-    #[cfg(target_os = "linux")]
-    let message = if is_permission_error(&message) && !glacier_platform::hid_elevated::enabled() {
-        format!(
-            "{message}; set GLACIER_EQ_ELEVATED_HID=1 to use the opt-in elevated HID helper, or install the udev rule in Settings"
-        )
-    } else {
-        message
-    };
-    Err(message)
-}
-
 #[cfg(not(target_family = "wasm"))]
 pub fn scan_devices() -> Result<Vec<SimDevice>, String> {
-    let api = hidapi::HidApi::new().map_err(|error| error.to_string())?;
-    let mut devices: Vec<SimDevice> = Vec::new();
-    for info in api.device_list() {
-        let Some(profile) = get_supported_device_with_name(
-            info.vendor_id(),
-            info.product_id(),
-            info.product_string(),
-        ) else {
-            continue;
-        };
-        let path = info.path().to_string_lossy().into_owned();
-        if devices.iter().any(|device| device.path == path) {
-            continue;
-        }
-        let mut device = SimDevice::from_profile(profile);
-        device.path = path;
-        device.is_dummy = false;
-        if let Some(manufacturer) = info.manufacturer_string() {
-            device.manufacturer = manufacturer.to_string();
-        }
-        if let Some(product) = info.product_string() {
-            device.product_string = product.to_string();
-        }
-        let supported = SupportedDeviceInfo::from(profile);
-        device.profile_name = supported.name.to_string();
-        devices.push(device);
-    }
-    devices.sort_by(|a, b| a.profile_name.cmp(&b.profile_name));
-    Ok(devices)
+    Ok(glacier_platform::hid::scan()?
+        .into_iter()
+        .map(|found| {
+            let mut device = SimDevice::from_profile(found.profile);
+            device.path = found.path;
+            device.is_dummy = false;
+            device.manufacturer = found.manufacturer;
+            device.product_string = found.product_string;
+            device.profile_name = found.profile_name;
+            device
+        })
+        .collect())
 }
 
 pub async fn probe(identity: &DeviceIdentity) -> Result<(), String> {

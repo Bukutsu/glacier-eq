@@ -11,6 +11,8 @@
 pub mod clock;
 pub mod dirs;
 pub mod files;
+#[cfg(not(target_family = "wasm"))]
+pub mod hid;
 #[cfg(target_os = "linux")]
 pub mod hid_elevated;
 pub mod profiles;
