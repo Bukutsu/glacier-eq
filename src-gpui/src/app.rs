@@ -32,6 +32,8 @@ use glacier_core::profiles::StoredProfile;
 use glacier_core::{Filter, FilterType, PEQData};
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::base::{Disableable as _, FocusTrapElement as _, Selectable as _};
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme, Icon, IndexPath, Sizable as _, Size, StyledExt as _,
     button::{Button, ButtonVariants},
@@ -253,11 +255,14 @@ pub(super) struct CompareHeld {
 }
 
 pub(super) struct ToastState {
-    pub id: u64,
     pub message: SharedString,
     pub kind: ToastKind,
     pub action: Option<(SharedString, String)>,
 }
+
+/// Identity for the single toast notification: pushing a new toast
+/// replaces the visible one, matching the old single-toast behavior.
+struct ToastNotification;
 
 pub(crate) use glacier_app::traces::TraceData;
 
@@ -498,7 +503,6 @@ pub struct GlacierApp {
     confirm_dialog: Option<ConfirmState>,
     confirm_binding: Option<ConfirmBinding>,
     toast: Option<ToastState>,
-    toast_seq: u64,
     diagnostics_open: bool,
     diag_filter: DiagFilter,
     diag_follow: bool,
@@ -1279,7 +1283,6 @@ impl GlacierApp {
             confirm_dialog: None,
             confirm_binding: None,
             toast: None,
-            toast_seq: 0,
             diagnostics_open: false,
             diag_filter: DiagFilter::All,
             diag_follow: true,
@@ -2445,10 +2448,7 @@ impl GlacierApp {
                 .timer(Duration::from_millis(4_500))
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.toast_seq = this.toast_seq.wrapping_add(1);
-                let id = this.toast_seq;
                 this.toast = Some(ToastState {
-                    id,
                     message: this.t("shell:starPrompt.message"),
                     kind: ToastKind::Info,
                     action: Some((
@@ -2552,124 +2552,47 @@ impl GlacierApp {
         kind: ToastKind,
         cx: &mut Context<Self>,
     ) {
-        self.toast_seq = self.toast_seq.wrapping_add(1);
-        let id = self.toast_seq;
         self.toast = Some(ToastState {
-            id,
             message,
             kind,
             action: None,
         });
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(5)).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.toast.as_ref().is_some_and(|toast| toast.id == id) {
-                    this.toast = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
         cx.notify();
     }
 
-    fn dismiss_toast(&mut self, cx: &mut Context<Self>) {
-        if self.toast.take().is_some() {
-            cx.notify();
+    /// Push the pending toast to the window notification list. Runs from
+    /// render, which is the one place a Window is always at hand; the push
+    /// itself is spawned so no other entity is updated mid-render.
+    fn flush_toast(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(toast) = self.toast.take() else {
+            return;
+        };
+        let mut note = match toast.kind {
+            ToastKind::Error => Notification::error(toast.message.clone()),
+            ToastKind::Success => Notification::success(toast.message.clone()),
+            ToastKind::Info => Notification::info(toast.message.clone()),
         }
-    }
-
-    fn render_toast(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(toast) = &self.toast else {
-            return div().into_any_element();
-        };
-        let (icon, icon_color) = match toast.kind {
-            ToastKind::Error => (AssetIcon::CircleAlert, design::destructive_foreground()),
-            ToastKind::Success => (AssetIcon::Check, design::ring()),
-            ToastKind::Info => (AssetIcon::Info, design::ring()),
-        };
-        let action_element = toast.action.clone().map_or_else(
-            || div().into_any_element(),
-            |(label, url)| {
+        .id::<ToastNotification>()
+        .placement(Anchor::BottomRight);
+        if let Some((label, url)) = toast.action.clone() {
+            note = note.autohide(false).action(move |_, _, _| {
+                let url = url.clone();
                 Button::new("toast-action")
                     .ghost()
                     .h(px(28.))
                     .px(px(8.))
                     .rounded(px(6.))
-                    .flex_none()
-                    .accessibility_label(label.clone())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.open_url(&url);
-                        this.dismiss_toast(cx);
-                    }))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_medium()
-                            .text_color(design::text())
-                            .child(label),
-                    )
-                    .into_any_element()
-            },
-        );
-        let role = if toast.kind == ToastKind::Error {
-            Role::Alert
-        } else {
-            Role::Status
-        };
-        let dismiss_label = self.t("shell:feedback.dismiss");
-        div()
-            .id("toast")
-            .role(role)
-            .aria_label(toast.message.clone())
-            .absolute()
-            .right(px(24.))
-            .bottom(px(24.))
-            .w(px(420.))
-            .max_w(px(420.))
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(design::border())
-            .bg(design::popover())
-            .px(px(16.))
-            .py(px(14.))
-            .shadow_lg()
-            .child(
-                Icon::new(icon)
-                    .with_size(px(18.))
-                    .flex_none()
-                    .text_color(icon_color),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .text_size(px(TYPE_LABEL))
-                    .line_height(relative(1.5))
-                    .text_color(design::popover_foreground())
-                    .child(toast.message.clone()),
-            )
-            .child(action_element)
-            .child(
-                Button::new("toast-dismiss")
-                    .ghost()
-                    .h(px(28.))
-                    .w(px(28.))
-                    .p(px(0.))
-                    .flex_none()
-                    .rounded(px(6.))
-                    .accessibility_label(dismiss_label)
-                    .on_click(cx.listener(|this, _, _, cx| this.dismiss_toast(cx)))
-                    .child(
-                        Icon::new(AssetIcon::X)
-                            .with_size(px(14.))
-                            .text_color(design::muted()),
-                    ),
-            )
-            .into_any_element()
+                    .label(label.clone())
+                    .on_click(move |_, _, cx| cx.open_url(&url))
+            });
+        }
+        let handle = window.window_handle();
+        cx.spawn(async move |_, cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                window.push_notification(note, cx);
+            });
+        })
+        .detach();
     }
 
     fn open_confirm(&mut self, state: ConfirmState, cx: &mut Context<Self>) {
@@ -6821,6 +6744,7 @@ impl Render for GlacierApp {
         if let Some(message) = self.pending_draft_error.take() {
             self.show_toast(message, ToastKind::Error, cx);
         }
+        self.flush_toast(window, cx);
         self.last_activity = Instant::now();
         self.idle_reclaimed = false;
         let compact = window.viewport_size().width < px(850.0);
@@ -6898,7 +6822,6 @@ impl Render for GlacierApp {
             root = root.child(self.render_floating_graph_preview(cx));
         }
         root.child(self.render_titlebar(cx))
-            .child(self.render_toast(cx))
             .child(self.render_diagnostics_dialog(cx))
             .child(self.render_trace_modal(cx))
             .child(self.render_device_chooser(cx))
