@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "glacier-app",
     "glacier-cli",
     "glacier-core",
     "glacier-platform",

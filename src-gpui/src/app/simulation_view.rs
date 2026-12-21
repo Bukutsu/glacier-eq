@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::eq::{format_db, q_to_slider_range, slider_to_q_range};
-use crate::sim_device::{SimDevice, normalize_to_caps};
+use glacier_app::sim::{SimDevice, normalize_to_caps};
 use glacier_core::device::capabilities::{DESKTOP_DAC_CAPS, DeviceCapabilities};
 
 pub(super) fn preview_index_from_label(
@@ -228,7 +228,7 @@ impl GlacierApp {
         let index = self.selected_real_device_index()?;
         self.real_devices
             .get(index)
-            .map(crate::hardware::DeviceIdentity::from_device)
+            .map(crate::hardware::DeviceIdentity::from)
     }
 
     pub(super) fn is_current_real(
@@ -741,15 +741,16 @@ impl GlacierApp {
             let Ok(scanned) = scanned else {
                 return;
             };
-            let candidate = crate::device_flow::reconnect_candidate(&scanned, &target.identity);
-            if candidate == crate::device_flow::ReconnectCandidate::Ambiguous {
+            let candidate =
+                glacier_app::connection::reconnect_candidate(&scanned, &target.identity);
+            if candidate == glacier_app::connection::ReconnectCandidate::Ambiguous {
                 self.reconnecting = None;
                 let message = self.t("device:useDevicePolling.chooseAMatchingDacToReconnect");
                 self.show_toast(message, ToastKind::Error, cx);
                 cx.notify();
                 return;
             }
-            let chosen = if candidate == crate::device_flow::ReconnectCandidate::Missing {
+            let chosen = if candidate == glacier_app::connection::ReconnectCandidate::Missing {
                 None
             } else {
                 scanned
@@ -888,7 +889,7 @@ impl GlacierApp {
             }
             self.selected_device = self.device_paths.first().cloned();
         } else if !self.connected
-            && self.selected_device.as_deref() == Some(crate::sim_device::DEV_DUMMY_DEVICE_PATH)
+            && self.selected_device.as_deref() == Some(glacier_app::sim::DEV_DUMMY_DEVICE_PATH)
             && cfg!(debug_assertions)
             && let Some(first_real) = self.real_devices.first()
         {
@@ -1029,9 +1030,9 @@ impl GlacierApp {
             return;
         };
         let hardware_eq = self.real_devices[index].hardware_eq;
-        let identity = crate::hardware::DeviceIdentity::from_device(&self.real_devices[index]);
+        let identity = crate::hardware::DeviceIdentity::from(&self.real_devices[index]);
         if self.reconnecting.as_ref().is_some_and(|target| {
-            !crate::device_flow::same_physical_identity(&target.identity, &identity)
+            !glacier_app::connection::same_physical_identity(&target.identity, &identity)
         }) {
             self.reconnecting = None;
         }
@@ -1040,7 +1041,7 @@ impl GlacierApp {
             .reconnecting
             .as_ref()
             .filter(|target| {
-                crate::device_flow::same_physical_identity(&target.identity, &identity)
+                glacier_app::connection::same_physical_identity(&target.identity, &identity)
             })
             .map_or(self.editor_revision, |target| target.expected_revision);
         let identity_for_done = identity.clone();
@@ -1092,7 +1093,7 @@ impl GlacierApp {
     ) {
         let path = identity.path.as_str();
         let waiting_for_restart = self.reconnecting.as_ref().is_some_and(|target| {
-            crate::device_flow::same_physical_identity(&target.identity, identity)
+            glacier_app::connection::same_physical_identity(&target.identity, identity)
         });
         let data = match result {
             Ok(data) => data,
@@ -1469,7 +1470,7 @@ impl GlacierApp {
         let expected_revision = self.editor_revision;
         let real = self.selected_real_device_index().is_some();
         if real {
-            let identity = crate::hardware::DeviceIdentity::from_device(&device);
+            let identity = crate::hardware::DeviceIdentity::from(&device);
             let identity_done = identity.clone();
             let generation = self.connection_generation;
             let op_progress = self.begin_op_progress(cx);

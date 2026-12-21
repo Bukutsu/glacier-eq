@@ -2180,6 +2180,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "glacier-app"
+version = "0.1.0"
+dependencies = [
+ "glacier-core",
+]
+
+[[package]]
 name = "glacier-cli"
 version = "0.2.0"
 dependencies = [
@@ -2203,6 +2210,7 @@ version = "0.21.0"
 dependencies = [
  "base64 0.22.1",
  "fs2",
+ "glacier-app",
  "glacier-core",
  "glacier-platform",
  "gpui-kit",

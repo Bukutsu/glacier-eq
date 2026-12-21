@@ -25,7 +25,7 @@ use glacier_core::device::session::{DeviceCommand, DeviceOutcome};
 #[cfg(target_family = "wasm")]
 use wasm_bindgen::JsCast as _;
 
-use crate::sim_device::SimDevice;
+use glacier_app::sim::SimDevice;
 
 #[cfg(not(target_family = "wasm"))]
 use std::ffi::CString;
@@ -33,27 +33,7 @@ use std::ffi::CString;
 static NONCE: AtomicU8 = AtomicU8::new(0);
 static HID_LOCK: Mutex<()> = Mutex::new(());
 
-/// Identity of one connected DAC, captured at connect and required for every
-/// subsequent operation. Path alone is not enough because the kernel reuses
-/// hidraw names and multiple profiles share VID/PID pairs.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DeviceIdentity {
-    pub path: String,
-    pub vendor_id: u16,
-    pub product_id: u16,
-    pub profile_name: String,
-}
-
-impl DeviceIdentity {
-    pub fn from_device(device: &SimDevice) -> Self {
-        Self {
-            path: device.path.clone(),
-            vendor_id: device.vendor_id,
-            product_id: device.product_id,
-            profile_name: device.profile_name.clone(),
-        }
-    }
-}
+pub use glacier_core::device::DeviceIdentity;
 
 pub struct UtilitySnapshot {
     pub supported: bool,

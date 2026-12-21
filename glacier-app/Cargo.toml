@@ -1,0 +1,11 @@
+[package]
+name = "glacier-app"
+version = "0.1.0"
+edition = "2024"
+description = "UI-free application behaviour for Glacier EQ frontends."
+license = "GPL-3.0-only"
+authors = ["Bukutsu"]
+publish = false
+
+[dependencies]
+glacier-core = { path = "../glacier-core" }

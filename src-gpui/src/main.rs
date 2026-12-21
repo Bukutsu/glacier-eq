@@ -8,7 +8,7 @@
 mod app;
 mod dac_filter;
 mod design;
-mod device_flow;
+
 mod diagnostics;
 mod draft;
 mod eq;
@@ -25,7 +25,6 @@ mod legacy_import;
 mod online_db;
 mod palette;
 mod settings;
-mod sim_device;
 mod theme;
 mod traces_persist;
 mod updater;

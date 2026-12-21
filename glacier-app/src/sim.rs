@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use glacier_core::device::capabilities::DeviceCapabilities;
 use glacier_core::device::profile::SupportedDeviceInfo;
-use glacier_core::device::{Controls, DacSpec, DeviceProfile};
+use glacier_core::device::{Controls, DacSpec, DeviceIdentity, DeviceProfile};
 use glacier_core::eq::iir_math::EqResponseModel;
 use glacier_core::{Filter, FilterType, PEQData};
 
@@ -743,6 +743,17 @@ impl SimDevice {
         self.reset_eq_with_slots(None, None)?;
         self.reset_controls();
         Ok(())
+    }
+}
+
+impl From<&SimDevice> for DeviceIdentity {
+    fn from(device: &SimDevice) -> Self {
+        Self {
+            path: device.path.clone(),
+            vendor_id: device.vendor_id,
+            product_id: device.product_id,
+            profile_name: device.profile_name.clone(),
+        }
     }
 }
 

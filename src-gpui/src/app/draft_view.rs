@@ -70,7 +70,7 @@ impl GlacierApp {
         };
         self.push_undo_snapshot();
         let normalized =
-            crate::sim_device::normalize_to_caps(pending.peq.clone(), &self.active_caps());
+            glacier_app::sim::normalize_to_caps(pending.peq.clone(), &self.active_caps());
         self.peq = normalized;
         let name = if !pending.name.is_empty()
             && profile_identity_key(&pending.name) != profile_identity_key(DEFAULT_PROFILE_NAME)

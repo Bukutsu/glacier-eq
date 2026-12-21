@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::eq::format_db;
-use crate::sim_device::normalize_to_caps;
+use glacier_app::sim::normalize_to_caps;
 
 impl GlacierApp {
     pub(super) fn slot_bank_number(&self, slot: u8) -> usize {

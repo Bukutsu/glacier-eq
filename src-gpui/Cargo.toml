@@ -9,6 +9,7 @@ authors = ["Bukutsu"]
 publish = false
 
 [dependencies]
+glacier-app = { path = "../glacier-app" }
 glacier-core = { path = "../glacier-core" }
 glacier-platform = { path = "../glacier-platform" }
 gpui-kit = { version = "1.0.0", default-features = false, features = ["gpui-pre", "component", "assets"] }

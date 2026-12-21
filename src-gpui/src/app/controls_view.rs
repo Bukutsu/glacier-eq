@@ -25,7 +25,7 @@ const CAYIN_READABLE: [&str; 10] = [
 
 const JA11_KEYS: [&str; 3] = ["microphone", "uac", "volume"];
 
-fn cayin_sim_value(state: &sim_device::CayinState, key: &str) -> i32 {
+fn cayin_sim_value(state: &sim::CayinState, key: &str) -> i32 {
     match key {
         "eq_mode" => state.eq_mode,
         "volume" => state.volume,
@@ -267,7 +267,7 @@ impl GlacierApp {
                 this.controls_ui.dawn.loading = false;
                 match result {
                     Ok(snapshot) => {
-                        let state = sim_device::DawnState {
+                        let state = sim::DawnState {
                             filter: i32::from(snapshot.filter),
                             high_gain: snapshot.high_gain,
                             led: i32::from(snapshot.led),
@@ -393,7 +393,7 @@ impl GlacierApp {
                 this.controls_ui.dawn.working = false;
                 match result {
                     Ok(snapshot) => {
-                        let state = sim_device::DawnState {
+                        let state = sim::DawnState {
                             filter: i32::from(snapshot.filter),
                             high_gain: snapshot.high_gain,
                             led: i32::from(snapshot.led),

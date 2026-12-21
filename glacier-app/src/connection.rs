@@ -3,8 +3,8 @@
 
 //! Pure device ownership and reconnect-selection rules shared by the UI.
 
-use crate::hardware::DeviceIdentity;
-use crate::sim_device::SimDevice;
+use crate::sim::SimDevice;
+use glacier_core::device::DeviceIdentity;
 
 pub fn same_physical_identity(left: &DeviceIdentity, right: &DeviceIdentity) -> bool {
     left.vendor_id == right.vendor_id
@@ -50,7 +50,7 @@ mod tests {
         let first = previews.first().cloned().expect("preview");
         let mut second = first.clone();
         second.path = format!("{}-other", first.path);
-        let target = DeviceIdentity::from_device(&first);
+        let target = DeviceIdentity::from(&first);
         assert_eq!(
             reconnect_candidate(&[second.clone(), first.clone()], &target),
             ReconnectCandidate::Exact

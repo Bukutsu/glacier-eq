@@ -60,9 +60,10 @@ use crate::graph::{self, GraphColors, GraphScene};
 use crate::i18n::{LANGUAGES, SYSTEM_LANGUAGE, Translator};
 use crate::online_db;
 use crate::settings::{self, AppSettings};
-use crate::sim_device::{self, SimDevice};
 use crate::theme;
 use crate::updater;
+use glacier_app::sim;
+use glacier_app::sim::SimDevice;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NumField {
@@ -289,7 +290,7 @@ pub(super) struct DawnUiState {
     pub loading: bool,
     pub working: bool,
     pub error: Option<String>,
-    pub snapshot: Option<sim_device::DawnState>,
+    pub snapshot: Option<sim::DawnState>,
     pub volume_draft: Option<i32>,
 }
 
