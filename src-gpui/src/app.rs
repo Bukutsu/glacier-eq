@@ -319,6 +319,25 @@ pub(super) struct UpdateUiState {
     downloaded_path: Option<PathBuf>,
 }
 
+pub(super) struct DevicePanelState {
+    sim_devices: Vec<SimDevice>,
+    real_devices: Vec<SimDevice>,
+    device_paths: Vec<String>,
+    selected_device: Option<String>,
+    last_pushed_peq: Option<PEQData>,
+    firmware_version: Option<String>,
+    section: DeviceSection,
+    chooser_open: bool,
+    choice: Option<String>,
+    preview_select: Entity<SelectState<Vec<SharedString>>>,
+    utility_filter_select: Entity<SelectState<Vec<SharedString>>>,
+    balance_slider: Entity<SliderState>,
+    mic_slider: Entity<SliderState>,
+    filter_response_open: bool,
+    filter_response_freq: bool,
+    filter_response_hover: Option<f32>,
+}
+
 pub(super) struct ProfilesUiState {
     profiles: Vec<StoredProfile>,
     selected_preset: String,
@@ -489,24 +508,9 @@ pub struct GlacierShell {
     graph_hover: Option<(usize, Point<Pixels>)>,
     udev_status: settings::UdevStatus,
     udev_note: Option<String>,
-    sim_devices: Vec<SimDevice>,
-    real_devices: Vec<SimDevice>,
-    device_paths: Vec<String>,
-    selected_device: Option<String>,
+    device_panel: DevicePanelState,
     connection: Connection,
     hardware_busy: bool,
-    last_pushed_peq: Option<PEQData>,
-    firmware_version: Option<String>,
-    device_section: DeviceSection,
-    device_chooser_open: bool,
-    device_choice: Option<String>,
-    preview_select: Entity<SelectState<Vec<SharedString>>>,
-    utility_filter_select: Entity<SelectState<Vec<SharedString>>>,
-    device_balance_slider: Entity<SliderState>,
-    device_mic_slider: Entity<SliderState>,
-    filter_response_open: bool,
-    filter_response_freq: bool,
-    filter_response_hover: Option<f32>,
     controls_ui: ControlsUiState,
     melody_ui: MelodyUiState,
     melody_rename_input: Entity<InputState>,
@@ -1042,28 +1046,30 @@ impl GlacierShell {
             graph_hover: None,
             udev_status: settings::udev_status(),
             udev_note: None,
-            sim_devices,
-            real_devices,
-            device_paths,
-            selected_device,
+            device_panel: DevicePanelState {
+                sim_devices,
+                real_devices,
+                device_paths,
+                selected_device,
+                last_pushed_peq: None,
+                firmware_version: None,
+                section: DeviceSection::Overview,
+                chooser_open: false,
+                choice: None,
+                preview_select,
+                utility_filter_select,
+                balance_slider: device_balance_slider,
+                mic_slider: device_mic_slider,
+                filter_response_open: false,
+                filter_response_freq: false,
+                filter_response_hover: None,
+            },
             connection: Connection {
                 connected: false,
                 generation: 0,
                 reconnecting: None,
             },
             hardware_busy: false,
-            last_pushed_peq: None,
-            firmware_version: None,
-            device_section: DeviceSection::Overview,
-            device_chooser_open: false,
-            device_choice: None,
-            preview_select,
-            utility_filter_select,
-            device_balance_slider,
-            device_mic_slider,
-            filter_response_open: false,
-            filter_response_freq: false,
-            filter_response_hover: None,
             controls_ui: ControlsUiState::default(),
             melody_ui: MelodyUiState::default(),
             melody_rename_input,
@@ -1334,13 +1340,13 @@ impl GlacierShell {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.preview_select,
+            &this.device_panel.preview_select,
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
                     && let Some(index) = simulation_view::preview_index_from_label(
                         label.as_ref(),
-                        &this.sim_devices,
+                        &this.device_panel.sim_devices,
                         &this.translator,
                     )
                 {
@@ -1349,7 +1355,7 @@ impl GlacierShell {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.utility_filter_select,
+            &this.device_panel.utility_filter_select,
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
@@ -1361,7 +1367,7 @@ impl GlacierShell {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.device_balance_slider,
+            &this.device_panel.balance_slider,
             window,
             |this, _, event: &SliderEvent, window, cx| {
                 let real = this.selected_real_device_index().is_some();
@@ -1377,7 +1383,7 @@ impl GlacierShell {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.device_mic_slider,
+            &this.device_panel.mic_slider,
             window,
             |this, _, event: &SliderEvent, window, cx| {
                 let real = this.selected_real_device_index().is_some();
@@ -1893,7 +1899,7 @@ impl GlacierShell {
                 self.close_diagnostics(window, cx);
                 return true;
             }
-            if self.device_chooser_open {
+            if self.device_panel.chooser_open {
                 self.cancel_device_chooser(window, cx);
                 return true;
             }
@@ -1916,7 +1922,7 @@ impl GlacierShell {
             || self.trace_modal_kind.is_some()
             || self.melody_ui.chooser.is_some()
             || self.profiles_panel.import.is_some()
-            || self.device_chooser_open
+            || self.device_panel.chooser_open
             || self.diag_ui.open
             || self.draft_recovery.is_pending()
             || self.hardware_busy
@@ -2532,7 +2538,7 @@ impl GlacierShell {
     fn open_confirm(&mut self, state: ConfirmState, cx: &mut Context<Self>) {
         self.pause_live_apply_for_operation();
         self.confirm_binding = Some(ConfirmBinding {
-            selected_device: self.selected_device.clone(),
+            selected_device: self.device_panel.selected_device.clone(),
             identity: self.selected_real_identity(),
             generation: self.connection.generation,
             connected: self.connection.connected,
@@ -2570,7 +2576,7 @@ impl GlacierShell {
             self.selected_real_identity().as_ref() == Some(identity)
         } else {
             self.selected_real_identity().is_none()
-                && self.selected_device == binding.selected_device
+                && self.device_panel.selected_device == binding.selected_device
                 && self.is_simulated_selected()
         }
     }
@@ -4921,6 +4927,7 @@ impl GlacierShell {
                     )
                 } else if self.connection.connected {
                     let record = self
+                        .device_panel
                         .selected_device
                         .as_deref()
                         .and_then(|path| self.device_record_by_path(path));

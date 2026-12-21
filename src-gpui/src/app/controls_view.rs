@@ -45,9 +45,9 @@ impl GlacierShell {
     ) {
         self.controls_ui = ControlsUiState::default();
         self.melody_ui = MelodyUiState::default();
-        self.filter_response_hover = None;
-        self.filter_response_open = false;
-        self.filter_response_freq = false;
+        self.device_panel.filter_response_hover = None;
+        self.device_panel.filter_response_open = false;
+        self.device_panel.filter_response_freq = false;
         let Some(device) = self.selected_sim_device().cloned() else {
             return;
         };
@@ -337,7 +337,7 @@ impl GlacierShell {
         cx.notify();
         if matches!(self.connection_link(), Some(Link::Sim(_))) {
             if let Some(index) = self.selected_sim_device_index()
-                && let Some(device) = self.sim_devices.get_mut(index)
+                && let Some(device) = self.device_panel.sim_devices.get_mut(index)
             {
                 match device.set_dawn_control(control, value) {
                     Ok(actual) => {
@@ -667,7 +667,7 @@ impl GlacierShell {
                 self.controls_ui.ja11_working = false;
                 return;
             };
-            let result = self.sim_devices.get_mut(index).map_or_else(
+            let result = self.device_panel.sim_devices.get_mut(index).map_or_else(
                 || Err("Simulated device is no longer available".to_string()),
                 |device| device.set_ja11(key, Some(target)),
             );
@@ -1044,7 +1044,8 @@ impl GlacierShell {
             let result = self.selected_sim_device_index().map_or_else(
                 || Err("Simulated device is no longer available".to_string()),
                 |index| {
-                    self.sim_devices
+                    self.device_panel
+                        .sim_devices
                         .get_mut(index)
                         .ok_or_else(|| "Simulated device is no longer available".to_string())
                         .and_then(|device| device.cayin_control(control, Some(target)))

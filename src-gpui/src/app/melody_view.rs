@@ -30,9 +30,9 @@ impl GlacierShell {
     pub(super) fn reset_controls_ui(&mut self) {
         self.controls_ui = ControlsUiState::default();
         self.melody_ui = MelodyUiState::default();
-        self.filter_response_hover = None;
-        self.filter_response_open = false;
-        self.filter_response_freq = false;
+        self.device_panel.filter_response_hover = None;
+        self.device_panel.filter_response_open = false;
+        self.device_panel.filter_response_freq = false;
     }
 
     pub(super) fn melody_editor_name(&self, slot: u8) -> SharedString {
@@ -108,7 +108,7 @@ impl GlacierShell {
         }
         let index = self.selected_sim_device_index();
         let names = index
-            .and_then(|index| self.sim_devices.get_mut(index))
+            .and_then(|index| self.device_panel.sim_devices.get_mut(index))
             .map(|device| {
                 let mut selected = BTreeMap::new();
                 for slot in &slots {
@@ -218,7 +218,7 @@ impl GlacierShell {
         self.melody_ui.error = None;
         self.melody_ui.switching = true;
         self.melody_ui.bank = None;
-        self.last_pushed_peq = None;
+        self.device_panel.last_pushed_peq = None;
         let is_melody = device.controls == Some(glacier_core::device::Controls::Melody);
         let generation = self.connection.generation;
         let expected_revision = self.editor_revision;
@@ -261,6 +261,7 @@ impl GlacierShell {
         };
         let result = (|| -> Result<(PEQData, Vec<String>), String> {
             let device = self
+                .device_panel
                 .sim_devices
                 .get_mut(index)
                 .ok_or_else(|| "Simulated device is no longer available".to_string())?;
@@ -303,7 +304,7 @@ impl GlacierShell {
         } else {
             self.connection.connected
                 && self.connection.generation == generation
-                && self.selected_device.as_deref() == Some(path)
+                && self.device_panel.selected_device.as_deref() == Some(path)
         };
         if !current {
             return;
@@ -313,7 +314,7 @@ impl GlacierShell {
             Ok((raw, warnings)) => {
                 if self.editor_revision != expected_revision {
                     self.melody_ui.bank = None;
-                    self.last_pushed_peq = None;
+                    self.device_panel.last_pushed_peq = None;
                     cx.notify();
                     return;
                 }
@@ -322,7 +323,7 @@ impl GlacierShell {
                 self.push_undo_snapshot();
                 self.peq = normalized.clone();
                 self.editor_clean_peq = normalized.clone();
-                self.last_pushed_peq = Some(normalized);
+                self.device_panel.last_pushed_peq = Some(normalized);
                 self.profiles_panel.selected_preset = self.melody_editor_name(slot).to_string();
                 self.active_band = self
                     .peq
@@ -456,7 +457,7 @@ impl GlacierShell {
         self.melody_ui.bank = None;
         self.melody_ui.switching = false;
         self.melody_ui.error = None;
-        self.last_pushed_peq = None;
+        self.device_panel.last_pushed_peq = None;
         let Some(device) = self.selected_sim_device().cloned() else {
             return;
         };
@@ -506,7 +507,7 @@ impl GlacierShell {
         let Some(index) = self.selected_sim_device_index() else {
             return;
         };
-        if let Some(device) = self.sim_devices.get_mut(index) {
+        if let Some(device) = self.device_panel.sim_devices.get_mut(index) {
             match device.melody_preset(Some(preset)) {
                 Ok(actual) => {
                     self.melody_ui.preset = Some(actual as u8);
@@ -540,7 +541,7 @@ impl GlacierShell {
         if slots.len() <= 1 {
             return;
         }
-        let Some(path) = self.selected_device.clone() else {
+        let Some(path) = self.device_panel.selected_device.clone() else {
             return;
         };
         let is_melody = device.controls == Some(glacier_core::device::Controls::Melody);
@@ -791,7 +792,7 @@ impl GlacierShell {
             self.melody_ui.rename_busy = false;
             return;
         };
-        let result = self.sim_devices.get_mut(index).map_or_else(
+        let result = self.device_panel.sim_devices.get_mut(index).map_or_else(
             || Err("Simulated device is no longer available".to_string()),
             |device| device.melody_name(slot, Some(name.clone())),
         );

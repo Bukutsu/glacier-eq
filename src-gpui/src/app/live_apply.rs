@@ -28,7 +28,8 @@ impl GlacierShell {
     }
 
     pub(super) fn unsaved_on_dac(&self) -> bool {
-        self.last_pushed_peq
+        self.device_panel
+            .last_pushed_peq
             .as_ref()
             .map_or_else(|| self.is_dirty(), |pushed| *pushed != self.peq)
     }
@@ -102,7 +103,7 @@ impl GlacierShell {
         if self.live_apply_active_scope().is_some() {
             Some(self.peq.clone())
         } else {
-            self.last_pushed_peq.clone()
+            self.device_panel.last_pushed_peq.clone()
         }
     }
 
@@ -111,6 +112,7 @@ impl GlacierShell {
             return false;
         }
         let Some(record) = self
+            .device_panel
             .selected_device
             .as_deref()
             .and_then(|path| self.device_record_by_path(path))
@@ -234,7 +236,7 @@ impl GlacierShell {
             }
             return;
         };
-        if let Some(device) = self.sim_devices.get_mut(index) {
+        if let Some(device) = self.device_panel.sim_devices.get_mut(index) {
             device.live_apply(&bypassed);
         }
         self.compare_starting = false;
@@ -289,7 +291,7 @@ impl GlacierShell {
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
-            && let Some(device) = self.sim_devices.get_mut(index)
+            && let Some(device) = self.device_panel.sim_devices.get_mut(index)
         {
             device.live_apply(&restore);
         }
@@ -364,7 +366,7 @@ impl GlacierShell {
             self.live_apply_running = false;
             return;
         };
-        let result = if let Some(device) = self.sim_devices.get_mut(index) {
+        let result = if let Some(device) = self.device_panel.sim_devices.get_mut(index) {
             Ok((device.live_apply(&peq), Vec::new()))
         } else {
             Err("Simulated device is no longer available".to_string())
@@ -579,7 +581,7 @@ impl GlacierShell {
                     );
                 }
                 let normalized = self.normalize_active_peq(&outcome.committed);
-                self.last_pushed_peq = Some(normalized.clone());
+                self.device_panel.last_pushed_peq = Some(normalized.clone());
                 self.live_apply_diverged = false;
                 if self.peq == snapshot {
                     if self.peq != normalized {

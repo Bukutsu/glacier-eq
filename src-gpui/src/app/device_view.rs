@@ -92,7 +92,7 @@ impl GlacierShell {
         ];
         let mut nav = h_flex().w_full().flex_none().items_center().gap(px(4.));
         for (index, (section, label, icon)) in sections.into_iter().enumerate() {
-            let active = self.device_section == section;
+            let active = self.device_panel.section == section;
             let color = if active {
                 design::text()
             } else {
@@ -107,7 +107,7 @@ impl GlacierShell {
                     .rounded(px(6.))
                     .accessibility_label(label.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.device_section = section;
+                        this.device_panel.section = section;
                         cx.notify();
                     }))
                     .child(
@@ -154,7 +154,7 @@ impl GlacierShell {
         ];
         let mut nav = v_flex().w(px(184.)).flex_none().gap(px(4.));
         for (index, (section, label, icon)) in sections.into_iter().enumerate() {
-            let active = self.device_section == section;
+            let active = self.device_panel.section == section;
             let color = if active {
                 design::text()
             } else {
@@ -171,7 +171,7 @@ impl GlacierShell {
                     .rounded(px(6.))
                     .accessibility_label(label.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.device_section = section;
+                        this.device_panel.section = section;
                         cx.notify();
                     }))
                     .child(
@@ -439,7 +439,7 @@ impl GlacierShell {
 
     fn device_section_title(&self) -> SharedString {
         if self.connection.connected {
-            match self.device_section {
+            match self.device_panel.section {
                 DeviceSection::Overview => self.t("device:deviceView.specifications"),
                 DeviceSection::Controls => self.t("device:deviceView.soundControls"),
                 DeviceSection::Maintenance => self.t("device:deviceView.resetMaintenance"),
@@ -464,7 +464,7 @@ impl GlacierShell {
             content = content.child(self.render_protocol_preview(cx));
         }
         let section = if self.connection.connected {
-            self.device_section
+            self.device_panel.section
         } else {
             DeviceSection::Overview
         };
@@ -571,7 +571,7 @@ impl GlacierShell {
             }
         }
         if self.connection.connected {
-            if let Some(firmware) = &self.firmware_version {
+            if let Some(firmware) = &self.device_panel.firmware_version {
                 rows.push((
                     self.t("device:deviceView.firmware").to_string(),
                     firmware.clone(),

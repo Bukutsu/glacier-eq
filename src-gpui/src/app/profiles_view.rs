@@ -1412,7 +1412,7 @@ impl GlacierShell {
         let Some(index) = self.selected_sim_device_index() else {
             return;
         };
-        let result = if let Some(device) = self.sim_devices.get_mut(index) {
+        let result = if let Some(device) = self.device_panel.sim_devices.get_mut(index) {
             Ok((device.live_apply(&data), Vec::new()))
         } else {
             Err("Simulated device is no longer available".to_string())
@@ -1435,7 +1435,7 @@ impl GlacierShell {
                     self.push_undo_snapshot();
                     self.peq = committed.clone();
                     self.editor_clean_peq = committed.clone();
-                    self.last_pushed_peq = Some(committed);
+                    self.device_panel.last_pushed_peq = Some(committed);
                     self.profiles_panel.selected_preset = name;
                     self.active_band = self
                         .peq
