@@ -1832,7 +1832,7 @@ impl GlacierShell {
                 return true;
             }
             if self.rename_from.is_some() {
-                self.cancel_rename_dialog(cx);
+                self.cancel_rename_dialog(window, cx);
                 return true;
             }
             if self.melody_ui.rename_slot.is_some() {
@@ -6637,7 +6637,6 @@ impl Render for GlacierShell {
             .child(self.render_device_chooser(cx))
             .child(self.render_bank_chooser_modal(cx))
             .child(self.render_profile_import_dialog(cx))
-            .child(self.render_profile_rename_dialog(cx))
             .child(self.render_confirm_dialog(cx))
     }
 }

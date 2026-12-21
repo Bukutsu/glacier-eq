@@ -354,12 +354,38 @@ impl GlacierShell {
         self.rename_input.update(cx, |input, cx| {
             input.set_value(name, window, cx);
         });
+        let title = self.t("library:profilesView.renameProfile");
+        let weak = cx.entity().downgrade();
+        let weak_for_close = weak.clone();
+        {
+            let app = cx.borrow_mut();
+            window.open_dialog(app, move |dialog, _, cx| {
+                let body = weak
+                    .update(cx, |this, cx| this.render_profile_rename_body(cx))
+                    .unwrap_or_else(|_| div().into_any_element());
+                let weak_close = weak_for_close.clone();
+                dialog
+                    .title(title.clone())
+                    .centered()
+                    .w(px(480.))
+                    .child(body)
+                    .on_close(move |_, _, cx| {
+                        let _ = weak_close.update(cx, |this, cx| {
+                            this.rename_from = None;
+                            cx.notify();
+                        });
+                    })
+            });
+        }
         cx.notify();
     }
 
-    pub(super) fn cancel_rename_dialog(&mut self, cx: &mut Context<Self>) {
-        self.rename_from = None;
-        cx.notify();
+    pub(super) fn cancel_rename_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.rename_from.is_some() {
+            self.rename_from = None;
+            window.close_dialog(cx.borrow_mut());
+            cx.notify();
+        }
     }
 
     fn can_rename(&self, cx: &Context<Self>) -> bool {
@@ -408,6 +434,7 @@ impl GlacierShell {
             cx,
         );
         self.rename_from = None;
+        window.close_dialog(cx.borrow_mut());
         self.reload_profiles(cx);
         if profile_identity_key(&self.selected_preset) == old_key {
             let canonical = self
@@ -418,7 +445,6 @@ impl GlacierShell {
                 .unwrap_or(to.clone());
             self.selected_preset = canonical;
         }
-        let _ = window;
         cx.notify();
     }
 
@@ -2596,12 +2622,10 @@ impl GlacierShell {
         card.child(footer)
     }
 
-    pub(super) fn render_profile_rename_dialog(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_profile_rename_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(from) = self.rename_from.clone() else {
             return div().into_any_element();
         };
-        let title = self.t("library:profilesView.renameProfile");
-        let close_label = self.tr_args("shell:actions.close", &[("title", &title)]);
         let target = self.rename_name_value(cx);
         let target_trimmed = target.trim();
         let reserved = is_reserved_profile_name(target_trimmed);
@@ -2699,8 +2723,8 @@ impl GlacierShell {
                         .px(px(12.))
                         .rounded(px(6.))
                         .accessibility_label(cancel_label.clone())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.cancel_rename_dialog(cx);
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.cancel_rename_dialog(window, cx);
                         }))
                         .child(cancel_label),
                 )
@@ -2718,77 +2742,6 @@ impl GlacierShell {
                         .child(rename_label),
                 ),
         );
-        div()
-            .id("rename-backdrop")
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000073))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.cancel_rename_dialog(cx)),
-            )
-            .child(
-                v_flex()
-                    .focus_trap("rename-modal", &self.rename_focus)
-                    .role(Role::Dialog)
-                    .aria_label(title.clone())
-                    .w(px(480.))
-                    .max_w(px(480.))
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(design::border())
-                    .bg(design::popover())
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(16.))
-                            .pt(px(24.))
-                            .pb(px(12.))
-                            .px(px(24.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_BODY))
-                                    .font_semibold()
-                                    .line_height(relative(1.4))
-                                    .text_color(design::text())
-                                    .child(title),
-                            )
-                            .child(
-                                Button::new("rename-close")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .w(px(36.))
-                                    .p(px(0.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(close_label)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.cancel_rename_dialog(cx);
-                                    }))
-                                    .child(
-                                        Icon::new(AssetIcon::X)
-                                            .with_size(px(16.))
-                                            .text_color(design::muted()),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        design::v_scroll("rename-profile-scroll")
-                            .flex_1()
-                            .min_h(px(0.))
-                            .child(body),
-                    ),
-            )
-            .into_any_element()
+        body.into_any_element()
     }
 }
