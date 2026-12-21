@@ -221,22 +221,22 @@ impl GlacierShell {
     }
 
     fn remove_measurement_trace(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let was_selected = self.tuning_measurement_id.as_deref() == Some(id);
+        let was_selected = self.tuning.measurement_id.as_deref() == Some(id);
         let reference_id = self
             .tuning_reference_measurement()
             .map(|reference| reference.id.clone());
         self.tuning_measurements.retain(|trace| trace.id != id);
         self.visible_measurement_ids.retain(|item| item != id);
-        if self.tuning_reference_measurement_id.as_deref() == Some(id) {
-            self.tuning_reference_measurement_id = None;
-            if !self.tuning_target_id.is_empty() {
-                self.active_target_ids = vec![self.tuning_target_id.clone()];
+        if self.tuning.reference_measurement_id.as_deref() == Some(id) {
+            self.tuning.reference_measurement_id = None;
+            if !self.tuning.target_id.is_empty() {
+                self.active_target_ids = vec![self.tuning.target_id.clone()];
             }
         }
         if was_selected {
             let adoptable =
                 |measurement: &&TraceData| Some(measurement.id.as_str()) != reference_id.as_deref();
-            self.tuning_measurement_id = self
+            self.tuning.measurement_id = self
                 .tuning_measurements
                 .iter()
                 .filter(|measurement| adoptable(measurement))
@@ -250,7 +250,8 @@ impl GlacierShell {
         }
         let items = tuning_view::measurement_select_items(&self.tuning_measurements);
         let selected = self
-            .tuning_measurement_id
+            .tuning
+            .measurement_id
             .as_ref()
             .and_then(|selected_id| {
                 self.tuning_measurements
@@ -259,7 +260,7 @@ impl GlacierShell {
             })
             .map(|position| items[position].clone())
             .unwrap_or_default();
-        self.tuning_measurement_select.update(cx, |select, cx| {
+        self.tuning.measurement_select.update(cx, |select, cx| {
             select.set_items(items, window, cx);
             if !selected.is_empty() {
                 select.set_selected_value(&selected, window, cx);
@@ -273,10 +274,10 @@ impl GlacierShell {
     fn remove_custom_target(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.builtin_targets.retain(|target| target.id != id);
         self.active_target_ids.retain(|item| item != id);
-        if self.tuning_target_id == id {
+        if self.tuning.target_id == id {
             // Adopt the first surviving active target, else the first
             // remaining target, so plotted and generated curves agree.
-            self.tuning_target_id = self
+            self.tuning.target_id = self
                 .builtin_targets
                 .iter()
                 .find(|target| self.active_target_ids.contains(&target.id))
@@ -286,9 +287,9 @@ impl GlacierShell {
         }
         if self.active_target_ids.is_empty()
             && self.tuning_reference_measurement().is_none()
-            && !self.tuning_target_id.is_empty()
+            && !self.tuning.target_id.is_empty()
         {
-            self.active_target_ids = vec![self.tuning_target_id.clone()];
+            self.active_target_ids = vec![self.tuning.target_id.clone()];
         }
         self.sync_tuning_target_select(window, cx);
         self.persist_traces_or_toast(cx);

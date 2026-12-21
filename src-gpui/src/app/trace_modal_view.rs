@@ -421,11 +421,11 @@ impl GlacierShell {
         self.visible_measurement_ids.push(id.clone());
         let items = tuning_view::measurement_select_items(&self.tuning_measurements);
         let selected = items.last().cloned().unwrap_or_default();
-        self.tuning_measurement_select.update(cx, |select, cx| {
+        self.tuning.measurement_select.update(cx, |select, cx| {
             select.set_items(items, window, cx);
             select.set_selected_value(&selected, window, cx);
         });
-        self.tuning_measurement_id = Some(id);
+        self.tuning.measurement_id = Some(id);
         self.sync_tuning_target_select(window, cx);
         self.persist_traces()
             .map_err(AddMeasurementError::Unsaved)?;

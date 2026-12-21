@@ -319,6 +319,29 @@ pub(super) struct UpdateUiState {
     downloaded_path: Option<PathBuf>,
 }
 
+pub(super) struct TuningUiState {
+    measurement_id: Option<String>,
+    reference_measurement_id: Option<String>,
+    warnings: Vec<String>,
+    error: Option<String>,
+    target_id: String,
+    bands: usize,
+    request_seq: u64,
+    optimizing: bool,
+    next_measurement_id: u64,
+    next_target_id: u64,
+    steps: usize,
+    smooth: String,
+    fs: usize,
+    advanced_open: bool,
+    measurement_select: Entity<SelectState<Vec<SharedString>>>,
+    target_select: Entity<SelectState<Vec<SharedString>>>,
+    smooth_select: Entity<SelectState<Vec<SharedString>>>,
+    steps_select: Entity<SelectState<Vec<SharedString>>>,
+    fs_select: Entity<SelectState<Vec<SharedString>>>,
+    bands_input: Entity<InputState>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct ControlsUiState {
     pub dawn: DawnUiState,
@@ -493,26 +516,7 @@ pub struct GlacierShell {
     trace_search_seq: u64,
     pub(super) online: OnlineUiState,
     trace_error: Option<SharedString>,
-    tuning_measurement_id: Option<String>,
-    tuning_reference_measurement_id: Option<String>,
-    tuning_warnings: Vec<String>,
-    tuning_error: Option<String>,
-    tuning_target_id: String,
-    tuning_bands: usize,
-    tuning_request_seq: u64,
-    tuning_optimizing: bool,
-    next_measurement_id: u64,
-    next_target_id: u64,
-    tuning_steps: usize,
-    tuning_smooth: String,
-    tuning_fs: usize,
-    tuning_advanced_open: bool,
-    tuning_measurement_select: Entity<SelectState<Vec<SharedString>>>,
-    tuning_target_select: Entity<SelectState<Vec<SharedString>>>,
-    tuning_smooth_select: Entity<SelectState<Vec<SharedString>>>,
-    tuning_steps_select: Entity<SelectState<Vec<SharedString>>>,
-    tuning_fs_select: Entity<SelectState<Vec<SharedString>>>,
-    tuning_bands_input: Entity<InputState>,
+    tuning: TuningUiState,
     profile_search_input: Entity<InputState>,
     profile_name_input: Entity<InputState>,
     profile_import: Option<ProfileImportState>,
@@ -592,10 +596,10 @@ pub struct GlacierShell {
 impl GlacierShell {
     pub(super) fn fresh_measurement_id(&mut self) -> String {
         loop {
-            let id = format!("measurement:{}", self.next_measurement_id);
-            self.next_measurement_id = self.next_measurement_id.wrapping_add(1);
-            if self.next_measurement_id == 0 {
-                self.next_measurement_id = 1;
+            let id = format!("measurement:{}", self.tuning.next_measurement_id);
+            self.tuning.next_measurement_id = self.tuning.next_measurement_id.wrapping_add(1);
+            if self.tuning.next_measurement_id == 0 {
+                self.tuning.next_measurement_id = 1;
             }
             if !self
                 .tuning_measurements
@@ -609,10 +613,10 @@ impl GlacierShell {
 
     pub(super) fn fresh_target_id(&mut self) -> String {
         loop {
-            let id = format!("custom-target:{}", self.next_target_id);
-            self.next_target_id = self.next_target_id.wrapping_add(1);
-            if self.next_target_id == 0 {
-                self.next_target_id = 1;
+            let id = format!("custom-target:{}", self.tuning.next_target_id);
+            self.tuning.next_target_id = self.tuning.next_target_id.wrapping_add(1);
+            if self.tuning.next_target_id == 0 {
+                self.tuning.next_target_id = 1;
             }
             if !self.builtin_targets.iter().any(|target| target.id == id) {
                 return id;
@@ -1075,26 +1079,28 @@ impl GlacierShell {
             trace_search_seq: 0,
             online: OnlineUiState::new(),
             trace_error: None,
-            tuning_measurement_id: tuning_measurement_id.clone(),
-            tuning_reference_measurement_id: None,
-            tuning_warnings: Vec::new(),
-            tuning_error: None,
-            tuning_target_id,
-            tuning_bands: 10,
-            tuning_request_seq: 0,
-            tuning_optimizing: false,
-            next_measurement_id,
-            next_target_id,
-            tuning_steps: 2000,
-            tuning_smooth: "IE".to_string(),
-            tuning_fs: 96_000,
-            tuning_advanced_open: false,
-            tuning_measurement_select,
-            tuning_target_select,
-            tuning_smooth_select,
-            tuning_steps_select,
-            tuning_fs_select,
-            tuning_bands_input,
+            tuning: TuningUiState {
+                measurement_id: tuning_measurement_id.clone(),
+                reference_measurement_id: None,
+                warnings: Vec::new(),
+                error: None,
+                target_id: tuning_target_id,
+                bands: 10,
+                request_seq: 0,
+                optimizing: false,
+                next_measurement_id,
+                next_target_id,
+                steps: 2000,
+                smooth: "IE".to_string(),
+                fs: 96_000,
+                advanced_open: false,
+                measurement_select: tuning_measurement_select,
+                target_select: tuning_target_select,
+                smooth_select: tuning_smooth_select,
+                steps_select: tuning_steps_select,
+                fs_select: tuning_fs_select,
+                bands_input: tuning_bands_input,
+            },
             profiles,
             selected_preset,
             editor_clean_peq,
@@ -1626,7 +1632,7 @@ impl GlacierShell {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.tuning_measurement_select,
+            &this.tuning.measurement_select,
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
@@ -1635,11 +1641,11 @@ impl GlacierShell {
                         &this.tuning_measurements,
                     )
                 {
-                    this.tuning_measurement_id = Some(id.clone());
-                    if this.tuning_reference_measurement_id.as_deref() == Some(id.as_str()) {
-                        this.tuning_reference_measurement_id = None;
-                        if !this.tuning_target_id.is_empty() {
-                            this.active_target_ids = vec![this.tuning_target_id.clone()];
+                    this.tuning.measurement_id = Some(id.clone());
+                    if this.tuning.reference_measurement_id.as_deref() == Some(id.as_str()) {
+                        this.tuning.reference_measurement_id = None;
+                        if !this.tuning.target_id.is_empty() {
+                            this.active_target_ids = vec![this.tuning.target_id.clone()];
                         }
                     }
                     let mut visible = vec![id];
@@ -1655,7 +1661,7 @@ impl GlacierShell {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.tuning_target_select,
+            &this.tuning.target_select,
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event {
@@ -1666,10 +1672,10 @@ impl GlacierShell {
                         .cloned()
                     {
                         if is_measurement {
-                            this.tuning_reference_measurement_id = Some(id);
+                            this.tuning.reference_measurement_id = Some(id);
                             this.active_target_ids.clear();
                             let mut visible = Vec::new();
-                            if let Some(measurement_id) = &this.tuning_measurement_id {
+                            if let Some(measurement_id) = &this.tuning.measurement_id {
                                 visible.push(measurement_id.clone());
                             }
                             if let Some(reference) = this.tuning_reference_measurement()
@@ -1679,10 +1685,10 @@ impl GlacierShell {
                             }
                             this.visible_measurement_ids = visible;
                         } else {
-                            this.tuning_reference_measurement_id = None;
-                            this.tuning_target_id = id.clone();
+                            this.tuning.reference_measurement_id = None;
+                            this.tuning.target_id = id.clone();
                             this.active_target_ids = vec![id];
-                            if let Some(measurement_id) = &this.tuning_measurement_id {
+                            if let Some(measurement_id) = &this.tuning.measurement_id {
                                 this.visible_measurement_ids = vec![measurement_id.clone()];
                             }
                         }
@@ -1694,64 +1700,64 @@ impl GlacierShell {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.tuning_smooth_select,
+            &this.tuning.smooth_select,
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
                     && let Some(value) =
                         tuning_view::smooth_from_label(label.as_ref(), &this.translator)
                 {
-                    this.tuning_smooth = value.to_string();
+                    this.tuning.smooth = value.to_string();
                     this.invalidate_tuning_request();
                     cx.notify();
                 }
             },
         ));
         subscriptions.push(cx.subscribe(
-            &this.tuning_steps_select,
+            &this.tuning.steps_select,
             |this, _, event: &SelectEvent<Vec<SharedString>>, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
                     && let Some(value) =
                         tuning_view::steps_from_label(label.as_ref(), &this.translator)
                 {
-                    this.tuning_steps = value;
+                    this.tuning.steps = value;
                     this.invalidate_tuning_request();
                     cx.notify();
                 }
             },
         ));
         subscriptions.push(cx.subscribe(
-            &this.tuning_fs_select,
+            &this.tuning.fs_select,
             |this, _, event: &SelectEvent<Vec<SharedString>>, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
                     && let Some(value) =
                         tuning_view::fs_from_label(label.as_ref(), &this.translator)
                 {
-                    this.tuning_fs = value;
+                    this.tuning.fs = value;
                     this.invalidate_tuning_request();
                     cx.notify();
                 }
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.tuning_bands_input,
+            &this.tuning.bands_input,
             window,
             |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
-                    let value = this.tuning_bands_input.read(cx).value();
+                    let value = this.tuning.bands_input.read(cx).value();
                     if let Ok(parsed) = value.trim().parse::<usize>() {
                         let max_bands = this.active_caps().num_bands.max(1);
                         let clamped = parsed.clamp(1, max_bands);
-                        if clamped != this.tuning_bands {
-                            this.tuning_bands = clamped;
+                        if clamped != this.tuning.bands {
+                            this.tuning.bands = clamped;
                             this.invalidate_tuning_request();
                         }
                         cx.notify();
                     }
                 }
                 InputEvent::Blur | InputEvent::PressEnter { .. } => {
-                    let value = this.tuning_bands.to_string();
-                    this.tuning_bands_input.update(cx, |input, cx| {
+                    let value = this.tuning.bands.to_string();
+                    this.tuning.bands_input.update(cx, |input, cx| {
                         input.set_value(value, window, cx);
                     });
                 }
@@ -1824,7 +1830,7 @@ impl GlacierShell {
             &self.curves_search_input,
             &self.diag_ui.search_input,
             &self.trace_search_input,
-            &self.tuning_bands_input,
+            &self.tuning.bands_input,
         ]
         .iter()
         .any(|input| input.read(cx).focus_handle(cx) == focused)
@@ -1894,7 +1900,7 @@ impl GlacierShell {
             || self.diag_ui.open
             || self.draft_recovery.is_pending()
             || self.hardware_busy
-            || self.tuning_optimizing
+            || self.tuning.optimizing
         {
             return false;
         }
@@ -2102,14 +2108,14 @@ impl GlacierShell {
         }
         self.sync_tuning_target_select(window, cx);
         let smooth_items = tuning_view::smooth_select_items(&self.translator);
-        let smooth_label = tuning_view::smooth_label(&self.tuning_smooth, &self.translator);
-        self.tuning_smooth_select.update(cx, |select, cx| {
+        let smooth_label = tuning_view::smooth_label(&self.tuning.smooth, &self.translator);
+        self.tuning.smooth_select.update(cx, |select, cx| {
             select.set_items(smooth_items, window, cx);
             select.set_selected_value(&smooth_label, window, cx);
         });
         let steps_items = tuning_view::steps_select_items(&self.translator);
-        let steps_label = tuning_view::steps_label(self.tuning_steps, &self.translator);
-        self.tuning_steps_select.update(cx, |select, cx| {
+        let steps_label = tuning_view::steps_label(self.tuning.steps, &self.translator);
+        self.tuning.steps_select.update(cx, |select, cx| {
             select.set_items(steps_items, window, cx);
             select.set_selected_value(&steps_label, window, cx);
         });
@@ -2117,8 +2123,8 @@ impl GlacierShell {
             &self.translator,
             self.active_caps().dsp_sample_rate as usize,
         );
-        let fs_label = tuning_view::fs_label(self.tuning_fs, &self.translator);
-        self.tuning_fs_select.update(cx, |select, cx| {
+        let fs_label = tuning_view::fs_label(self.tuning.fs, &self.translator);
+        self.tuning.fs_select.update(cx, |select, cx| {
             select.set_items(fs_items, window, cx);
             select.set_selected_value(&fs_label, window, cx);
         });
@@ -2167,11 +2173,11 @@ impl GlacierShell {
                 self.active_tab = ActiveTab::Tuning;
                 if self.tuning_reference_measurement().is_some() {
                     self.active_target_ids.clear();
-                } else if !self.tuning_target_id.is_empty() {
-                    self.active_target_ids = vec![self.tuning_target_id.clone()];
+                } else if !self.tuning.target_id.is_empty() {
+                    self.active_target_ids = vec![self.tuning.target_id.clone()];
                 }
                 let mut visible = Vec::new();
-                if let Some(id) = &self.tuning_measurement_id {
+                if let Some(id) = &self.tuning.measurement_id {
                     visible.push(id.clone());
                 }
                 if let Some(reference) = self.tuning_reference_measurement()
@@ -2206,7 +2212,7 @@ impl GlacierShell {
     pub(super) fn persist_traces(&mut self) -> Result<(), String> {
         // Every persisted library mutation supersedes an in-flight AutoEQ
         // run (TS invalidates on measurements/targets/active changes).
-        self.tuning_request_seq = self.tuning_request_seq.wrapping_add(1);
+        self.tuning.request_seq = self.tuning.request_seq.wrapping_add(1);
         if self.traces_save_blocked {
             return Err("the damaged original has no backup and was kept".to_string());
         }
