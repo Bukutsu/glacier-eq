@@ -60,18 +60,18 @@ impl GlacierShell {
     }
 
     pub(super) fn close_diagnostics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.diagnostics_open {
-            self.diagnostics_open = false;
+        if self.diag_ui.open {
+            self.diag_ui.open = false;
             window.close_dialog(cx.borrow_mut());
             cx.notify();
         }
     }
 
     pub(super) fn open_diagnostics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.diagnostics_open {
+        if self.diag_ui.open {
             return;
         }
-        self.diagnostics_open = true;
+        self.diag_ui.open = true;
         let title = self.t("shell:navigation.diagnostics");
         let weak = cx.entity().downgrade();
         let weak_for_close = weak.clone();
@@ -89,7 +89,7 @@ impl GlacierShell {
                     .child(div().h(px(540.)).child(body))
                     .on_close(move |_, _, cx| {
                         let _ = weak_close.update(cx, |this, cx| {
-                            this.diagnostics_open = false;
+                            this.diag_ui.open = false;
                             cx.notify();
                         });
                     })
@@ -109,7 +109,8 @@ impl GlacierShell {
         let foreground = design::text();
         let events = diagnostics::snapshot();
         let query = self
-            .diag_search_input
+            .diag_ui
+            .search_input
             .read(cx)
             .value()
             .trim()
@@ -119,7 +120,7 @@ impl GlacierShell {
         let info_count = events.iter().filter(|e| e.level == Level::Info).count();
         let filtered: Vec<&diagnostics::Event> = events
             .iter()
-            .filter(|event| self.diag_filter.matches(event.level))
+            .filter(|event| self.diag_ui.filter.matches(event.level))
             .filter(|event| {
                 query.is_empty()
                     || crate::online_db::fuzzy_match(&query, &event.message)
@@ -182,7 +183,7 @@ impl GlacierShell {
                 DiagFilter::Info => "editor:diagnostics.levels.Info",
             };
             let label = self.t(level_key);
-            let active = self.diag_filter == filter;
+            let active = self.diag_ui.filter == filter;
             severity_group = severity_group.child(
                 Button::new(("diag-level", index))
                     .ghost()
@@ -197,7 +198,7 @@ impl GlacierShell {
                     .selected(active)
                     .accessibility_label(label.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.diag_filter = filter;
+                        this.diag_ui.filter = filter;
                         cx.notify();
                     }))
                     .child(
@@ -220,7 +221,7 @@ impl GlacierShell {
             .border_color(design::input_border())
             .bg(design::field())
             .child(
-                Input::new(&self.diag_search_input)
+                Input::new(&self.diag_ui.search_input)
                     .aria_label(search_aria)
                     .appearance(false)
                     .bordered(false)
@@ -247,7 +248,7 @@ impl GlacierShell {
             .flex()
             .flex_col()
             .overflow_y_scroll()
-            .track_scroll(&self.diag_log_scroll);
+            .track_scroll(&self.diag_ui.log_scroll);
         if filtered.is_empty() {
             let empty_text = if events.is_empty() {
                 self.t("editor:diagnostics.empty")
@@ -327,7 +328,7 @@ impl GlacierShell {
             .border_color(design::border())
             .bg(design::card())
             .child(log_scroll)
-            .vertical_scrollbar(&self.diag_log_scroll);
+            .vertical_scrollbar(&self.diag_ui.log_scroll);
 
         let count_label = self.tr_args(
             "editor:diagnostics.eventCount",
@@ -355,14 +356,14 @@ impl GlacierShell {
                             .child(
                                 Switch::new("diag-follow")
                                     .with_size(Size::Small)
-                                    .checked(self.diag_follow)
+                                    .checked(self.diag_ui.follow)
                                     .accessibility_label(self.t("editor:diagnostics.follow"))
                                     .on_click(cx.listener(|this, next, _, _| {
-                                        this.diag_follow = *next;
-                                        if this.diag_follow {
-                                            this.diag_seen_events =
+                                        this.diag_ui.follow = *next;
+                                        if this.diag_ui.follow {
+                                            this.diag_ui.seen_events =
                                                 crate::diagnostics::snapshot().len();
-                                            this.diag_log_scroll.scroll_to_bottom();
+                                            this.diag_ui.log_scroll.scroll_to_bottom();
                                         }
                                     })),
                             )
@@ -382,9 +383,9 @@ impl GlacierShell {
                             .accessibility_label(self.t("editor:diagnostics.jumpLatest"))
                             .tooltip(self.t("editor:diagnostics.jumpLatest"))
                             .on_click(cx.listener(|this, _, _, _| {
-                                this.diag_follow = true;
-                                this.diag_seen_events = crate::diagnostics::snapshot().len();
-                                this.diag_log_scroll.scroll_to_bottom();
+                                this.diag_ui.follow = true;
+                                this.diag_ui.seen_events = crate::diagnostics::snapshot().len();
+                                this.diag_ui.log_scroll.scroll_to_bottom();
                             }))
                             .child(
                                 Icon::new(AssetIcon::ArrowDownToLine)

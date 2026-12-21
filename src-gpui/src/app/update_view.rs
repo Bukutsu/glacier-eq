@@ -7,16 +7,16 @@ use super::*;
 
 impl GlacierShell {
     pub(super) fn check_update_on_launch(&mut self, cx: &mut Context<Self>) {
-        if self.update_support.supported {
+        if self.update_ui.support.supported {
             self.start_update_check(true, cx);
         }
     }
 
     pub(super) fn start_update_check(&mut self, announce: bool, cx: &mut Context<Self>) {
-        if !self.update_support.supported {
+        if !self.update_ui.support.supported {
             return;
         }
-        match self.update_state {
+        match self.update_ui.state {
             updater::UpdateState::Checking
             | updater::UpdateState::Available
             | updater::UpdateState::Downloading { .. }
@@ -24,10 +24,10 @@ impl GlacierShell {
             | updater::UpdateState::Restarting { .. } => return,
             _ => {}
         }
-        let Some(kind) = self.update_support.kind else {
+        let Some(kind) = self.update_ui.support.kind else {
             return;
         };
-        self.update_state = updater::UpdateState::Checking;
+        self.update_ui.state = updater::UpdateState::Checking;
         cx.notify();
         self.spawn_background_task(
             cx,
@@ -36,8 +36,8 @@ impl GlacierShell {
                 match result {
                     Ok(Some(update)) => {
                         let version = update.version.clone();
-                        this.update_available = Some(update);
-                        this.update_state = updater::UpdateState::Available;
+                        this.update_ui.available = Some(update);
+                        this.update_ui.state = updater::UpdateState::Available;
                         if announce {
                             let message = this.tr_args(
                                 "settings:updates.availableToast",
@@ -52,8 +52,8 @@ impl GlacierShell {
                         );
                     }
                     Ok(None) => {
-                        this.update_available = None;
-                        this.update_state = updater::UpdateState::UpToDate;
+                        this.update_ui.available = None;
+                        this.update_ui.state = updater::UpdateState::UpToDate;
                     }
                     Err(error) => {
                         crate::diagnostics::record(
@@ -61,7 +61,7 @@ impl GlacierShell {
                             "updates",
                             format!("Update check failed: {error}"),
                         );
-                        this.update_state = updater::UpdateState::Error { message: error };
+                        this.update_ui.state = updater::UpdateState::Error { message: error };
                     }
                 }
                 cx.notify();
@@ -70,7 +70,10 @@ impl GlacierShell {
     }
 
     fn schedule_update_progress_poll(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.update_state, updater::UpdateState::Downloading { .. }) {
+        if !matches!(
+            self.update_ui.state,
+            updater::UpdateState::Downloading { .. }
+        ) {
             return;
         }
         cx.spawn(async move |this, cx| {
@@ -79,7 +82,10 @@ impl GlacierShell {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.refresh_update_download_progress();
-                if matches!(this.update_state, updater::UpdateState::Downloading { .. }) {
+                if matches!(
+                    this.update_ui.state,
+                    updater::UpdateState::Downloading { .. }
+                ) {
                     cx.notify();
                     this.schedule_update_progress_poll(cx);
                 }
@@ -90,14 +96,15 @@ impl GlacierShell {
 
     fn refresh_update_download_progress(&mut self) {
         let (progress, total_known) = self
-            .update_progress
+            .update_ui
+            .progress
             .as_ref()
             .map_or((0.0, false), updater::UpdateProgress::percent);
         if let updater::UpdateState::Downloading {
             progress: current,
             total_known: known,
             ..
-        } = &mut self.update_state
+        } = &mut self.update_ui.state
         {
             *current = progress;
             *known = total_known;
@@ -105,16 +112,16 @@ impl GlacierShell {
     }
 
     pub(super) fn download_update(&mut self, cx: &mut Context<Self>) {
-        let Some(update) = self.update_available.clone() else {
+        let Some(update) = self.update_ui.available.clone() else {
             return;
         };
-        if !matches!(self.update_state, updater::UpdateState::Available) {
+        if !matches!(self.update_ui.state, updater::UpdateState::Available) {
             return;
         }
         let version = update.version.clone();
         let progress = updater::UpdateProgress::default();
-        self.update_progress = Some(progress.clone());
-        self.update_state = updater::UpdateState::Downloading {
+        self.update_ui.progress = Some(progress.clone());
+        self.update_ui.state = updater::UpdateState::Downloading {
             version,
             progress: 0.0,
             total_known: false,
@@ -125,16 +132,17 @@ impl GlacierShell {
             cx,
             move || updater::download_update(&update, &progress),
             |this, result, _window, cx| {
-                this.update_progress = None;
+                this.update_ui.progress = None;
                 let version = this
-                    .update_available
+                    .update_ui
+                    .available
                     .as_ref()
                     .map(|update| update.version.clone())
                     .unwrap_or_default();
                 match result {
                     Ok(path) => {
-                        this.update_downloaded_path = Some(path);
-                        this.update_state = updater::UpdateState::Ready { version };
+                        this.update_ui.downloaded_path = Some(path);
+                        this.update_ui.state = updater::UpdateState::Ready { version };
                     }
                     Err(error) => {
                         crate::diagnostics::record(
@@ -142,7 +150,7 @@ impl GlacierShell {
                             "updates",
                             format!("Update download failed: {error}"),
                         );
-                        this.update_state = updater::UpdateState::Error { message: error };
+                        this.update_ui.state = updater::UpdateState::Error { message: error };
                     }
                 }
                 cx.notify();
@@ -154,10 +162,10 @@ impl GlacierShell {
         if self.hardware_busy {
             return;
         }
-        let Some(update) = self.update_available.as_ref() else {
+        let Some(update) = self.update_ui.available.as_ref() else {
             return;
         };
-        if !matches!(self.update_state, updater::UpdateState::Ready { .. }) {
+        if !matches!(self.update_ui.state, updater::UpdateState::Ready { .. }) {
             return;
         }
         let version = update.version.clone();
@@ -182,15 +190,15 @@ impl GlacierShell {
         if self.hardware_busy {
             return;
         }
-        let Some(update) = self.update_available.clone() else {
+        let Some(update) = self.update_ui.available.clone() else {
             return;
         };
-        let Some(path) = self.update_downloaded_path.clone() else {
+        let Some(path) = self.update_ui.downloaded_path.clone() else {
             return;
         };
         let version = update.version.clone();
         self.hardware_busy = true;
-        self.update_state = updater::UpdateState::Restarting {
+        self.update_ui.state = updater::UpdateState::Restarting {
             version: version.clone(),
         };
         cx.notify();
@@ -205,7 +213,7 @@ impl GlacierShell {
                         "updates",
                         format!("Update installation failed: {error}"),
                     );
-                    this.update_state = updater::UpdateState::Error { message: error };
+                    this.update_ui.state = updater::UpdateState::Error { message: error };
                 }
                 cx.notify();
             },
@@ -216,19 +224,19 @@ impl GlacierShell {
         let muted = design::muted();
         let title = self.t("settings:updates.title");
         let current_version = APP_VERSION;
-        let unsupported_reason = match &self.update_state {
+        let unsupported_reason = match &self.update_ui.state {
             updater::UpdateState::Unsupported(reason) => Some(*reason),
             _ => None,
         };
         let unsupported = unsupported_reason.is_some();
         let busy = matches!(
-            self.update_state,
+            self.update_ui.state,
             updater::UpdateState::Checking
                 | updater::UpdateState::Downloading { .. }
                 | updater::UpdateState::Restarting { .. }
         );
         let mut error_text = None;
-        let description = match &self.update_state {
+        let description = match &self.update_ui.state {
             updater::UpdateState::Unsupported(reason) => self.t(reason.key()),
             updater::UpdateState::Idle => {
                 self.tr_args("settings:updates.idle", &[("version", current_version)])
@@ -239,7 +247,8 @@ impl GlacierShell {
             }
             updater::UpdateState::Available => {
                 let version = self
-                    .update_available
+                    .update_ui
+                    .available
                     .as_ref()
                     .map(|update| update.version.clone())
                     .unwrap_or_default();
@@ -272,7 +281,7 @@ impl GlacierShell {
                 self.tr_args("settings:updates.failed", &[("error", message)])
             }
         };
-        let (action_label, action_icon, primary, action_disabled) = match &self.update_state {
+        let (action_label, action_icon, primary, action_disabled) = match &self.update_ui.state {
             updater::UpdateState::Unsupported(_) => (
                 self.t("settings:updates.check"),
                 AssetIcon::Lock,
@@ -323,7 +332,7 @@ impl GlacierShell {
             ),
         };
         let badge = if matches!(
-            self.update_state,
+            self.update_ui.state,
             updater::UpdateState::Available | updater::UpdateState::Ready { .. }
         ) {
             Some(self.t("settings:updates.badgeAvailable"))
@@ -335,7 +344,7 @@ impl GlacierShell {
 
         let mut icon_color = muted;
         if matches!(
-            self.update_state,
+            self.update_ui.state,
             updater::UpdateState::Available
                 | updater::UpdateState::Ready { .. }
                 | updater::UpdateState::Downloading { .. }
@@ -382,7 +391,7 @@ impl GlacierShell {
                     })
                     .child(description),
             );
-        let status = match &self.update_state {
+        let status = match &self.update_ui.state {
             updater::UpdateState::Idle
             | updater::UpdateState::UpToDate
             | updater::UpdateState::Error { .. } => Some(ActionOrCheck::Check),
@@ -391,7 +400,7 @@ impl GlacierShell {
             _ => None,
         };
         let action_disabled = action_disabled
-            || (matches!(self.update_state, updater::UpdateState::Ready { .. })
+            || (matches!(self.update_ui.state, updater::UpdateState::Ready { .. })
                 && self.hardware_busy);
         let mut action_button = Button::new("update-action")
             .disabled(action_disabled)
@@ -456,7 +465,7 @@ impl GlacierShell {
             progress,
             total_known: true,
             ..
-        } = &self.update_state
+        } = &self.update_ui.state
         {
             card = card.child(
                 div().w_full().mb(px(14.)).child(
@@ -467,8 +476,8 @@ impl GlacierShell {
                 ),
             );
         }
-        if let updater::UpdateState::Available = self.update_state
-            && let Some(update) = &self.update_available
+        if let updater::UpdateState::Available = self.update_ui.state
+            && let Some(update) = &self.update_ui.available
             && let Some(notes) = &update.notes
         {
             card = card.child(

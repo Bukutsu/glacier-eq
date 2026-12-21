@@ -296,6 +296,23 @@ pub(super) struct DawnUiState {
     pub volume_draft: Option<i32>,
 }
 
+pub(super) struct DiagnosticsUiState {
+    open: bool,
+    filter: DiagFilter,
+    follow: bool,
+    log_scroll: ScrollHandle,
+    seen_events: usize,
+    search_input: Entity<InputState>,
+}
+
+pub(super) struct UpdateUiState {
+    support: updater::UpdateSupport,
+    state: updater::UpdateState,
+    available: Option<updater::AvailableUpdate>,
+    progress: Option<updater::UpdateProgress>,
+    downloaded_path: Option<PathBuf>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct ControlsUiState {
     pub dawn: DawnUiState,
@@ -505,12 +522,7 @@ pub struct GlacierShell {
     confirm_dialog_shown: bool,
     confirm_binding: Option<ConfirmBinding>,
     toast: Option<ToastState>,
-    diagnostics_open: bool,
-    diag_filter: DiagFilter,
-    diag_follow: bool,
-    diag_log_scroll: ScrollHandle,
-    diag_seen_events: usize,
-    diag_search_input: Entity<InputState>,
+    diag_ui: DiagnosticsUiState,
     draft_recovery: draft::DraftRecovery,
     draft_popover_open: bool,
     draft_last_value: String,
@@ -567,11 +579,7 @@ pub struct GlacierShell {
     draft_popover_focus: FocusHandle,
     last_modal_focus: Option<&'static str>,
     modal_opener_focus: Option<FocusHandle>,
-    update_support: updater::UpdateSupport,
-    update_state: updater::UpdateState,
-    update_available: Option<updater::AvailableUpdate>,
-    update_progress: Option<updater::UpdateProgress>,
-    update_downloaded_path: Option<PathBuf>,
+    update_ui: UpdateUiState,
     _appearance_subscription: Subscription,
     _slider_subscriptions: Vec<Subscription>,
     _subscriptions: Vec<Subscription>,
@@ -1097,12 +1105,14 @@ impl GlacierShell {
             confirm_dialog_shown: false,
             confirm_binding: None,
             toast: None,
-            diagnostics_open: false,
-            diag_filter: DiagFilter::All,
-            diag_follow: true,
-            diag_log_scroll: ScrollHandle::new(),
-            diag_seen_events: 0,
-            diag_search_input,
+            diag_ui: DiagnosticsUiState {
+                open: false,
+                filter: DiagFilter::All,
+                follow: true,
+                log_scroll: ScrollHandle::new(),
+                seen_events: 0,
+                search_input: diag_search_input,
+            },
             draft_recovery,
             draft_popover_open: false,
             draft_last_value,
@@ -1159,20 +1169,22 @@ impl GlacierShell {
             draft_popover_focus: cx.focus_handle(),
             last_modal_focus: None,
             modal_opener_focus: None,
-            update_support: updater::detect_support(),
-            update_state: match updater::detect_support() {
-                updater::UpdateSupport {
-                    supported: true, ..
-                } => updater::UpdateState::Idle,
-                updater::UpdateSupport {
-                    reason: Some(reason),
-                    ..
-                } => updater::UpdateState::Unsupported(reason),
-                _ => updater::UpdateState::Unsupported(updater::UnsupportedReason::Unpackaged),
+            update_ui: UpdateUiState {
+                support: updater::detect_support(),
+                state: match updater::detect_support() {
+                    updater::UpdateSupport {
+                        supported: true, ..
+                    } => updater::UpdateState::Idle,
+                    updater::UpdateSupport {
+                        reason: Some(reason),
+                        ..
+                    } => updater::UpdateState::Unsupported(reason),
+                    _ => updater::UpdateState::Unsupported(updater::UnsupportedReason::Unpackaged),
+                },
+                available: None,
+                progress: None,
+                downloaded_path: None,
             },
-            update_available: None,
-            update_progress: None,
-            update_downloaded_path: None,
             _appearance_subscription: appearance_subscription,
             _slider_subscriptions: Vec::new(),
             _subscriptions: Vec::new(),
@@ -1567,7 +1579,7 @@ impl GlacierShell {
             },
         ));
         subscriptions.push(cx.subscribe(
-            &this.diag_search_input,
+            &this.diag_ui.search_input,
             |_this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
@@ -1804,7 +1816,7 @@ impl GlacierShell {
             &self.profile_import_name_input,
             &self.rename_input,
             &self.curves_search_input,
-            &self.diag_search_input,
+            &self.diag_ui.search_input,
             &self.trace_search_input,
             &self.tuning_bands_input,
         ]
@@ -1845,7 +1857,7 @@ impl GlacierShell {
                 self.close_profile_import(window, cx);
                 return true;
             }
-            if self.diagnostics_open {
+            if self.diag_ui.open {
                 self.close_diagnostics(window, cx);
                 return true;
             }
@@ -1873,7 +1885,7 @@ impl GlacierShell {
             || self.melody_ui.chooser.is_some()
             || self.profile_import.is_some()
             || self.device_chooser_open
-            || self.diagnostics_open
+            || self.diag_ui.open
             || self.draft_recovery.is_pending()
             || self.hardware_busy
             || self.tuning_optimizing
@@ -2072,7 +2084,7 @@ impl GlacierShell {
             ),
             (
                 "editor:diagnostics.searchPlaceholder",
-                &self.diag_search_input,
+                &self.diag_ui.search_input,
             ),
             ("editor:curves.searchPlaceholder", &self.curves_search_input),
         ];
@@ -6466,7 +6478,7 @@ impl GlacierShell {
                             Some(self.profile_import_name_input.read(cx).focus_handle(cx))
                         }
                         "rename" => Some(self.rename_input.read(cx).focus_handle(cx)),
-                        "diagnostics" => Some(self.diag_search_input.read(cx).focus_handle(cx)),
+                        "diagnostics" => Some(self.diag_ui.search_input.read(cx).focus_handle(cx)),
                         "melody-rename" => Some(self.melody_rename_input.read(cx).focus_handle(cx)),
                         _ => None,
                     };
@@ -6516,11 +6528,11 @@ impl Render for GlacierShell {
             // DAC bypassed or the hardware gate stuck.
             self.end_compare(window, cx);
         }
-        if self.diagnostics_open && self.diag_follow {
+        if self.diag_ui.open && self.diag_ui.follow {
             let count = crate::diagnostics::snapshot().len();
-            if count != self.diag_seen_events {
-                self.diag_seen_events = count;
-                self.diag_log_scroll.scroll_to_bottom();
+            if count != self.diag_ui.seen_events {
+                self.diag_ui.seen_events = count;
+                self.diag_ui.log_scroll.scroll_to_bottom();
             }
         }
         let main = match self.active_tab {
