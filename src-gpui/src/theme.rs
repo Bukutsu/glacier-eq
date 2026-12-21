@@ -55,7 +55,7 @@ pub fn active_preference() -> String {
 
 pub fn load_theme_registry(cx: &mut App) {
     if let Err(error) = ThemeRegistry::global_mut(cx)
-        .load_themes_from_str(include_str!("../assets/glacier-themes.json"))
+        .load_themes_from_str(include_str!("../../data/glacier-themes.json"))
     {
         eprintln!("glacier-eq-gpui: failed to load embedded themes: {error}");
     }

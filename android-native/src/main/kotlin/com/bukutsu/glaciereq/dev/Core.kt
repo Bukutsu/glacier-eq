@@ -194,6 +194,7 @@ internal class Core {
     external fun onlineFind(devicesJson: String, query: String, owner: String): String
     external fun onlineRank(frequenciesJson: String, curvesJson: String): String
     external fun filterCurves(mode: String, length: Int): String
+    external fun themeTokens(json: String): String
 
     private fun checked(text: String?) =
         checkNotNull(text?.takeIf { it.isNotEmpty() }) { "Unknown USB device" }

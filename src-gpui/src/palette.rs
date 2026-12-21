@@ -3,7 +3,8 @@
 
 //! Single source of theme data.
 //!
-//! The palette values live in `assets/glacier-themes.json`, which also drives
+//! The palette values live in `data/glacier-themes.json` (shared with
+//! Android), which also drives
 //! the GPUI Kit controls. App-only colors use `glacier.*` keys; gpui-component
 //! ignores unknown keys. Missing or malformed entries are build errors, not
 //! fallback defaults.
@@ -71,7 +72,7 @@ struct ThemeEntry {
 }
 
 static THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| {
-    let file: ThemeFile = serde_json::from_str(include_str!("../assets/glacier-themes.json"))
+    let file: ThemeFile = serde_json::from_str(include_str!("../../data/glacier-themes.json"))
         .expect("embedded theme JSON is malformed");
     file.themes
         .into_iter()

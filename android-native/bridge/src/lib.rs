@@ -587,6 +587,42 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_onlineFind<'local>(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_themeTokens<'local>(
+    env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    json: JString<'local>,
+) -> jstring {
+    guarded(env, |env| {
+        let text = string_arg(env, &json)?;
+        let themes = glacier_app::theme::parse_themes(&text)?;
+        let hex = |argb: u32| format!("#{:06X}", argb & 0x00FF_FFFF);
+        let list: Vec<serde_json::Value> = themes
+            .into_iter()
+            .map(|(id, tokens)| {
+                json!({
+                    "id": id,
+                    "dark": tokens.dark,
+                    "primaryFill": hex(tokens.primary_fill),
+                    "onPrimaryFill": hex(tokens.on_primary_fill),
+                    "background": hex(tokens.background),
+                    "foreground": hex(tokens.foreground),
+                    "card": hex(tokens.card),
+                    "popover": hex(tokens.popover),
+                    "muted": hex(tokens.muted),
+                    "border": hex(tokens.border),
+                    "accent": hex(tokens.accent),
+                    "sidebar": hex(tokens.sidebar),
+                    "errorRed": hex(tokens.error_red),
+                    "warning": hex(tokens.warning),
+                    "tertiary": hex(tokens.tertiary),
+                })
+            })
+            .collect();
+        Ok(serde_json::Value::Array(list).to_string())
+    })
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_filterCurves<'local>(
     env: JNIEnv<'local>,
     _this: JObject<'local>,

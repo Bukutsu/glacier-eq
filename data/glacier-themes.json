@@ -244,6 +244,7 @@
       "id": "tokyo-night-day",
       "mode": "light",
       "colors": {
+        "glacier.android.tertiary": "#087e9cff",
         "accent.background": "#ccd1e1ff",
         "accent.foreground": "#343b59ff",
         "accordion.background": "#d5d8e2ff",
@@ -362,6 +363,9 @@
       "id": "nord",
       "mode": "dark",
       "colors": {
+        "glacier.android.popover": "#434c5eff",
+        "glacier.android.muted": "#aeb9d0ff",
+        "glacier.android.sidebar": "#242933ff",
         "accent.background": "#434c5eff",
         "accent.foreground": "#eceff4ff",
         "accordion.background": "#242933ff",
@@ -480,6 +484,9 @@
       "id": "dracula",
       "mode": "dark",
       "colors": {
+        "glacier.android.popover": "#343746ff",
+        "glacier.android.muted": "#9aa7c8ff",
+        "glacier.android.sidebar": "#21222cff",
         "accent.background": "#343746ff",
         "accent.foreground": "#f8f8f2ff",
         "accordion.background": "#21222cff",
@@ -598,6 +605,9 @@
       "id": "gruvbox",
       "mode": "dark",
       "colors": {
+        "glacier.android.popover": "#32302fff",
+        "glacier.android.muted": "#b8ad96ff",
+        "glacier.android.sidebar": "#1d2021ff",
         "accent.background": "#32302fff",
         "accent.foreground": "#ebdbb2ff",
         "accordion.background": "#1d2021ff",
@@ -716,6 +726,9 @@
       "id": "catppuccin-mocha",
       "mode": "dark",
       "colors": {
+        "glacier.android.popover": "#45475aff",
+        "glacier.android.muted": "#a0a8c0ff",
+        "glacier.android.sidebar": "#181825ff",
         "accent.background": "#45475aff",
         "accent.foreground": "#cdd6f4ff",
         "accordion.background": "#181825ff",
@@ -834,6 +847,8 @@
       "id": "catppuccin-latte",
       "mode": "light",
       "colors": {
+        "glacier.android.muted": "#4e516bff",
+        "glacier.android.sidebar": "#dce0e8ff",
         "accent.background": "#c2c6d0ff",
         "accent.foreground": "#4c4f69ff",
         "accordion.background": "#dce0e8ff",

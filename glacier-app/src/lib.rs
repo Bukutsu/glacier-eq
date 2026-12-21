@@ -15,4 +15,5 @@ pub mod online;
 pub mod progress;
 pub mod settings;
 pub mod sim;
+pub mod theme;
 pub mod traces;
