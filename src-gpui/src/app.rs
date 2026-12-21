@@ -319,6 +319,14 @@ pub(super) struct UpdateUiState {
     downloaded_path: Option<PathBuf>,
 }
 
+pub(super) struct TraceModalState {
+    kind: Option<TraceImportKind>,
+    search_input: Entity<InputState>,
+    owner_select: Entity<SelectState<Vec<SharedString>>>,
+    search_seq: u64,
+    error: Option<SharedString>,
+}
+
 pub(super) struct LiveApplyState {
     generation: u64,
     seq: u64,
@@ -541,12 +549,8 @@ pub struct GlacierShell {
     traces: TraceLibraryState,
     curves_popover_open: bool,
     curves_search_input: Entity<InputState>,
-    trace_modal_kind: Option<TraceImportKind>,
-    trace_search_input: Entity<InputState>,
-    trace_owner_select: Entity<SelectState<Vec<SharedString>>>,
-    trace_search_seq: u64,
+    trace_modal: TraceModalState,
     pub(super) online: OnlineUiState,
-    trace_error: Option<SharedString>,
     tuning: TuningUiState,
     confirm_dialog: Option<ConfirmState>,
     confirm_dialog_shown: bool,
@@ -1099,12 +1103,14 @@ impl GlacierShell {
             },
             curves_popover_open: false,
             curves_search_input,
-            trace_modal_kind: None,
-            trace_search_input,
-            trace_owner_select,
-            trace_search_seq: 0,
+            trace_modal: TraceModalState {
+                kind: None,
+                search_input: trace_search_input,
+                owner_select: trace_owner_select,
+                search_seq: 0,
+                error: None,
+            },
             online: OnlineUiState::new(),
-            trace_error: None,
             tuning: TuningUiState {
                 measurement_id: tuning_measurement_id.clone(),
                 reference_measurement_id: None,
@@ -1640,7 +1646,7 @@ impl GlacierShell {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.trace_search_input,
+            &this.trace_modal.search_input,
             window,
             |this, _, event: &InputEvent, _window, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -1649,7 +1655,7 @@ impl GlacierShell {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.trace_owner_select,
+            &this.trace_modal.owner_select,
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, _window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event {
@@ -1861,7 +1867,7 @@ impl GlacierShell {
             &self.profiles_panel.rename_input,
             &self.curves_search_input,
             &self.diag_ui.search_input,
-            &self.trace_search_input,
+            &self.trace_modal.search_input,
             &self.tuning.bands_input,
         ]
         .iter()
@@ -1889,7 +1895,7 @@ impl GlacierShell {
                 self.close_melody_rename(window, cx);
                 return true;
             }
-            if self.trace_modal_kind.is_some() {
+            if self.trace_modal.kind.is_some() {
                 self.close_trace_modal(window, cx);
                 return true;
             }
@@ -1925,7 +1931,7 @@ impl GlacierShell {
         }
         if self.profiles_panel.rename_from.is_some()
             || self.melody_ui.rename_slot.is_some()
-            || self.trace_modal_kind.is_some()
+            || self.trace_modal.kind.is_some()
             || self.melody_ui.chooser.is_some()
             || self.profiles_panel.import.is_some()
             || self.device_panel.chooser_open
@@ -2124,7 +2130,7 @@ impl GlacierShell {
             ),
             (
                 "library:addTraceModal.searchPlaceholder",
-                &self.trace_search_input,
+                &self.trace_modal.search_input,
             ),
             (
                 "editor:diagnostics.searchPlaceholder",
@@ -6511,13 +6517,13 @@ impl GlacierShell {
         if active.is_some() && self.last_modal_focus.is_none() {
             self.modal_opener_focus = window.focused(cx);
         }
-        if self.trace_modal_kind.is_some()
+        if self.trace_modal.kind.is_some()
             && self.online.focus_search
             && self.confirm_dialog.is_none()
         {
             self.online.focus_search = false;
             if self.online.database.is_some() {
-                let handle = self.trace_search_input.read(cx).focus_handle(cx);
+                let handle = self.trace_modal.search_input.read(cx).focus_handle(cx);
                 window.focus(&handle, cx);
             }
         }
@@ -6525,7 +6531,7 @@ impl GlacierShell {
             Some((key, handle)) => {
                 if !handle.contains_focused(window, cx) {
                     let modal_input = match key {
-                        "trace" => Some(self.trace_search_input.read(cx).focus_handle(cx)),
+                        "trace" => Some(self.trace_modal.search_input.read(cx).focus_handle(cx)),
                         "profile-import" => Some(
                             self.profiles_panel
                                 .import_name_input

@@ -335,7 +335,7 @@ impl GlacierShell {
         self.curves_search_input.update(cx, |input, cx| {
             input.set_value("", window, cx);
         });
-        self.trace_modal_kind = Some(kind);
+        self.trace_modal.kind = Some(kind);
         self.prepare_trace_modal(window, cx);
         let title = match kind {
             TraceImportKind::General => self.t("library:addTraceModal.addACurve"),
