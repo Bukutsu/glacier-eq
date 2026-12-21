@@ -8,7 +8,7 @@ use super::*;
 use glacier_app::sim::normalize_to_caps;
 use glacier_core::eq::graph::format_db;
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn slot_bank_number(&self, slot: u8) -> usize {
         self.selected_sim_device()
             .and_then(|device| {

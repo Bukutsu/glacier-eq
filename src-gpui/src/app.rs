@@ -404,7 +404,7 @@ struct ConfirmState {
     action: ConfirmAction,
 }
 
-pub struct GlacierApp {
+pub struct GlacierShell {
     active_tab: ActiveTab,
     settings_section: SettingsSection,
     settings: AppSettings,
@@ -581,7 +581,7 @@ pub struct GlacierApp {
     _subscriptions: Vec<Subscription>,
 }
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn fresh_measurement_id(&mut self) -> String {
         loop {
             let id = format!("measurement:{}", self.next_measurement_id);
@@ -6479,7 +6479,7 @@ impl GlacierApp {
     }
 }
 
-impl GlacierApp {
+impl GlacierShell {
     fn sync_modal_focus(&mut self, window: &mut Window, cx: &mut App) {
         let active: Option<(&'static str, &FocusHandle)> = if self.confirm_dialog.is_some() {
             Some(("confirm", &self.confirm_focus))
@@ -6556,7 +6556,7 @@ impl GlacierApp {
     }
 }
 
-impl Render for GlacierApp {
+impl Render for GlacierShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(message) = self.pending_draft_error.take() {
             self.show_toast(message, ToastKind::Error, cx);
@@ -6650,7 +6650,7 @@ impl Render for GlacierApp {
     }
 }
 
-impl GlacierApp {
+impl GlacierShell {
     fn render_compact_nav(&self, cx: &mut Context<Self>) -> Div {
         let tabs = [
             (

@@ -6,7 +6,7 @@
 use super::*;
 use crate::diagnostics::{self, Level};
 
-impl GlacierApp {
+impl GlacierShell {
     fn diagnostic_context(&self) -> diagnostics::ReportContext {
         let (device_name, device_id, protocol) = if self.connected
             && let Some(identity) = self.selected_real_identity()

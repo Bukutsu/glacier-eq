@@ -5,7 +5,7 @@
 
 use super::*;
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn melody_experimental(&self) -> bool {
         if !self.connected {
             return false;

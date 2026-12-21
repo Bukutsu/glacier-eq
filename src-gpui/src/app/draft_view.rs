@@ -7,7 +7,7 @@ use super::profiles_view::profile_identity_key;
 use super::*;
 use crate::draft;
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn draft_pending(&self) -> bool {
         self.draft_recovery.is_pending()
     }

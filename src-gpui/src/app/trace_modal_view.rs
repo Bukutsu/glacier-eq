@@ -96,7 +96,7 @@ fn classify_import_is_target(name: &str, content: &str, point_count: usize) -> b
     (2..=45).contains(&point_count)
 }
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn close_trace_modal_for_key(&mut self, cx: &mut Context<Self>) {
         self.trace_modal_kind = None;
         self.trace_error = None;

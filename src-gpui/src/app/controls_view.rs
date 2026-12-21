@@ -35,7 +35,7 @@ fn dawn_volume_raw(step: u8) -> u8 {
     glacier_core::device::dawn_pro::volume_code(step).unwrap_or(0)
 }
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn initialize_controls_for_connection(
         &mut self,
         real: bool,

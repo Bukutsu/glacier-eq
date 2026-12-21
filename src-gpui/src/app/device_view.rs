@@ -22,7 +22,7 @@ fn signed_range_number(value: f64) -> String {
     }
 }
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn render_device_main(&self, cx: &mut Context<Self>) -> Div {
         let summary = self.render_device_summary(cx);
         let content = design::v_scroll("device-content")

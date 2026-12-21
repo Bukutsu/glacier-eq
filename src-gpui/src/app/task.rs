@@ -8,7 +8,7 @@
 
 use super::*;
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn run_background_task<T, F, D>(
         &mut self,
         window: &mut Window,

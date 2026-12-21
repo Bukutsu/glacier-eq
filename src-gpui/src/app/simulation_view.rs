@@ -201,7 +201,7 @@ fn reclaim_idle_pages() {
     }
 }
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn selected_sim_device(&self) -> Option<&SimDevice> {
         let path = self.selected_device.as_deref()?;
         self.real_devices

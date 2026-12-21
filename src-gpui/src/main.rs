@@ -154,7 +154,7 @@ fn main() {
             gpui_kit::open_window(options, cx, move |window, cx| {
                 window.set_window_title("Glacier EQ");
                 theme::apply(&settings.theme, window.appearance(), cx);
-                cx.new(|cx| app::GlacierApp::new(window, settings, cx))
+                cx.new(|cx| app::GlacierShell::new(window, settings, cx))
             })
             .detach_and_log_err(cx);
 

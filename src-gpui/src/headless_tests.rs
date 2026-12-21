@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Bukutsu
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Headless UI regression tests: run the real GlacierApp in GPUI's test
+//! Headless UI regression tests: run the real GlacierShell in GPUI's test
 //! platform (no display, no real window, no focus theft) and assert scroll
 //! reachability and overlay placement that previously needed the GUI driver.
 //! Enabled by the test-support dev-dependency feature on gpui-kit.
@@ -17,7 +17,7 @@ use gpui_kit::{
     TestDispatcher, VisualTestContext, point, px, size,
 };
 
-use crate::app::GlacierApp;
+use crate::app::GlacierShell;
 use crate::draft::EditorDraft;
 use crate::settings;
 use crate::theme;
@@ -39,14 +39,14 @@ fn temp_home() -> PathBuf {
 fn open_app(
     cx: &mut TestAppContext,
     size: Size<Pixels>,
-) -> (VisualTestContext, Entity<GlacierApp>) {
+) -> (VisualTestContext, Entity<GlacierShell>) {
     let settings = settings::load();
     let theme_pref = settings.theme.clone();
-    let captured: Rc<Cell<Option<Entity<GlacierApp>>>> = Rc::new(Cell::new(None));
+    let captured: Rc<Cell<Option<Entity<GlacierShell>>>> = Rc::new(Cell::new(None));
     let captured2 = captured.clone();
     let handle = cx.open_window(size, move |window, cx| {
         theme::apply(&theme_pref, window.appearance(), cx);
-        let view = cx.new(|cx| GlacierApp::new(window, settings, cx));
+        let view = cx.new(|cx| GlacierShell::new(window, settings, cx));
         captured2.set(Some(view.clone()));
         gpui_kit::base::Root::new(view, window, cx)
     });
@@ -54,7 +54,7 @@ fn open_app(
     (VisualTestContext::from_window(handle.into(), cx), entity)
 }
 
-fn assert_plot_painted(vcx: &mut VisualTestContext, entity: &Entity<GlacierApp>, context: &str) {
+fn assert_plot_painted(vcx: &mut VisualTestContext, entity: &Entity<GlacierShell>, context: &str) {
     let plot = vcx.update(|_, app| app.read_entity(entity, |app, _| app.graph_bounds.get()));
     assert!(
         plot.size.width > px(2.) && plot.size.height > px(2.),

@@ -93,12 +93,12 @@ fn home_directory() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
 }
 
-fn clipboard_text(cx: &mut Context<GlacierApp>) -> Option<String> {
+fn clipboard_text(cx: &mut Context<GlacierShell>) -> Option<String> {
     let app: &App = std::borrow::Borrow::borrow(&*cx);
     app.read_from_clipboard().and_then(|item| item.text())
 }
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn profile_title(&self) -> SharedString {
         if self.selected_preset == PULLED_PROFILE_NAME {
             self.t("library:profiles.pulledFromDac")

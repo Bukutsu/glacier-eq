@@ -5,7 +5,7 @@
 
 use super::*;
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn check_update_on_launch(&mut self, cx: &mut Context<Self>) {
         if self.update_support.supported {
             self.start_update_check(true, cx);

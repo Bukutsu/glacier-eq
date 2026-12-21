@@ -5,7 +5,7 @@
 
 use super::*;
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn curves_visible_count(&self) -> usize {
         let measurements = self
             .tuning_measurements

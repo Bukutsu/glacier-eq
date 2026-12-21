@@ -326,7 +326,7 @@ fn legend_item(color: Hsla, dashed: bool, label: SharedString) -> Div {
         )
 }
 
-impl GlacierApp {
+impl GlacierShell {
     /// Resolve the immutable AutoEQ target for the connected device
     /// (capabilities + protocol), falling back to desktop caps + UNKNOWN
     /// protocol offline. Mirrors the desktop command's match_target_for_connected.
