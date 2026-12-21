@@ -2220,7 +2220,9 @@ dependencies = [
 name = "glacier-platform"
 version = "0.1.0"
 dependencies = [
+ "glacier-core",
  "libc",
+ "serde_json",
  "web-sys",
  "web-time",
 ]

@@ -6,160 +6,9 @@
 use std::path::PathBuf;
 
 use glacier_core::autoeq::{parse_autoeq_text, peq_to_autoeq};
-#[cfg(not(target_family = "wasm"))]
-use glacier_core::profiles::ProfileStore;
 
 use super::*;
 use crate::eq::format_db;
-
-#[cfg(target_family = "wasm")]
-const WEB_PROFILES_KEY: &str = "glacier-gpui-profiles";
-
-/// Browser-backed profile library. Keeps the file store's case-insensitive
-/// identity and storage normalization, with one JSON array in localStorage.
-#[cfg(target_family = "wasm")]
-pub(super) struct WebProfileStore;
-
-#[cfg(target_family = "wasm")]
-#[derive(serde::Serialize, serde::Deserialize)]
-struct WebStoredProfile {
-    name: String,
-    data: PEQData,
-    modified: Option<u64>,
-}
-
-#[cfg(target_family = "wasm")]
-impl WebProfileStore {
-    fn new() -> Result<Self, String> {
-        Ok(Self)
-    }
-
-    fn directory(&self) -> &'static std::path::Path {
-        std::path::Path::new("/glacier-eq-web")
-    }
-
-    fn entries(&self) -> Result<Vec<WebStoredProfile>, String> {
-        match glacier_platform::storage::read_key(WEB_PROFILES_KEY)? {
-            None => Ok(Vec::new()),
-            Some(raw) => serde_json::from_str(&raw)
-                .map_err(|error| format!("Saved profiles are unreadable: {error}")),
-        }
-    }
-
-    fn write_entries(&self, entries: &[WebStoredProfile]) -> Result<(), String> {
-        let raw = serde_json::to_string(entries)
-            .map_err(|error| format!("Failed to serialize profiles: {error}"))?;
-        glacier_platform::storage::write_key(WEB_PROFILES_KEY, &raw)
-    }
-
-    fn validate_name(&self, name: &str) -> Result<String, String> {
-        let trimmed = name.trim();
-        if trimmed.is_empty() {
-            return Err("Profile name cannot be empty".to_string());
-        }
-        if trimmed.chars().count() > 128
-            || trimmed.contains('/')
-            || trimmed.contains('\\')
-            || trimmed == "."
-            || trimmed == ".."
-        {
-            return Err(format!("Invalid profile name: {trimmed}"));
-        }
-        Ok(trimmed.to_string())
-    }
-
-    fn position(&self, entries: &[WebStoredProfile], name: &str) -> Option<usize> {
-        let key = profile_identity_key(name);
-        entries
-            .iter()
-            .position(|entry| profile_identity_key(&entry.name) == key)
-    }
-
-    fn list_detailed(&self) -> Result<(Vec<StoredProfile>, Vec<String>), String> {
-        let profiles = self
-            .entries()?
-            .into_iter()
-            .map(|entry| StoredProfile {
-                name: entry.name,
-                data: entry.data,
-                modified: entry.modified,
-            })
-            .collect();
-        Ok((profiles, Vec::new()))
-    }
-
-    /// Web parity for the atomic desktop create: the browser is the only
-    /// writer, so check-then-save under the same call is sufficient.
-    fn save_if_absent(&self, name: &str, peq: &PEQData) -> Result<bool, String> {
-        let key = name.to_lowercase();
-        if self
-            .entries()?
-            .iter()
-            .any(|entry| entry.name.to_lowercase() == key)
-        {
-            return Ok(false);
-        }
-        self.save(name, peq)?;
-        Ok(true)
-    }
-
-    fn save(&self, name: &str, peq: &PEQData) -> Result<(), String> {
-        let name = self.validate_name(name)?;
-        let data = glacier_core::profiles::normalize_for_storage(peq)?;
-        let modified = glacier_platform::clock::SystemTime::now()
-            .duration_since(glacier_platform::clock::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as u64;
-        let mut entries = self.entries()?;
-        let entry = WebStoredProfile {
-            name: name.clone(),
-            data,
-            modified: Some(modified),
-        };
-        match self.position(&entries, &name) {
-            Some(index) => entries[index] = entry,
-            None => entries.push(entry),
-        }
-        self.write_entries(&entries)
-    }
-
-    fn delete(&self, name: &str) -> Result<(), String> {
-        let mut entries = self.entries()?;
-        match self.position(&entries, name) {
-            Some(index) => {
-                entries.remove(index);
-                self.write_entries(&entries)
-            }
-            None => Err(format!("Profile not found: {name}")),
-        }
-    }
-
-    fn rename(&self, from: &str, to: &str) -> Result<(), String> {
-        let to = self.validate_name(to)?;
-        let mut entries = self.entries()?;
-        let Some(index) = self.position(&entries, from) else {
-            return Err(format!("Profile not found: {from}"));
-        };
-        if self
-            .position(&entries, &to)
-            .is_some_and(|other| other != index)
-        {
-            return Err(format!("A profile named \"{to}\" already exists"));
-        }
-        entries[index].name = to;
-        self.write_entries(&entries)
-    }
-}
-
-#[cfg(target_family = "wasm")]
-pub(super) fn profile_store() -> Result<WebProfileStore, String> {
-    WebProfileStore::new()
-}
-
-#[cfg(not(target_family = "wasm"))]
-pub(super) fn profile_store() -> Result<ProfileStore, String> {
-    ProfileStore::new(glacier_platform::dirs::data_dir()?)
-}
 
 pub(super) fn default_profile_list() -> Vec<StoredProfile> {
     vec![StoredProfile {
@@ -174,7 +23,7 @@ pub(super) fn default_profile_list() -> Vec<StoredProfile> {
 /// saved identity). Warnings are recorded in diagnostics, like TS.
 pub(super) fn load_profile_list() -> Result<Vec<StoredProfile>, String> {
     let mut list = default_profile_list();
-    let store = profile_store()?;
+    let store = glacier_platform::profiles::store()?;
     let (stored, warnings) = store.list_detailed()?;
     for warning in warnings {
         crate::diagnostics::record(crate::diagnostics::Level::Warn, "profiles", warning);
@@ -184,15 +33,7 @@ pub(super) fn load_profile_list() -> Result<Vec<StoredProfile>, String> {
 }
 
 pub(super) fn profile_identity_key(name: &str) -> String {
-    name.chars()
-        .map(|character| {
-            if character.is_ascii_uppercase() {
-                character.to_ascii_lowercase()
-            } else {
-                character
-            }
-        })
-        .collect()
+    glacier_core::profiles::profile_identity_key(name)
 }
 
 pub(super) fn is_reserved_profile_name(name: &str) -> bool {
@@ -215,7 +56,7 @@ fn paste_profile_name(headphone_name: Option<String>, translator: &Translator) -
 }
 
 fn save_profile_store(name: &str, peq: &PEQData) -> Result<(), String> {
-    let store = profile_store()?;
+    let store = glacier_platform::profiles::store()?;
     store.save(name, peq)
 }
 
@@ -223,7 +64,7 @@ fn save_profile_store(name: &str, peq: &PEQData) -> Result<(), String> {
 /// exists (possibly created after the library snapshot by another writer),
 /// so the caller must ask before overwriting.
 fn create_profile_store(name: &str, peq: &PEQData) -> Result<bool, String> {
-    let store = profile_store()?;
+    let store = glacier_platform::profiles::store()?;
     store.save_if_absent(name, peq)
 }
 
@@ -477,7 +318,7 @@ impl GlacierApp {
     ) {
         let deleted_key = profile_identity_key(name);
         let was_selected = profile_identity_key(&self.selected_preset) == deleted_key;
-        let result = profile_store().and_then(|store| store.delete(name));
+        let result = glacier_platform::profiles::store().and_then(|store| store.delete(name));
         if let Err(error) = result {
             eprintln!("glacier-eq-gpui: failed to delete profile: {error}");
             self.show_toast(
@@ -550,7 +391,7 @@ impl GlacierApp {
         };
         let to = self.rename_name_value(cx).trim().to_string();
         let old_key = profile_identity_key(&from);
-        let result = profile_store().and_then(|store| store.rename(&from, &to));
+        let result = glacier_platform::profiles::store().and_then(|store| store.rename(&from, &to));
         if let Err(error) = result {
             eprintln!("glacier-eq-gpui: failed to rename profile: {error}");
             self.show_toast(
@@ -2344,7 +2185,7 @@ impl GlacierApp {
                                     .rounded(px(6.))
                                     .accessibility_label(open_label.clone())
                                     .on_click(|_, _, cx| {
-                                        if let Ok(store) = profile_store() {
+                                        if let Ok(store) = glacier_platform::profiles::store() {
                                             cx.open_with_system(store.directory());
                                         }
                                     })

@@ -11,4 +11,5 @@
 pub mod clock;
 pub mod dirs;
 pub mod files;
+pub mod profiles;
 pub mod storage;

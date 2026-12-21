@@ -21,9 +21,9 @@ use fs2::FileExt;
 
 const MAX_PROFILE_BYTES: u64 = 1024 * 1024;
 const APP_ID: &str = "com.bukutsu.glaciereq";
-const DEFAULT_PROFILE_NAME: &str = "Default EQ";
+pub const DEFAULT_PROFILE_NAME: &str = "Default EQ";
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct StoredProfile {
     pub name: String,
     pub data: PEQData,
@@ -84,6 +84,101 @@ pub fn normalize_for_storage(peq: &PEQData) -> Result<PEQData, String> {
     let mut normalized = peq.clone();
     normalized.clamp_to_capabilities(&storage_capabilities(peq.filters.len()));
     Ok(normalized)
+}
+
+/// Case-insensitive identity of a profile name: `Foo` and `foo` are one
+/// profile, matching the filesystem store's stem comparison.
+pub fn profile_identity_key(name: &str) -> String {
+    name.chars()
+        .map(|character| {
+            if character.is_ascii_uppercase() {
+                character.to_ascii_lowercase()
+            } else {
+                character
+            }
+        })
+        .collect()
+}
+
+/// In-memory profile library: the storage-independent rules the filesystem
+/// store and the browser store both follow.
+#[derive(Debug, Clone, Default)]
+pub struct ProfileList {
+    entries: Vec<StoredProfile>,
+}
+
+impl ProfileList {
+    pub fn new(entries: Vec<StoredProfile>) -> Self {
+        Self { entries }
+    }
+
+    pub fn entries(&self) -> &[StoredProfile] {
+        &self.entries
+    }
+
+    pub fn into_entries(self) -> Vec<StoredProfile> {
+        self.entries
+    }
+
+    pub fn position(&self, name: &str) -> Option<usize> {
+        let key = profile_identity_key(name);
+        self.entries
+            .iter()
+            .position(|entry| profile_identity_key(&entry.name) == key)
+    }
+
+    pub fn save(&mut self, name: &str, peq: &PEQData, modified: Option<u64>) -> Result<(), String> {
+        validate_name(name)?;
+        let entry = StoredProfile {
+            name: name.to_string(),
+            data: normalize_for_storage(peq)?,
+            modified,
+        };
+        match self.position(name) {
+            Some(index) => self.entries[index] = entry,
+            None => self.entries.push(entry),
+        }
+        Ok(())
+    }
+
+    /// Save only when the identity is absent. Returns `false` when it exists.
+    pub fn save_if_absent(
+        &mut self,
+        name: &str,
+        peq: &PEQData,
+        modified: Option<u64>,
+    ) -> Result<bool, String> {
+        validate_name(name)?;
+        if self.position(name).is_some() {
+            return Ok(false);
+        }
+        self.save(name, peq, modified)?;
+        Ok(true)
+    }
+
+    pub fn delete(&mut self, name: &str) -> Result<(), String> {
+        match self.position(name) {
+            Some(index) => {
+                self.entries.remove(index);
+                Ok(())
+            }
+            None => Err(format!("Profile not found: {name}")),
+        }
+    }
+
+    pub fn rename(&mut self, from: &str, to: &str) -> Result<(), String> {
+        validate_name(to)?;
+        let Some(index) = self.position(from) else {
+            return Err(format!("Profile not found: {from}"));
+        };
+        if let Some(other) = self.position(to) {
+            if other != index {
+                return Err(format!("A profile named \"{to}\" already exists"));
+            }
+        }
+        self.entries[index].name = to.to_string();
+        Ok(())
+    }
 }
 
 impl ProfileStore {
@@ -460,7 +555,7 @@ fn replace_file(temporary: &Path, destination: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn validate_name(name: &str) -> Result<(), String> {
+pub fn validate_name(name: &str) -> Result<(), String> {
     if name.is_empty()
         || name.trim() != name
         || name.ends_with('.')
@@ -709,4 +804,40 @@ fn read_profile(dir: &Path, path: &Path) -> Result<(Option<StoredProfile>, Vec<S
         }),
         warnings,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn peq() -> PEQData {
+        PEQData::default()
+    }
+
+    #[test]
+    fn profile_list_uses_one_case_insensitive_identity() {
+        let mut list = ProfileList::default();
+        list.save("Studio", &peq(), Some(1)).unwrap();
+        assert!(!list.save_if_absent("studio", &peq(), Some(2)).unwrap());
+        list.save("STUDIO", &peq(), Some(3)).unwrap();
+        assert_eq!(list.entries().len(), 1);
+        assert_eq!(list.entries()[0].name, "STUDIO");
+        assert_eq!(list.entries()[0].modified, Some(3));
+        assert_eq!(list.position("studio"), Some(0));
+    }
+
+    #[test]
+    fn profile_list_rename_and_delete_keep_names_valid() {
+        let mut list = ProfileList::default();
+        list.save("Studio", &peq(), None).unwrap();
+        assert!(list.rename("studio", "Daily").is_ok());
+        assert_eq!(list.entries()[0].name, "Daily");
+        assert!(list.rename("Daily", "Default EQ").is_err());
+        assert!(list.rename("Daily", "Studio 2").is_ok());
+        list.save("Studio 3", &peq(), None).unwrap();
+        assert!(list.rename("Studio 2", "studio 3").is_err());
+        assert!(list.delete("STUDIO 2").is_ok());
+        assert!(list.delete("Studio 2").is_err());
+        assert_eq!(list.entries().len(), 1);
+    }
 }
