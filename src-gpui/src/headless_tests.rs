@@ -597,7 +597,10 @@ fn headless_inner(cx: &mut TestAppContext) {
 
     // Device chooser intro wraps inside the modal (needs 2+ devices to
     // open the chooser; skipped silently when it auto-connects instead).
-    click_label(&mut vcx2, "Close Add a curve");
+    vcx2.update(|window, app| {
+        window.render_frame(app);
+        window.within("dialog").click("close", app);
+    });
     draw(&mut vcx2);
     // Focus must return outside the closed modal after close: the
     // opener when it had focus (keyboard path), else the root fallback.
@@ -705,7 +708,10 @@ fn headless_inner(cx: &mut TestAppContext) {
         "horizontal overflow in trace modal at 720px:\n{}",
         violations.join("\n")
     );
-    click_label(&mut vcx, "Close Add a curve");
+    vcx.update(|window, app| {
+        window.render_frame(app);
+        window.within("dialog").click("close", app);
+    });
     draw(&mut vcx);
     click_label(&mut vcx, "Device");
     draw(&mut vcx);

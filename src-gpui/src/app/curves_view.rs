@@ -307,6 +307,31 @@ impl GlacierShell {
         });
         self.trace_modal_kind = Some(kind);
         self.prepare_trace_modal(window, cx);
+        let title = match kind {
+            TraceImportKind::General => self.t("library:addTraceModal.addACurve"),
+            TraceImportKind::Measurement => self.t("library:tuningPanel.addMeasurement"),
+        };
+        let weak = cx.entity().downgrade();
+        let weak_for_close = weak.clone();
+        {
+            let app = cx.borrow_mut();
+            window.open_dialog(app, move |dialog, _, cx| {
+                let body = weak
+                    .update(cx, |this, cx| this.render_trace_body(cx))
+                    .unwrap_or_else(|_| div().into_any_element());
+                let weak_close = weak_for_close.clone();
+                dialog
+                    .title(title.clone())
+                    .centered()
+                    .w(px(640.))
+                    .child(body)
+                    .on_close(move |_, _, cx| {
+                        let _ = weak_close.update(cx, |this, cx| {
+                            this.close_trace_modal_for_key(cx);
+                        });
+                    })
+            });
+        }
         cx.notify();
     }
 

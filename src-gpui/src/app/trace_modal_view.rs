@@ -104,8 +104,11 @@ impl GlacierShell {
         cx.notify();
     }
 
-    fn close_trace_modal(&mut self, cx: &mut Context<Self>) {
-        self.close_trace_modal_for_key(cx);
+    pub(super) fn close_trace_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.trace_modal_kind.is_some() {
+            window.close_dialog(cx.borrow_mut());
+            self.close_trace_modal_for_key(cx);
+        }
     }
 
     pub(super) fn prepare_trace_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -476,6 +479,7 @@ impl GlacierShell {
                 self.online.loaded_ids.insert(device.id.clone());
                 self.online.loading_device = None;
                 self.trace_modal_kind = None;
+                window.close_dialog(cx.borrow_mut());
                 let message = self.tr_args(
                     "library:addTraceModal.loaded",
                     &[("name", &device.brand), ("name2", &device.name)],
@@ -565,6 +569,7 @@ impl GlacierShell {
             let point_count = points.len().to_string();
             let _ = this.update_in(cx, |this, window, cx| {
                 this.trace_modal_kind = None;
+                window.close_dialog(cx.borrow_mut());
                 this.trace_error = None;
                 if is_target {
                     let custom_count = this
@@ -664,17 +669,12 @@ impl GlacierShell {
         (format!("{prefix}{rank_text}"), color)
     }
 
-    pub(super) fn render_trace_modal(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_trace_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(kind) = self.trace_modal_kind else {
             return div().into_any_element();
         };
         let muted = design::muted();
         let foreground = design::text();
-        let title = match kind {
-            TraceImportKind::General => self.t("library:addTraceModal.addACurve"),
-            TraceImportKind::Measurement => self.t("library:tuningPanel.addMeasurement"),
-        };
-        let close_label = self.tr_args("shell:actions.close", &[("title", &title)]);
         let description = self.t("library:addTraceModal.description");
         let field_label = self.t("library:addTraceModal.headphoneOrBrand");
         let download_help = self.t("library:addTraceModal.downloadHelp");
@@ -1266,79 +1266,9 @@ impl GlacierShell {
             );
         }
 
-        div()
-            .id("trace-backdrop")
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000073))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.close_trace_modal(cx)),
-            )
-            .child(
-                v_flex()
-                    .focus_trap("trace-modal", &self.trace_modal_focus)
-                    .role(Role::Dialog)
-                    .aria_label(title.clone())
-                    .w(px(640.))
-                    .max_w(px(640.))
-                    .max_h(relative(0.85))
-                    .overflow_hidden()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(design::border())
-                    .bg(design::popover())
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(16.))
-                            .pt(px(20.))
-                            .pb(px(12.))
-                            .px(px(24.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_BODY))
-                                    .font_semibold()
-                                    .line_height(relative(1.4))
-                                    .text_color(foreground)
-                                    .child(title),
-                            )
-                            .child(
-                                Button::new("trace-close")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .w(px(36.))
-                                    .p(px(0.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(close_label)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.close_trace_modal(cx);
-                                    }))
-                                    .child(
-                                        Icon::new(AssetIcon::X)
-                                            .with_size(px(16.))
-                                            .text_color(muted),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        design::v_scroll("trace-modal-scroll")
-                            .flex_1()
-                            .min_h(px(0.))
-                            .child(body),
-                    ),
-            )
+        design::v_scroll("trace-modal-scroll")
+            .max_h(px(560.))
+            .child(body)
             .into_any_element()
     }
 }

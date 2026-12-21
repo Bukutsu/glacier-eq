@@ -32,7 +32,7 @@ use glacier_core::eq::iir_math::EqResponseModel;
 use glacier_core::profiles::StoredProfile;
 use glacier_core::{Filter, FilterType, PEQData};
 use gpui_kit::assets::IconName as AssetIcon;
-use gpui_kit::base::{Disableable as _, FocusTrapElement as _, Selectable as _};
+use gpui_kit::base::{Disableable as _, Selectable as _};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
@@ -561,7 +561,6 @@ pub struct GlacierShell {
     window_width: Pixels,
     floating_preview_shown: bool,
     floating_preview_seq: u64,
-    trace_modal_focus: FocusHandle,
     profile_import_focus: FocusHandle,
     rename_focus: FocusHandle,
     melody_rename_focus: FocusHandle,
@@ -1154,7 +1153,6 @@ impl GlacierShell {
             window_width: px(1280.),
             floating_preview_shown: false,
             floating_preview_seq: 0,
-            trace_modal_focus: cx.focus_handle(),
             profile_import_focus: cx.focus_handle(),
             rename_focus: cx.focus_handle(),
             melody_rename_focus: cx.focus_handle(),
@@ -1836,7 +1834,7 @@ impl GlacierShell {
                 return true;
             }
             if self.trace_modal_kind.is_some() {
-                self.close_trace_modal_for_key(cx);
+                self.close_trace_modal(window, cx);
                 return true;
             }
             if self.melody_ui.chooser.is_some() {
@@ -6437,8 +6435,6 @@ impl GlacierShell {
     fn sync_modal_focus(&mut self, window: &mut Window, cx: &mut App) {
         let active: Option<(&'static str, &FocusHandle)> = if self.melody_ui.rename_slot.is_some() {
             Some(("melody-rename", &self.melody_rename_focus))
-        } else if self.trace_modal_kind.is_some() {
-            Some(("trace", &self.trace_modal_focus))
         } else if self.profile_import.is_some() {
             Some(("profile-import", &self.profile_import_focus))
         } else if self.rename_from.is_some() {
@@ -6586,7 +6582,6 @@ impl Render for GlacierShell {
             root = root.child(self.render_floating_graph_preview(cx));
         }
         root.child(self.render_titlebar(cx))
-            .child(self.render_trace_modal(cx))
     }
 }
 
