@@ -2184,6 +2184,7 @@ name = "glacier-app"
 version = "0.1.0"
 dependencies = [
  "glacier-core",
+ "serde",
 ]
 
 [[package]]

@@ -7,4 +7,5 @@
 //! crate owns persistence and transport.
 
 pub mod connection;
+pub mod draft;
 pub mod sim;
