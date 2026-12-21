@@ -18,12 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.exp
-import kotlin.math.ln
-import kotlin.math.pow
-import kotlin.math.sin
+import org.json.JSONObject
 
 /**
  * Reconstruction-filter mode descriptions and simulated time/frequency
@@ -70,60 +65,27 @@ internal val defaultFilterMeta = FilterModeMeta(
 
 internal fun filterModeMeta(mode: String): FilterModeMeta = filterModeMetas[mode] ?: defaultFilterMeta
 
-private fun sinc(x: Double): Double {
-    if (abs(x) < 1e-6) return 1.0
-    val pix = PI * x
-    return sin(pix) / pix
-}
-
 internal const val FILTER_CURVE_POINTS = 181
 
-/** Impulse response over [-0.8, +0.8] ms at a 48 kHz base rate, peak 1.0. */
-internal fun filterTimeCurve(mode: String, length: Int = FILTER_CURVE_POINTS): FloatArray {
-    val meta = filterModeMeta(mode)
-    val samplePeriodMs = 1.0 / 48.0
-    val stepMs = 1.6 / (length - 1)
-    return FloatArray(length) { i ->
-        val t = -0.8 + i * stepMs
-        val n = t / samplePeriodMs
-        val y = when (meta.phaseType) {
-            "nos" -> if (abs(t) <= samplePeriodMs * 0.75) 1.0 else 0.0
-            "minimum" -> when {
-                t < -0.015 -> 0.0
-                meta.rollOff == "fast" -> sinc(n) * exp(-0.065 * n)
-                else -> sinc(0.65 * n) * exp(-0.16 * n)
-            }
-            else -> if (meta.rollOff == "fast") {
-                sinc(n) * exp(-0.0032 * n * n)
-            } else {
-                sinc(0.65 * n) * exp(-0.022 * n * n)
-            }
+private val filterCurveCache = mutableMapOf<Pair<String, Int>, Pair<FloatArray, FloatArray>>()
+
+private fun filterCurves(mode: String, length: Int): Pair<FloatArray, FloatArray> =
+    filterCurveCache.getOrPut(mode to length) {
+        val json = JSONObject(AppStores.core.filterCurves(mode, length))
+        fun values(name: String): FloatArray {
+            val array = json.getJSONArray(name)
+            return FloatArray(array.length()) { array.getDouble(it).toFloat() }
         }
-        y.toFloat()
+        values("time") to values("freq")
     }
-}
+
+/** Impulse response over [-0.8, +0.8] ms at a 48 kHz base rate, peak 1.0. */
+internal fun filterTimeCurve(mode: String, length: Int = FILTER_CURVE_POINTS): FloatArray =
+    filterCurves(mode, length).first
 
 /** Attenuation in dB over [10, 24] kHz, range [-60, 0]. */
-internal fun filterFreqCurve(mode: String, length: Int = FILTER_CURVE_POINTS): FloatArray {
-    val meta = filterModeMeta(mode)
-    val stepKhz = 14.0 / (length - 1)
-    return FloatArray(length) { i ->
-        val f = 10.0 + i * stepKhz
-        val db = when (meta.rollOff) {
-            "none" -> {
-                val sincVal = abs(sinc(f / 48.0))
-                if (sincVal > 1e-4) 20.0 * (ln(sincVal) / ln(10.0)) else -40.0
-            }
-            "slow" -> if (f <= 15.0) 0.0 else -((f - 15.0) / 2.8).pow(2.2)
-            else -> when {
-                f <= 20.0 -> 0.0
-                f <= 22.05 -> -(((f - 20.0) / 2.05).pow(2.5)) * 60.0
-                else -> -60.0
-            }
-        }
-        maxOf(-60.0, db).toFloat()
-    }
-}
+internal fun filterFreqCurve(mode: String, length: Int = FILTER_CURVE_POINTS): FloatArray =
+    filterCurves(mode, length).second
 
 internal fun lerpCurve(a: FloatArray, b: FloatArray, t: Float): FloatArray {
     val len = minOf(a.size, b.size)

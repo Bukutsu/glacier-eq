@@ -7,66 +7,21 @@
 //! and a collection size limit for new additions. GPUI stores one JSON
 //! file (traces.json) in the shared app data directory, written atomically.
 
-use crate::clock::{SystemTime, UNIX_EPOCH};
+use glacier_platform::clock::{SystemTime, UNIX_EPOCH};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::app::TraceData;
-
-pub const TRACE_LIBRARY_LIMIT: usize = 2000;
-const MAX_PERSISTED_POINTS: usize = 100_000;
-
-#[derive(Clone, Default)]
-pub struct PersistedTraces {
-    pub measurements: Vec<TraceData>,
-    pub visible_measurement_ids: Vec<String>,
-    pub user_targets: Vec<TraceData>,
-    pub active_target_ids: Vec<String>,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct LoadReport {
-    pub malformed: bool,
-    pub backed_up: bool,
-    pub blocked: bool,
-}
-
-#[derive(Serialize, Deserialize)]
-struct StoredFile {
-    #[serde(default)]
-    measurements: Vec<StoredMeasurement>,
-    #[serde(rename = "userTargets", default)]
-    user_targets: Vec<StoredTarget>,
-    #[serde(rename = "activeTargetIds", default)]
-    active_target_ids: Vec<String>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct StoredMeasurement {
-    id: String,
-    name: String,
-    visible: bool,
-    points: Vec<StoredPoint>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct StoredTarget {
-    id: String,
-    name: String,
-    points: Vec<StoredPoint>,
-}
-
-#[derive(Clone, Copy, Serialize, Deserialize)]
-struct StoredPoint {
-    freq: f32,
-    db: f32,
-}
+pub use glacier_app::traces::{
+    LoadReport, PersistedTraces, TRACE_LIBRARY_LIMIT, measurement_db_at, validate_import_points,
+};
+use glacier_app::traces::{
+    StoredFile, StoredMeasurement, StoredTarget, parse_measurement, parse_target, stored_points,
+};
 
 pub fn path() -> Result<PathBuf, String> {
-    Ok(crate::settings::data_dir()?.join("traces.json"))
+    Ok(glacier_platform::dirs::data_dir()?.join("traces.json"))
 }
 
 pub fn load(builtin_ids: &BTreeSet<String>) -> (PersistedTraces, LoadReport) {
@@ -81,7 +36,7 @@ pub fn load_from(path: &Path, builtin_ids: &BTreeSet<String>) -> (PersistedTrace
     // parsed whole on the UI thread before recovery can run. The bound lives
     // in platform_fs so desktop and web share one implementation.
     const MAX_TRACES_BYTES: usize = 64 * 1024 * 1024;
-    let raw = match crate::platform_fs::read_bounded(path, MAX_TRACES_BYTES) {
+    let raw = match glacier_platform::storage::read_bounded(path, MAX_TRACES_BYTES) {
         Ok(raw) => raw,
         Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
             return (
@@ -237,160 +192,13 @@ pub fn save_to(path: &Path, traces: &PersistedTraces) -> Result<(), String> {
     };
     let bytes =
         serde_json::to_vec(&stored).map_err(|error| format!("serialize traces: {error}"))?;
-    crate::fsutil::atomic_write(path, &bytes)
-}
-
-fn stored_points(points: &[(f32, f32)]) -> Vec<StoredPoint> {
-    points
-        .iter()
-        .map(|&(freq, db)| StoredPoint { freq, db })
-        .collect()
-}
-
-/// Log-domain interpolation of a trace's dB value at a frequency,
-/// clamped to the end points (TS interpolateMeasurementDb semantics).
-pub(super) fn measurement_db_at(points: &[(f32, f32)], frequency: f32) -> f32 {
-    if points.is_empty() {
-        return 0.0;
-    }
-    if frequency <= points[0].0 {
-        return points[0].1;
-    }
-    let last = points.len() - 1;
-    if frequency >= points[last].0 {
-        return points[last].1;
-    }
-    let high = points.partition_point(|point| point.0 < frequency);
-    let low = high - 1;
-    let (low_freq, low_db) = points[low];
-    let (high_freq, high_db) = points[high];
-    if high_freq <= low_freq {
-        return high_db;
-    }
-    let span = high_freq.log10() - low_freq.log10();
-    if span <= 0.0 {
-        return high_db;
-    }
-    let ratio = (frequency.log10() - low_freq.log10()) / span;
-    low_db + (high_db - low_db) * ratio
-}
-
-fn normalize_points(mut points: Vec<(f32, f32)>) -> (Vec<(f32, f32)>, bool) {
-    points.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut normalized: Vec<(f32, f32)> = Vec::with_capacity(points.len());
-    let mut damaged = false;
-    for point in points {
-        if !(20.0..=20_000.0).contains(&point.0) {
-            damaged = true;
-            continue;
-        }
-        if let Some(last) = normalized.last_mut()
-            && last.0 == point.0
-        {
-            *last = point;
-            damaged = true;
-            continue;
-        }
-        normalized.push(point);
-    }
-    (normalized, damaged)
-}
-
-fn parse_points(value: Option<&Value>) -> Option<(Vec<(f32, f32)>, bool)> {
-    let items = value?.as_array()?;
-    if items.len() > MAX_PERSISTED_POINTS {
-        return None;
-    }
-    let mut points: Vec<(f32, f32)> = Vec::with_capacity(items.len());
-    for item in items {
-        let freq = item.get("freq")?.as_f64()?;
-        let db = item.get("db")?.as_f64()?;
-        if !freq.is_finite() || !db.is_finite() {
-            return None;
-        }
-        let (freq, db) = (freq as f32, db as f32);
-        if !freq.is_finite() || !db.is_finite() {
-            return None;
-        }
-        points.push((freq, db));
-    }
-    let (normalized, damaged) = normalize_points(points);
-    if normalized.len() < 2 {
-        return None;
-    }
-    // Persisted traces are stored 1 kHz-normalized; renormalizing on load
-    // recovers traces whose reference offset drifted (TS parity).
-    let reference = measurement_db_at(&normalized, 1_000.0);
-    if !reference.is_finite() {
-        return None;
-    }
-    let normalized: Vec<(f32, f32)> = normalized
-        .into_iter()
-        .map(|(freq, db)| (freq, db - reference))
-        .collect();
-    if normalized.iter().any(|(_, db)| !db.is_finite()) {
-        return None;
-    }
-    Some((normalized, damaged))
-}
-
-/// Validate imported points as they will be stored: f32-representable,
-/// finite, positive frequencies, at least two distinct frequencies.
-pub(super) fn validate_import_points(points: &[(f64, f64)]) -> Result<Vec<(f32, f32)>, String> {
-    let mut converted: Vec<(f32, f32)> = Vec::with_capacity(points.len());
-    for &(freq, db) in points {
-        let (freq, db) = (freq as f32, db as f32);
-        if !freq.is_finite() || !db.is_finite() || freq <= 0.0 {
-            return Err("invalid point".to_string());
-        }
-        converted.push((freq, db));
-    }
-    let (normalized, _) = normalize_points(converted);
-    if normalized.len() < 2 {
-        return Err("at least two distinct frequencies required".to_string());
-    }
-    Ok(normalized)
-}
-
-fn parse_measurement(item: &Value, seen: &mut BTreeSet<String>) -> Option<(TraceData, bool, bool)> {
-    let id = item.get("id")?.as_str()?;
-    let name = item.get("name")?.as_str()?;
-    let visible = item.get("visible")?.as_bool()?;
-    let (points, damaged) = parse_points(item.get("points"))?;
-    if id.is_empty() || !seen.insert(id.to_string()) {
-        return None;
-    }
-    Some((
-        TraceData {
-            id: id.to_string(),
-            name: name.to_string(),
-            points,
-        },
-        visible,
-        damaged,
-    ))
-}
-
-fn parse_target(item: &Value, seen: &mut BTreeSet<String>) -> Option<(TraceData, bool)> {
-    let id = item.get("id")?.as_str()?;
-    let name = item.get("name")?.as_str()?;
-    let (points, damaged) = parse_points(item.get("points"))?;
-    if id.is_empty() || !seen.insert(id.to_string()) {
-        return None;
-    }
-    Some((
-        TraceData {
-            id: id.to_string(),
-            name: name.to_string(),
-            points,
-        },
-        damaged,
-    ))
+    glacier_platform::storage::atomic_write(path, &bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glacier_app::traces::TraceData;
 
     fn temp_path(tag: &str) -> PathBuf {
         std::env::temp_dir().join(format!(

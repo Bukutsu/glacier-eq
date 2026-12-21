@@ -12,7 +12,7 @@ use glacier_core::PEQData;
 use gpui_kit::*;
 
 use crate::design;
-use crate::eq::{Point as CurvePoint, db_to_norm, format_axis_db, freq_to_norm};
+use glacier_core::eq::graph::{Point as CurvePoint, db_to_norm, format_axis_db, freq_to_norm};
 
 const GRID_FREQS: [f32; 10] = [
     20.0, 50.0, 100.0, 200.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0, 20_000.0,

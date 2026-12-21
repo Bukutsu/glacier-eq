@@ -6,9 +6,9 @@
 use super::*;
 use crate::diagnostics::{self, Level};
 
-impl GlacierApp {
+impl GlacierShell {
     fn diagnostic_context(&self) -> diagnostics::ReportContext {
-        let (device_name, device_id, protocol) = if self.connected
+        let (device_name, device_id, protocol) = if self.connection.connected
             && let Some(identity) = self.selected_real_identity()
         {
             let profile = glacier_core::device::get_supported_device_with_name(
@@ -24,7 +24,7 @@ impl GlacierApp {
                 )),
                 profile.map(|profile| profile.protocol.id.to_string()),
             )
-        } else if self.connected {
+        } else if self.connection.connected {
             match self.selected_sim_device() {
                 Some(device) => (
                     Some(device.profile_name.clone()),
@@ -59,8 +59,42 @@ impl GlacierApp {
         }
     }
 
-    fn close_diagnostics(&mut self, cx: &mut Context<Self>) {
-        self.diagnostics_open = false;
+    pub(super) fn close_diagnostics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.diag_ui.open {
+            self.diag_ui.open = false;
+            window.close_dialog(cx.borrow_mut());
+            cx.notify();
+        }
+    }
+
+    pub(super) fn open_diagnostics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.diag_ui.open {
+            return;
+        }
+        self.diag_ui.open = true;
+        let title = self.t("shell:navigation.diagnostics");
+        let weak = cx.entity().downgrade();
+        let weak_for_close = weak.clone();
+        {
+            let app = cx.borrow_mut();
+            window.open_dialog(app, move |dialog, _, cx| {
+                let body = weak
+                    .update(cx, |this, cx| this.render_diagnostics_body(cx))
+                    .unwrap_or_else(|_| div().into_any_element());
+                let weak_close = weak_for_close.clone();
+                dialog
+                    .title(title.clone())
+                    .centered()
+                    .w(px(800.))
+                    .child(div().h(px(540.)).child(body))
+                    .on_close(move |_, _, cx| {
+                        let _ = weak_close.update(cx, |this, cx| {
+                            this.diag_ui.open = false;
+                            cx.notify();
+                        });
+                    })
+            });
+        }
         cx.notify();
     }
 
@@ -70,17 +104,13 @@ impl GlacierApp {
         self.show_toast(self.t("editor:diagnostics.copied"), ToastKind::Success, cx);
     }
 
-    pub(super) fn render_diagnostics_dialog(&self, cx: &mut Context<Self>) -> AnyElement {
-        if !self.diagnostics_open {
-            return div().into_any_element();
-        }
+    pub(super) fn render_diagnostics_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let muted = design::muted();
         let foreground = design::text();
-        let title = self.t("shell:navigation.diagnostics");
-        let close_label = self.tr_args("shell:actions.close", &[("title", &title)]);
         let events = diagnostics::snapshot();
         let query = self
-            .diag_search_input
+            .diag_ui
+            .search_input
             .read(cx)
             .value()
             .trim()
@@ -90,7 +120,7 @@ impl GlacierApp {
         let info_count = events.iter().filter(|e| e.level == Level::Info).count();
         let filtered: Vec<&diagnostics::Event> = events
             .iter()
-            .filter(|event| self.diag_filter.matches(event.level))
+            .filter(|event| self.diag_ui.filter.matches(event.level))
             .filter(|event| {
                 query.is_empty()
                     || crate::online_db::fuzzy_match(&query, &event.message)
@@ -153,7 +183,7 @@ impl GlacierApp {
                 DiagFilter::Info => "editor:diagnostics.levels.Info",
             };
             let label = self.t(level_key);
-            let active = self.diag_filter == filter;
+            let active = self.diag_ui.filter == filter;
             severity_group = severity_group.child(
                 Button::new(("diag-level", index))
                     .ghost()
@@ -168,7 +198,7 @@ impl GlacierApp {
                     .selected(active)
                     .accessibility_label(label.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.diag_filter = filter;
+                        this.diag_ui.filter = filter;
                         cx.notify();
                     }))
                     .child(
@@ -191,7 +221,7 @@ impl GlacierApp {
             .border_color(design::input_border())
             .bg(design::field())
             .child(
-                Input::new(&self.diag_search_input)
+                Input::new(&self.diag_ui.search_input)
                     .aria_label(search_aria)
                     .appearance(false)
                     .bordered(false)
@@ -218,7 +248,7 @@ impl GlacierApp {
             .flex()
             .flex_col()
             .overflow_y_scroll()
-            .track_scroll(&self.diag_log_scroll);
+            .track_scroll(&self.diag_ui.log_scroll);
         if filtered.is_empty() {
             let empty_text = if events.is_empty() {
                 self.t("editor:diagnostics.empty")
@@ -298,7 +328,7 @@ impl GlacierApp {
             .border_color(design::border())
             .bg(design::card())
             .child(log_scroll)
-            .vertical_scrollbar(&self.diag_log_scroll);
+            .vertical_scrollbar(&self.diag_ui.log_scroll);
 
         let count_label = self.tr_args(
             "editor:diagnostics.eventCount",
@@ -326,14 +356,14 @@ impl GlacierApp {
                             .child(
                                 Switch::new("diag-follow")
                                     .with_size(Size::Small)
-                                    .checked(self.diag_follow)
+                                    .checked(self.diag_ui.follow)
                                     .accessibility_label(self.t("editor:diagnostics.follow"))
                                     .on_click(cx.listener(|this, next, _, _| {
-                                        this.diag_follow = *next;
-                                        if this.diag_follow {
-                                            this.diag_seen_events =
+                                        this.diag_ui.follow = *next;
+                                        if this.diag_ui.follow {
+                                            this.diag_ui.seen_events =
                                                 crate::diagnostics::snapshot().len();
-                                            this.diag_log_scroll.scroll_to_bottom();
+                                            this.diag_ui.log_scroll.scroll_to_bottom();
                                         }
                                     })),
                             )
@@ -353,9 +383,9 @@ impl GlacierApp {
                             .accessibility_label(self.t("editor:diagnostics.jumpLatest"))
                             .tooltip(self.t("editor:diagnostics.jumpLatest"))
                             .on_click(cx.listener(|this, _, _, _| {
-                                this.diag_follow = true;
-                                this.diag_seen_events = crate::diagnostics::snapshot().len();
-                                this.diag_log_scroll.scroll_to_bottom();
+                                this.diag_ui.follow = true;
+                                this.diag_ui.seen_events = crate::diagnostics::snapshot().len();
+                                this.diag_ui.log_scroll.scroll_to_bottom();
                             }))
                             .child(
                                 Icon::new(AssetIcon::ArrowDownToLine)
@@ -408,97 +438,26 @@ impl GlacierApp {
                     ),
             );
 
-        div()
-            .id("diagnostics-backdrop")
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
+        v_flex()
+            .flex_1()
+            .min_h(px(0.))
+            .w_full()
             .px(px(16.))
-            .bg(rgba(0x00000073))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.close_diagnostics(cx)),
-            )
-            .child(
-                v_flex()
-                    .focus_trap("diagnostics-modal", &self.diagnostics_focus)
-                    .role(Role::Dialog)
-                    .aria_label(title.clone())
-                    .w_full()
-                    .h(relative(0.85))
-                    .max_w(px(800.))
-                    .max_h(px(600.))
-                    .overflow_hidden()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(design::border())
-                    .bg(design::popover())
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(16.))
-                            .pt(px(20.))
-                            .pb(px(12.))
-                            .px(px(24.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_BODY))
-                                    .font_semibold()
-                                    .line_height(relative(1.4))
-                                    .text_color(foreground)
-                                    .child(title),
-                            )
-                            .child(
-                                Button::new("diagnostics-close")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .w(px(36.))
-                                    .p(px(0.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(close_label)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.close_diagnostics(cx);
-                                    }))
-                                    .child(
-                                        Icon::new(AssetIcon::X)
-                                            .with_size(px(16.))
-                                            .text_color(muted),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_h(px(0.))
-                            .w_full()
-                            .px(px(16.))
-                            .pb(px(16.))
-                            .gap(px(12.))
-                            .child(self.render_toggle_setting_row(
-                                SettingToggle::DebugAutoDiscard,
-                                self.t("editor:diagnostics.autoDiscard"),
-                                self.t("editor:diagnostics.autoDiscardDescription"),
-                                self.debug_auto_discard,
-                                false,
-                                false,
-                                cx,
-                            ))
-                            .child(counts)
-                            .child(controls)
-                            .child(log_box)
-                            .child(footer),
-                    ),
-            )
+            .pb(px(16.))
+            .gap(px(12.))
+            .child(self.render_toggle_setting_row(
+                SettingToggle::DebugAutoDiscard,
+                self.t("editor:diagnostics.autoDiscard"),
+                self.t("editor:diagnostics.autoDiscardDescription"),
+                self.debug_auto_discard,
+                false,
+                false,
+                cx,
+            ))
+            .child(counts)
+            .child(controls)
+            .child(log_box)
+            .child(footer)
             .into_any_element()
     }
 }

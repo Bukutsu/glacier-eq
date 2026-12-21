@@ -68,3 +68,114 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::device::{DeviceProfile, SUPPORTED_DEVICES};
+    use std::collections::VecDeque;
+
+    /// Records every written frame and replays scripted read replies, so a
+    /// test can assert the exact byte sequence a session puts on the wire.
+    #[derive(Default)]
+    struct RecordingIo {
+        writes: Vec<Vec<u8>>,
+        sleeps: Vec<u64>,
+        replies: VecDeque<Vec<u8>>,
+    }
+
+    impl DeviceIo for RecordingIo {
+        async fn write(&mut self, data: &[u8]) -> Result<(), String> {
+            self.writes.push(data.to_vec());
+            Ok(())
+        }
+
+        async fn read(&mut self, _timeout_ms: i32) -> Result<Vec<u8>, String> {
+            Ok(self.replies.pop_front().unwrap_or_default())
+        }
+
+        async fn sleep_ms(&mut self, ms: u64) {
+            self.sleeps.push(ms);
+        }
+    }
+
+    fn ja11_profile() -> &'static DeviceProfile {
+        SUPPORTED_DEVICES
+            .iter()
+            .find(|profile| profile.controls == Some(Controls::Ja11))
+            .expect("catalog has a JA11 profile")
+    }
+
+    fn volume_reply(value: u8) -> Vec<u8> {
+        vec![0xbb, 0x0b, 0, 0, 0x02, 1, value, 0, 0xee]
+    }
+
+    fn request_frame() -> Vec<u8> {
+        vec![2, 0xbb, 0x0b, 0, 0, 0x02, 0, 0, 0xee]
+    }
+
+    #[test]
+    fn ja11_read_writes_the_exact_request_frame() {
+        let mut io = RecordingIo::default();
+        // First reply is consumed by the initial drain as "nothing pending".
+        io.replies.push_back(Vec::new());
+        io.replies.push_back(volume_reply(42));
+        let mut session = DeviceSession::from_io(io, ja11_profile(), None, 0);
+
+        let value = crate::device::block_on(session.ja11_control("volume")).expect("read");
+
+        assert_eq!(value, 42);
+        assert_eq!(session.io.writes, vec![request_frame()]);
+        assert_eq!(session.io.sleeps, vec![500, 200]);
+    }
+
+    #[test]
+    fn ja11_set_with_current_value_sends_no_write_packet() {
+        let mut io = RecordingIo::default();
+        io.replies.push_back(Vec::new());
+        io.replies.push_back(volume_reply(10));
+        let mut session = DeviceSession::from_io(io, ja11_profile(), None, 0);
+
+        let result = crate::device::block_on(session.set_ja11_control("volume", 10)).expect("set");
+
+        assert_eq!(result, Some(10));
+        assert_eq!(session.io.writes, vec![request_frame()]);
+    }
+
+    #[test]
+    fn ja11_set_writes_then_reads_back() {
+        let mut io = RecordingIo::default();
+        io.replies.push_back(Vec::new());
+        io.replies.push_back(volume_reply(42));
+        io.replies.push_back(Vec::new());
+        io.replies.push_back(volume_reply(10));
+        let mut session = DeviceSession::from_io(io, ja11_profile(), None, 0);
+
+        let result = crate::device::block_on(session.set_ja11_control("volume", 10)).expect("set");
+
+        assert_eq!(result, Some(10));
+        assert_eq!(
+            session.io.writes,
+            vec![
+                request_frame(),
+                vec![2, 0xaa, 0x0a, 0, 0, 0x02, 1, 10, 0, 0xee],
+                request_frame(),
+            ]
+        );
+    }
+
+    #[test]
+    fn ja11_control_on_wrong_profile_writes_nothing() {
+        let profile = SUPPORTED_DEVICES
+            .iter()
+            .find(|profile| profile.controls != Some(Controls::Ja11))
+            .expect("catalog has a non-JA11 profile");
+        let mut session = DeviceSession::from_io(RecordingIo::default(), profile, None, 0);
+
+        let error = crate::device::block_on(session.ja11_control("volume"))
+            .expect_err("non-JA11 profile must refuse JA11 controls");
+
+        assert!(error.contains("require a JA11"), "{error}");
+        assert!(session.io.writes.is_empty());
+    }
+}

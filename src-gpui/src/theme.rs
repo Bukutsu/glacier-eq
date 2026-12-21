@@ -9,41 +9,26 @@ use gpui_kit::component::{Theme, ThemeRegistry};
 use gpui_kit::*;
 
 use crate::design;
-use crate::themes;
+use crate::palette;
 
 pub const THEME_PREFERENCE_AUTO: &str = "auto";
 pub const DEFAULT_THEME: &str = "tokyo-night";
-
-pub const THEME_PREFERENCES: [&str; 9] = [
-    "auto",
-    "tokyo-night",
-    "tokyo-night-storm",
-    "tokyo-night-day",
-    "nord",
-    "dracula",
-    "gruvbox",
-    "catppuccin-mocha",
-    "catppuccin-latte",
-];
 
 static ACTIVE_PREFERENCE: LazyLock<RwLock<String>> =
     LazyLock::new(|| RwLock::new(DEFAULT_THEME.to_string()));
 
 /// Options offered by the desktop Settings Appearance page, in display order.
-pub fn theme_options() -> [&'static str; 9] {
-    THEME_PREFERENCES
+pub fn theme_options() -> Vec<&'static str> {
+    std::iter::once(THEME_PREFERENCE_AUTO)
+        .chain(palette::theme_ids())
+        .collect()
 }
 
 pub fn normalize_theme(preference: &str) -> &'static str {
-    match preference {
-        "glacier" => "tokyo-night",
-        "glacier-light" => "tokyo-night-day",
-        other => THEME_PREFERENCES
-            .iter()
-            .copied()
-            .find(|known| *known == other)
-            .unwrap_or(DEFAULT_THEME),
+    if preference == THEME_PREFERENCE_AUTO {
+        return THEME_PREFERENCE_AUTO;
     }
+    palette::canonical_id(preference).unwrap_or(DEFAULT_THEME)
 }
 
 pub fn is_dark_appearance(appearance: WindowAppearance) -> bool {
@@ -70,7 +55,7 @@ pub fn active_preference() -> String {
 
 pub fn load_theme_registry(cx: &mut App) {
     if let Err(error) = ThemeRegistry::global_mut(cx)
-        .load_themes_from_str(include_str!("../assets/glacier-themes.json"))
+        .load_themes_from_str(include_str!("../../data/glacier-themes.json"))
     {
         eprintln!("glacier-eq-gpui: failed to load embedded themes: {error}");
     }
@@ -79,18 +64,17 @@ pub fn load_theme_registry(cx: &mut App) {
 pub fn apply(preference: &str, appearance: WindowAppearance, cx: &mut App) -> &'static str {
     let normalized = normalize_theme(preference);
     let resolved = resolved_theme_id(normalized, appearance);
-    let definition = themes::theme_def(resolved).unwrap_or(&themes::THEMES[0]);
+    let palette = palette::palette(resolved)
+        .unwrap_or_else(|| panic!("resolved theme {resolved:?} is missing from the embedded set"));
+    let gpui_name = palette::gpui_name(resolved)
+        .unwrap_or_else(|| panic!("resolved theme {resolved:?} has no GPUI theme name"));
 
     *ACTIVE_PREFERENCE
         .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = normalized.to_string();
-    design::set_palette(definition.palette);
+    design::set_palette(palette);
 
-    if let Some(config) = ThemeRegistry::global(cx)
-        .themes()
-        .get(definition.gpui_name)
-        .cloned()
-    {
+    if let Some(config) = ThemeRegistry::global(cx).themes().get(gpui_name).cloned() {
         Theme::update(cx, |theme| {
             theme.apply_config(&config);
             // Match the original CSS font stack and type scale.
@@ -105,7 +89,7 @@ pub fn apply(preference: &str, appearance: WindowAppearance, cx: &mut App) -> &'
     } else {
         eprintln!("glacier-eq-gpui: missing embedded theme {resolved}");
     }
-    definition.id
+    resolved
 }
 
 pub fn reapply(appearance: WindowAppearance, cx: &mut App) {

@@ -96,28 +96,31 @@ fn classify_import_is_target(name: &str, content: &str, point_count: usize) -> b
     (2..=45).contains(&point_count)
 }
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn close_trace_modal_for_key(&mut self, cx: &mut Context<Self>) {
-        self.trace_modal_kind = None;
-        self.trace_error = None;
-        self.trace_search_seq = self.trace_search_seq.wrapping_add(1);
+        self.trace_modal.kind = None;
+        self.trace_modal.error = None;
+        self.trace_modal.search_seq = self.trace_modal.search_seq.wrapping_add(1);
         cx.notify();
     }
 
-    fn close_trace_modal(&mut self, cx: &mut Context<Self>) {
-        self.close_trace_modal_for_key(cx);
+    pub(super) fn close_trace_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.trace_modal.kind.is_some() {
+            window.close_dialog(cx.borrow_mut());
+            self.close_trace_modal_for_key(cx);
+        }
     }
 
     pub(super) fn prepare_trace_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.trace_error = None;
-        self.trace_search_seq = self.trace_search_seq.wrapping_add(1);
+        self.trace_modal.error = None;
+        self.trace_modal.search_seq = self.trace_modal.search_seq.wrapping_add(1);
         self.online.search_applied.clear();
         self.online.selected_owner.clear();
         self.online.results.clear();
         self.online.result_total = 0;
         self.online.result_owners.clear();
         self.online.loaded_ids.clear();
-        self.trace_search_input.update(cx, |input, cx| {
+        self.trace_modal.search_input.update(cx, |input, cx| {
             input.set_value("", window, cx);
         });
         if self.online.downloaded {
@@ -135,10 +138,11 @@ impl GlacierApp {
     }
 
     pub(super) fn on_trace_search_changed(&mut self, cx: &mut Context<Self>) {
-        self.trace_search_seq = self.trace_search_seq.wrapping_add(1);
-        let seq = self.trace_search_seq;
+        self.trace_modal.search_seq = self.trace_modal.search_seq.wrapping_add(1);
+        let seq = self.trace_modal.search_seq;
         let query = self
-            .trace_search_input
+            .trace_modal
+            .search_input
             .read(cx)
             .value()
             .trim()
@@ -148,7 +152,7 @@ impl GlacierApp {
                 .timer(Duration::from_millis(150))
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.trace_search_seq == seq {
+                if this.trace_modal.search_seq == seq {
                     this.online.search_applied = query;
                     this.apply_trace_search(cx);
                 }
@@ -201,7 +205,7 @@ impl GlacierApp {
         } else {
             SharedString::from(self.online.selected_owner.clone())
         };
-        self.trace_owner_select.update(cx, |select, cx| {
+        self.trace_modal.owner_select.update(cx, |select, cx| {
             select.set_items(items, window, cx);
             select.set_selected_value(&selected, window, cx);
         });
@@ -212,12 +216,12 @@ impl GlacierApp {
             return;
         }
         self.online.loading_index = true;
-        self.trace_error = None;
+        self.trace_modal.error = None;
         cx.notify();
         let epoch = self.online.download_epoch;
         self.spawn_background_task(
             cx,
-            online_db::OnlineDatabase::load_cached,
+            online_db::load_cached,
             move |this, result, window, cx| {
                 this.online.loading_index = false;
                 if epoch != this.online.download_epoch {
@@ -230,7 +234,7 @@ impl GlacierApp {
                         this.online.database = Some(database);
                         this.apply_trace_search(cx);
                         this.sync_trace_owner_select(window, cx);
-                        if this.trace_modal_kind.is_some() {
+                        if this.trace_modal.kind.is_some() {
                             this.online.focus_search = true;
                         }
                     }
@@ -241,7 +245,7 @@ impl GlacierApp {
                     Err(error) => {
                         // Unreadable cache: discard it so the next open
                         // starts clean (TS openDb recovery deletes too).
-                        let _ = online_db::OnlineDatabase::clear_cache();
+                        let _ = online_db::clear_cache();
                         crate::diagnostics::record(
                             crate::diagnostics::Level::Warn,
                             "storage",
@@ -253,7 +257,7 @@ impl GlacierApp {
                             "library:onlineDatabase.failedToLoadOnlineSearchManifest",
                             &[("error", &error)],
                         );
-                        this.trace_error = Some(message.clone());
+                        this.trace_modal.error = Some(message.clone());
                         this.show_toast(message, ToastKind::Error, cx);
                     }
                 }
@@ -281,10 +285,10 @@ impl GlacierApp {
     }
 
     pub(super) fn download_online_database(&mut self, cx: &mut Context<Self>) {
-        if self.online.downloading || self.trace_modal_kind.is_none() {
+        if self.online.downloading || self.trace_modal.kind.is_none() {
             return;
         }
-        self.trace_error = None;
+        self.trace_modal.error = None;
         self.online.downloading = true;
         let epoch = self.online.download_epoch;
         let progress = online_db::DownloadProgress::new();
@@ -309,7 +313,7 @@ impl GlacierApp {
                         this.online.selected_owner.clear();
                         this.apply_trace_search(cx);
                         this.sync_trace_owner_select(window, cx);
-                        if this.trace_modal_kind.is_some() {
+                        if this.trace_modal.kind.is_some() {
                             this.online.focus_search = true;
                             let _ = window;
                             let count_text = count.to_string();
@@ -335,7 +339,7 @@ impl GlacierApp {
                             "library:addTraceModal.couldNotDownloadDatabase",
                             &[("error", &error), ("err", &error)],
                         );
-                        this.trace_error = Some(message.clone());
+                        this.trace_modal.error = Some(message.clone());
                         this.show_toast(message, ToastKind::Error, cx);
                     }
                 }
@@ -345,7 +349,7 @@ impl GlacierApp {
     }
 
     pub(super) fn clear_online_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match online_db::OnlineDatabase::clear_cache() {
+        match online_db::clear_cache() {
             Ok(()) => {
                 self.online.download_epoch = self.online.download_epoch.wrapping_add(1);
                 self.online.downloaded = false;
@@ -358,9 +362,9 @@ impl GlacierApp {
                 self.online.loaded_ids.clear();
                 self.online.cache_open = false;
                 self.online.focus_search = false;
-                self.trace_error = None;
-                self.trace_search_seq = self.trace_search_seq.wrapping_add(1);
-                self.trace_search_input.update(cx, |input, cx| {
+                self.trace_modal.error = None;
+                self.trace_modal.search_seq = self.trace_modal.search_seq.wrapping_add(1);
+                self.trace_modal.search_input.update(cx, |input, cx| {
                     input.set_value("", window, cx);
                 });
                 self.sync_trace_owner_select(window, cx);
@@ -375,7 +379,7 @@ impl GlacierApp {
                     "library:addTraceModal.couldNotClearCache",
                     &[("error", &error), ("err", &error)],
                 );
-                self.trace_error = Some(message.clone());
+                self.trace_modal.error = Some(message.clone());
                 self.show_toast(message, ToastKind::Error, cx);
             }
         }
@@ -403,26 +407,26 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), AddMeasurementError> {
-        if self.tuning_measurements.len() >= crate::traces_persist::TRACE_LIBRARY_LIMIT {
+        if self.traces.measurements.len() >= crate::traces_persist::TRACE_LIBRARY_LIMIT {
             let limit = crate::traces_persist::TRACE_LIBRARY_LIMIT.to_string();
             let message = self.tr_args("library:traces.collectionLimit", &[("limit", &limit)]);
             self.show_toast(message, ToastKind::Error, cx);
             return Err(AddMeasurementError::Capacity);
         }
         let id = self.fresh_measurement_id();
-        self.tuning_measurements.push(TraceData {
+        self.traces.measurements.push(TraceData {
             id: id.clone(),
             name: name.clone(),
             points,
         });
-        self.visible_measurement_ids.push(id.clone());
-        let items = tuning_view::measurement_select_items(&self.tuning_measurements);
+        self.traces.visible_measurement_ids.push(id.clone());
+        let items = tuning_view::measurement_select_items(&self.traces.measurements);
         let selected = items.last().cloned().unwrap_or_default();
-        self.tuning_measurement_select.update(cx, |select, cx| {
+        self.tuning.measurement_select.update(cx, |select, cx| {
             select.set_items(items, window, cx);
             select.set_selected_value(&selected, window, cx);
         });
-        self.tuning_measurement_id = Some(id);
+        self.tuning.measurement_id = Some(id);
         self.sync_tuning_target_select(window, cx);
         self.persist_traces()
             .map_err(AddMeasurementError::Unsaved)?;
@@ -439,7 +443,7 @@ impl GlacierApp {
             return;
         }
         self.online.loading_device = Some(device.id.clone());
-        self.trace_error = None;
+        self.trace_modal.error = None;
         let points = self
             .online
             .database
@@ -467,7 +471,7 @@ impl GlacierApp {
                                 ("err", &error),
                             ],
                         );
-                        self.trace_error = Some(message.clone());
+                        self.trace_modal.error = Some(message.clone());
                         self.show_toast(message, ToastKind::Error, cx);
                         cx.notify();
                         return;
@@ -475,7 +479,8 @@ impl GlacierApp {
                 }
                 self.online.loaded_ids.insert(device.id.clone());
                 self.online.loading_device = None;
-                self.trace_modal_kind = None;
+                self.trace_modal.kind = None;
+                window.close_dialog(cx.borrow_mut());
                 let message = self.tr_args(
                     "library:addTraceModal.loaded",
                     &[("name", &device.brand), ("name2", &device.name)],
@@ -498,7 +503,7 @@ impl GlacierApp {
                         ("err", &error),
                     ],
                 );
-                self.trace_error = Some(message.clone());
+                self.trace_modal.error = Some(message.clone());
                 self.show_toast(message, ToastKind::Error, cx);
             }
         }
@@ -509,7 +514,7 @@ impl GlacierApp {
         if self.draft_pending() {
             return;
         }
-        let kind = self.trace_modal_kind.unwrap_or(TraceImportKind::General);
+        let kind = self.trace_modal.kind.unwrap_or(TraceImportKind::General);
         let prompt = match kind {
             TraceImportKind::General => self.t("library:addTraceModal.importFile"),
             TraceImportKind::Measurement => self.t("library:tuningPanel.addMeasurement"),
@@ -539,7 +544,7 @@ impl GlacierApp {
             let parsed = cx
                 .background_executor()
                 .spawn(async move {
-                    let content = crate::textfile::read_import_file(&path)?;
+                    let content = glacier_platform::files::read_import_file(&path)?;
                     let raw_points: Vec<(f64, f64)> = parse_curve_text(&content)?;
                     let points = crate::traces_persist::validate_import_points(&raw_points)?;
                     let is_target = kind == TraceImportKind::General
@@ -555,7 +560,7 @@ impl GlacierApp {
                             "library:addTraceModal.couldNotImportFile",
                             &[("error", &error), ("err", &error)],
                         );
-                        this.trace_error = Some(message.clone());
+                        this.trace_modal.error = Some(message.clone());
                         this.show_toast(message, ToastKind::Error, cx);
                         cx.notify();
                     });
@@ -564,28 +569,30 @@ impl GlacierApp {
             };
             let point_count = points.len().to_string();
             let _ = this.update_in(cx, |this, window, cx| {
-                this.trace_modal_kind = None;
-                this.trace_error = None;
+                this.trace_modal.kind = None;
+                window.close_dialog(cx.borrow_mut());
+                this.trace_modal.error = None;
                 if is_target {
                     let custom_count = this
+                        .traces
                         .builtin_targets
                         .iter()
-                        .filter(|target| !this.builtin_target_ids.contains(&target.id))
+                        .filter(|target| !this.traces.builtin_target_ids.contains(&target.id))
                         .count();
                     if custom_count >= crate::traces_persist::TRACE_LIBRARY_LIMIT {
                         let limit = crate::traces_persist::TRACE_LIBRARY_LIMIT.to_string();
                         let message =
                             this.tr_args("library:traces.collectionLimit", &[("limit", &limit)]);
-                        this.trace_error = Some(message.clone());
+                        this.trace_modal.error = Some(message.clone());
                         this.show_toast(message, ToastKind::Error, cx);
                     } else {
                         let id = this.fresh_target_id();
-                        this.builtin_targets.push(TraceData {
+                        this.traces.builtin_targets.push(TraceData {
                             id: id.clone(),
                             name: name.clone(),
                             points,
                         });
-                        this.active_target_ids.push(id);
+                        this.traces.active_target_ids.push(id);
                         this.sync_tuning_target_select(window, cx);
                         match this.persist_traces() {
                             Ok(()) => {
@@ -600,7 +607,7 @@ impl GlacierApp {
                                     "library:addTraceModal.couldNotImportFile",
                                     &[("error", &error), ("err", &error)],
                                 );
-                                this.trace_error = Some(message.clone());
+                                this.trace_modal.error = Some(message.clone());
                                 this.show_toast(message, ToastKind::Error, cx);
                             }
                         }
@@ -620,7 +627,7 @@ impl GlacierApp {
                                 "library:addTraceModal.couldNotImportFile",
                                 &[("error", &error), ("err", &error)],
                             );
-                            this.trace_error = Some(message.clone());
+                            this.trace_modal.error = Some(message.clone());
                             this.show_toast(message, ToastKind::Error, cx);
                         }
                     }
@@ -664,17 +671,12 @@ impl GlacierApp {
         (format!("{prefix}{rank_text}"), color)
     }
 
-    pub(super) fn render_trace_modal(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(kind) = self.trace_modal_kind else {
+    pub(super) fn render_trace_body(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(kind) = self.trace_modal.kind else {
             return div().into_any_element();
         };
         let muted = design::muted();
         let foreground = design::text();
-        let title = match kind {
-            TraceImportKind::General => self.t("library:addTraceModal.addACurve"),
-            TraceImportKind::Measurement => self.t("library:tuningPanel.addMeasurement"),
-        };
-        let close_label = self.tr_args("shell:actions.close", &[("title", &title)]);
         let description = self.t("library:addTraceModal.description");
         let field_label = self.t("library:addTraceModal.headphoneOrBrand");
         let download_help = self.t("library:addTraceModal.downloadHelp");
@@ -696,7 +698,8 @@ impl GlacierApp {
             && !loading_manifest
             && !self.online.downloading;
         let raw_query = self
-            .trace_search_input
+            .trace_modal
+            .search_input
             .read(cx)
             .value()
             .trim()
@@ -715,7 +718,7 @@ impl GlacierApp {
             .border_color(design::input_border())
             .bg(design::field())
             .child(
-                Input::new(&self.trace_search_input)
+                Input::new(&self.trace_modal.search_input)
                     .aria_label(field_label.clone())
                     .disabled(!can_search)
                     .appearance(false)
@@ -755,7 +758,7 @@ impl GlacierApp {
                         .child(owner_label.clone()),
                 )
                 .child(
-                    Select::new(&self.trace_owner_select)
+                    Select::new(&self.trace_modal.owner_select)
                         .disabled(loading_manifest || self.online.database.is_none())
                         .accessibility_label(owner_label)
                         .w_full()
@@ -1158,7 +1161,7 @@ impl GlacierApp {
                     .text_color(muted)
                     .child(description),
             );
-        if let Some(error) = &self.trace_error {
+        if let Some(error) = &self.trace_modal.error {
             body = body.child(
                 div()
                     .w_full()
@@ -1266,79 +1269,9 @@ impl GlacierApp {
             );
         }
 
-        div()
-            .id("trace-backdrop")
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000073))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.close_trace_modal(cx)),
-            )
-            .child(
-                v_flex()
-                    .focus_trap("trace-modal", &self.trace_modal_focus)
-                    .role(Role::Dialog)
-                    .aria_label(title.clone())
-                    .w(px(640.))
-                    .max_w(px(640.))
-                    .max_h(relative(0.85))
-                    .overflow_hidden()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(design::border())
-                    .bg(design::popover())
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(16.))
-                            .pt(px(20.))
-                            .pb(px(12.))
-                            .px(px(24.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_BODY))
-                                    .font_semibold()
-                                    .line_height(relative(1.4))
-                                    .text_color(foreground)
-                                    .child(title),
-                            )
-                            .child(
-                                Button::new("trace-close")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .w(px(36.))
-                                    .p(px(0.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(close_label)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.close_trace_modal(cx);
-                                    }))
-                                    .child(
-                                        Icon::new(AssetIcon::X)
-                                            .with_size(px(16.))
-                                            .text_color(muted),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        design::v_scroll("trace-modal-scroll")
-                            .flex_1()
-                            .min_h(px(0.))
-                            .child(body),
-                    ),
-            )
+        design::v_scroll("trace-modal-scroll")
+            .max_h(px(560.))
+            .child(body)
             .into_any_element()
     }
 }

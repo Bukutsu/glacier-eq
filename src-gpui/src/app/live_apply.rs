@@ -5,9 +5,9 @@
 
 use super::*;
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn melody_experimental(&self) -> bool {
-        if !self.connected {
+        if !self.connection.connected {
             return false;
         }
         let Some(device) = self.selected_sim_device() else {
@@ -20,7 +20,7 @@ impl GlacierApp {
     }
 
     pub(super) fn melody_banks_available(&self) -> bool {
-        if !self.connected {
+        if !self.connection.connected {
             return false;
         }
         self.selected_sim_device()
@@ -28,14 +28,15 @@ impl GlacierApp {
     }
 
     pub(super) fn unsaved_on_dac(&self) -> bool {
-        self.last_pushed_peq
+        self.device_panel
+            .last_pushed_peq
             .as_ref()
-            .map_or_else(|| self.is_dirty(), |pushed| *pushed != self.peq)
+            .map_or_else(|| self.is_dirty(), |pushed| *pushed != self.document.peq)
     }
 
     /// Returns `(is_melody_preview, melody_bank)` when live apply is active.
     pub(super) fn live_apply_active_scope(&self) -> Option<(bool, Option<u8>)> {
-        if !self.connected || self.draft_pending() {
+        if !self.connection.connected || self.draft_pending() {
             return None;
         }
         let caps = self.active_caps();
@@ -59,11 +60,11 @@ impl GlacierApp {
     }
 
     pub(super) fn stop_live_apply(&mut self) {
-        self.live_apply_generation = self.live_apply_generation.wrapping_add(1);
-        self.live_apply_seq = self.live_apply_seq.wrapping_add(1);
-        self.live_apply_save_seq = self.live_apply_save_seq.wrapping_add(1);
-        self.live_apply_again = false;
-        self.live_apply_diverged = false;
+        self.live_apply.generation = self.live_apply.generation.wrapping_add(1);
+        self.live_apply.seq = self.live_apply.seq.wrapping_add(1);
+        self.live_apply.save_seq = self.live_apply.save_seq.wrapping_add(1);
+        self.live_apply.again = false;
+        self.live_apply.diverged = false;
     }
 
     pub(super) fn pause_live_apply_for_operation(&mut self) {
@@ -72,25 +73,25 @@ impl GlacierApp {
 
     pub(super) fn schedule_live_apply(&mut self, cx: &mut Context<Self>) {
         if self.live_apply_active_scope().is_none() {
-            self.live_apply_seq = self.live_apply_seq.wrapping_add(1);
-            self.live_apply_save_seq = self.live_apply_save_seq.wrapping_add(1);
-            self.live_apply_again = false;
+            self.live_apply.seq = self.live_apply.seq.wrapping_add(1);
+            self.live_apply.save_seq = self.live_apply.save_seq.wrapping_add(1);
+            self.live_apply.again = false;
             return;
         }
-        self.live_apply_save_seq = self.live_apply_save_seq.wrapping_add(1);
+        self.live_apply.save_seq = self.live_apply.save_seq.wrapping_add(1);
         self.schedule_live_apply_delay(100, cx);
     }
 
     pub(super) fn schedule_live_apply_delay(&mut self, delay_ms: u64, cx: &mut Context<Self>) {
-        self.live_apply_seq = self.live_apply_seq.wrapping_add(1);
-        let seq = self.live_apply_seq;
-        let generation = self.live_apply_generation;
+        self.live_apply.seq = self.live_apply.seq.wrapping_add(1);
+        let seq = self.live_apply.seq;
+        let generation = self.live_apply.generation;
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(delay_ms))
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.live_apply_seq == seq && this.live_apply_generation == generation {
+                if this.live_apply.seq == seq && this.live_apply.generation == generation {
                     this.flush_live_apply(cx);
                 }
             });
@@ -100,17 +101,18 @@ impl GlacierApp {
 
     fn compare_playing(&self) -> Option<PEQData> {
         if self.live_apply_active_scope().is_some() {
-            Some(self.peq.clone())
+            Some(self.document.peq.clone())
         } else {
-            self.last_pushed_peq.clone()
+            self.device_panel.last_pushed_peq.clone()
         }
     }
 
     pub(super) fn can_compare(&self) -> bool {
-        if !self.connected || self.draft_pending() {
+        if !self.connection.connected || self.draft_pending() {
             return false;
         }
         let Some(record) = self
+            .device_panel
             .selected_device
             .as_deref()
             .and_then(|path| self.device_record_by_path(path))
@@ -135,12 +137,12 @@ impl GlacierApp {
         let sample_rate = self.active_caps().dsp_sample_rate;
         let model = self.active_response_model();
         if let Ok(curve) = compute_response_curve(&bypassed, level, sample_rate, model) {
-            self.curve = curve;
+            self.document.curve = curve;
         }
         if let Ok(curves) = compute_band_responses(&bypassed, sample_rate, model) {
-            self.band_curves = curves;
+            self.document.band_curves = curves;
         }
-        self.compare_held = Some(CompareHeld {
+        self.compare.held = Some(CompareHeld {
             playing,
             generation,
             was_live_active,
@@ -150,8 +152,8 @@ impl GlacierApp {
     }
 
     pub(super) fn start_compare(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.compare_held.is_some()
-            || self.compare_pending_end
+        if self.compare.held.is_some()
+            || self.compare.pending_end
             || self.hardware_busy
             || self.draft_pending()
             || !self.can_compare()
@@ -171,12 +173,12 @@ impl GlacierApp {
             filter.enabled = false;
         }
         let bypassed = self.normalize_active_peq(&bypassed);
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         let real = self.selected_real_device_index().is_some();
-        self.compare_starting = true;
+        self.compare.starting = true;
         if real {
             let Some(identity) = self.selected_real_identity() else {
-                self.compare_starting = false;
+                self.compare.starting = false;
                 if was_live_active {
                     self.schedule_live_apply(cx);
                 }
@@ -195,7 +197,7 @@ impl GlacierApp {
                     if !this.is_current_real(&identity_done, generation) {
                         return;
                     }
-                    this.compare_starting = false;
+                    this.compare.starting = false;
                     match result {
                         Ok(_) => {
                             this.enter_compare_held(
@@ -205,13 +207,13 @@ impl GlacierApp {
                                 generation,
                                 cx,
                             );
-                            if this.compare_pending_end {
-                                this.compare_pending_end = false;
+                            if this.compare.pending_end {
+                                this.compare.pending_end = false;
                                 this.end_compare(window, cx);
                             }
                         }
                         Err(error) => {
-                            this.compare_pending_end = false;
+                            this.compare.pending_end = false;
                             if was_live_active && this.live_apply_active_scope().is_some() {
                                 this.schedule_live_apply(cx);
                             }
@@ -228,25 +230,25 @@ impl GlacierApp {
             return;
         }
         let Some(index) = self.selected_sim_device_index() else {
-            self.compare_starting = false;
+            self.compare.starting = false;
             if was_live_active {
                 self.schedule_live_apply(cx);
             }
             return;
         };
-        if let Some(device) = self.sim_devices.get_mut(index) {
+        if let Some(device) = self.device_panel.sim_devices.get_mut(index) {
             device.live_apply(&bypassed);
         }
-        self.compare_starting = false;
+        self.compare.starting = false;
         self.enter_compare_held(playing, bypassed, was_live_active, generation, cx);
     }
 
     pub(super) fn end_compare(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some(held) = self.compare_held.take() else {
+        let Some(held) = self.compare.held.take() else {
             // Only a hold whose start is still in flight needs a deferred
             // end; a stray release must not wedge future holds.
-            if self.compare_starting {
-                self.compare_pending_end = true;
+            if self.compare.starting {
+                self.compare.pending_end = true;
             }
             return;
         };
@@ -289,7 +291,7 @@ impl GlacierApp {
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
-            && let Some(device) = self.sim_devices.get_mut(index)
+            && let Some(device) = self.device_panel.sim_devices.get_mut(index)
         {
             device.live_apply(&restore);
         }
@@ -303,32 +305,32 @@ impl GlacierApp {
         let Some(scope) = self.live_apply_active_scope() else {
             return;
         };
-        if self.live_apply_running {
-            self.live_apply_again = true;
+        if self.live_apply.running {
+            self.live_apply.again = true;
             return;
         }
-        if self.hardware_busy || self.draft_pending() || !self.connected {
+        if self.hardware_busy || self.draft_pending() || !self.connection.connected {
             self.schedule_live_apply_delay(250, cx);
             return;
         }
         let unsaved = self.unsaved_on_dac();
-        if !unsaved && !self.live_apply_diverged {
+        if !unsaved && !self.live_apply.diverged {
             return;
         }
-        let peq = self.peq.clone();
+        let peq = self.document.peq.clone();
         let sent_snapshot = peq.clone();
-        let generation = self.live_apply_generation;
+        let generation = self.live_apply.generation;
         let real = self.selected_real_device_index().is_some();
         let (is_melody, bank) = scope;
         let auto_save = !is_melody && real;
-        self.live_apply_running = true;
-        self.live_apply_again = false;
+        self.live_apply.running = true;
+        self.live_apply.again = false;
         if real {
             let Some(identity) = self.selected_real_identity() else {
-                self.live_apply_running = false;
+                self.live_apply.running = false;
                 return;
             };
-            let connection_generation = self.connection_generation;
+            let connection_generation = self.connection.generation;
             let identity_for_done = identity.clone();
             let melody_slot = if is_melody { bank } else { None };
             let started =
@@ -339,7 +341,7 @@ impl GlacierApp {
                     },
                     move |this, result, window, cx| {
                         if !this.is_current_real(&identity_for_done, connection_generation) {
-                            this.live_apply_running = false;
+                            this.live_apply.running = false;
                             return;
                         }
                         this.finish_live_apply(
@@ -355,16 +357,16 @@ impl GlacierApp {
                     },
                 );
             if !started {
-                self.live_apply_running = false;
+                self.live_apply.running = false;
                 self.schedule_live_apply_delay(250, cx);
             }
             return;
         }
         let Some(index) = self.selected_sim_device_index() else {
-            self.live_apply_running = false;
+            self.live_apply.running = false;
             return;
         };
-        let result = if let Some(device) = self.sim_devices.get_mut(index) {
+        let result = if let Some(device) = self.device_panel.sim_devices.get_mut(index) {
             Ok((device.live_apply(&peq), Vec::new()))
         } else {
             Err("Simulated device is no longer available".to_string())
@@ -393,12 +395,12 @@ impl GlacierApp {
         window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
-        self.live_apply_running = false;
-        if self.live_apply_again {
-            self.live_apply_again = false;
+        self.live_apply.running = false;
+        if self.live_apply.again {
+            self.live_apply.again = false;
             self.schedule_live_apply_delay(250, cx);
         }
-        if generation != self.live_apply_generation {
+        if generation != self.live_apply.generation {
             return;
         }
         let still_active = self.live_apply_active_scope() == Some(scope);
@@ -415,9 +417,9 @@ impl GlacierApp {
                     );
                 }
                 let _ = committed;
-                let editor_drifted = self.peq != sent_snapshot;
+                let editor_drifted = self.document.peq != sent_snapshot;
                 let still_unsaved = self.unsaved_on_dac();
-                self.live_apply_diverged = editor_drifted || still_unsaved;
+                self.live_apply.diverged = editor_drifted || still_unsaved;
                 if editor_drifted {
                     self.schedule_live_apply_delay(100, cx);
                 }
@@ -456,15 +458,15 @@ impl GlacierApp {
     }
 
     fn schedule_live_save(&mut self, cx: &mut Context<Self>) {
-        self.live_apply_save_seq = self.live_apply_save_seq.wrapping_add(1);
-        let seq = self.live_apply_save_seq;
-        let generation = self.live_apply_generation;
+        self.live_apply.save_seq = self.live_apply.save_seq.wrapping_add(1);
+        let seq = self.live_apply.save_seq;
+        let generation = self.live_apply.generation;
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(3000))
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.live_apply_save_seq == seq && this.live_apply_generation == generation {
+                if this.live_apply.save_seq == seq && this.live_apply.generation == generation {
                     this.flush_live_save(cx);
                 }
             });
@@ -473,27 +475,27 @@ impl GlacierApp {
     }
 
     fn flush_live_save(&mut self, cx: &mut Context<Self>) {
-        if !self.connected
+        if !self.connection.connected
             || self.draft_pending()
-            || self.live_apply_running
-            || self.live_apply_saving
+            || self.live_apply.running
+            || self.live_apply.saving
             || self.melody_experimental()
         {
-            if self.connected && self.live_apply_active_scope().is_some() {
+            if self.connection.connected && self.live_apply_active_scope().is_some() {
                 self.schedule_live_apply_delay(250, cx);
             }
             return;
         }
         if self.hardware_busy {
-            self.live_apply_save_seq = self.live_apply_save_seq.wrapping_add(1);
-            let seq = self.live_apply_save_seq;
-            let generation = self.live_apply_generation;
+            self.live_apply.save_seq = self.live_apply.save_seq.wrapping_add(1);
+            let seq = self.live_apply.save_seq;
+            let generation = self.live_apply.generation;
             cx.spawn(async move |this, cx| {
                 cx.background_executor()
                     .timer(Duration::from_millis(250))
                     .await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.live_apply_save_seq == seq && this.live_apply_generation == generation {
+                    if this.live_apply.save_seq == seq && this.live_apply.generation == generation {
                         this.flush_live_save(cx);
                     }
                 });
@@ -512,13 +514,13 @@ impl GlacierApp {
         let Some(identity) = self.selected_real_identity() else {
             return;
         };
-        let connection_generation = self.connection_generation;
+        let connection_generation = self.connection.generation;
         let identity_for_done = identity.clone();
-        let snapshot = self.peq.clone();
+        let snapshot = self.document.peq.clone();
         let snapshot_for_done = snapshot.clone();
         let snapshot_for_work = snapshot.clone();
         let skip_verification = self.settings.skip_push_verification;
-        let generation = self.live_apply_generation;
+        let generation = self.live_apply.generation;
         let fiio_slot = if self
             .selected_sim_device()
             .is_some_and(|device| device.user_eq_slots.len() > 1)
@@ -527,7 +529,7 @@ impl GlacierApp {
         } else {
             None
         };
-        self.live_apply_saving = true;
+        self.live_apply.saving = true;
         let op_progress = self.begin_op_progress(cx);
         let op_progress_done = op_progress.clone();
         let started = self.spawn_hardware_task(
@@ -546,14 +548,14 @@ impl GlacierApp {
             move |this, result, window, cx| {
                 this.end_op_progress(&op_progress_done, cx);
                 if !this.is_current_real(&identity_for_done, connection_generation) {
-                    this.live_apply_saving = false;
+                    this.live_apply.saving = false;
                     return;
                 }
                 this.finish_live_save(result, generation, snapshot_for_done, window, cx);
             },
         );
         if !started {
-            self.live_apply_saving = false;
+            self.live_apply.saving = false;
         }
     }
 
@@ -565,8 +567,8 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.live_apply_saving = false;
-        if generation != self.live_apply_generation {
+        self.live_apply.saving = false;
+        if generation != self.live_apply.generation {
             return;
         }
         match result {
@@ -579,13 +581,14 @@ impl GlacierApp {
                     );
                 }
                 let normalized = self.normalize_active_peq(&outcome.committed);
-                self.last_pushed_peq = Some(normalized.clone());
-                self.live_apply_diverged = false;
-                if self.peq == snapshot {
-                    if self.peq != normalized {
+                self.device_panel.last_pushed_peq = Some(normalized.clone());
+                self.live_apply.diverged = false;
+                if self.document.peq == snapshot {
+                    if self.document.peq != normalized {
                         self.push_undo_snapshot();
-                        self.peq = normalized;
-                        self.active_band = self
+                        self.document.peq = normalized;
+                        self.document.active_band = self
+                            .document
                             .peq
                             .filters
                             .iter()

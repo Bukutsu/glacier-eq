@@ -5,69 +5,11 @@
 
 use std::path::PathBuf;
 
-use glacier_core::{Filter, PEQData};
-use serde::{Deserialize, Serialize};
-
-use crate::settings;
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct EditorDraft {
-    pub version: u8,
-    pub name: String,
-    pub peq: PEQData,
-}
-
-#[derive(Clone, Debug)]
-pub enum DraftRecovery {
-    None,
-    Pending(EditorDraft),
-    Invalid,
-}
-
-impl DraftRecovery {
-    pub fn pending(&self) -> Option<&EditorDraft> {
-        match self {
-            Self::Pending(draft) => Some(draft),
-            _ => None,
-        }
-    }
-
-    pub fn is_pending(&self) -> bool {
-        !matches!(self, Self::None)
-    }
-}
+use glacier_app::draft::validate_draft;
+pub use glacier_app::draft::{DraftRecovery, EditorDraft};
 
 fn draft_path() -> Result<PathBuf, String> {
-    settings::data_dir().map(|dir| dir.join("editor-draft.json"))
-}
-
-fn hidden_filter_is_valid(filter: &Filter) -> bool {
-    filter.freq >= 20
-        && filter.freq <= 20_000
-        && filter.gain.is_finite()
-        && filter.q.is_finite()
-        && filter.q > 0.0
-}
-
-fn validate_draft(draft: &EditorDraft) -> Result<(), String> {
-    if draft.version != 1 {
-        return Err("Unsupported editor draft version".into());
-    }
-    if draft.name.chars().count() > 256 {
-        return Err("Editor draft name is too long".into());
-    }
-    if draft.peq.filters.is_empty() || draft.peq.filters.len() > 32 {
-        return Err("Editor draft filter count is invalid".into());
-    }
-    if !draft.peq.global_gain.is_finite() {
-        return Err("Editor draft preamp is not finite".into());
-    }
-    for (index, filter) in draft.peq.filters.iter().enumerate() {
-        if usize::from(filter.index) != index || !hidden_filter_is_valid(filter) {
-            return Err("Editor draft filter is invalid".into());
-        }
-    }
-    Ok(())
+    glacier_platform::dirs::data_dir().map(|dir| dir.join("editor-draft.json"))
 }
 
 /// Returns the recovery state and the raw last-seen value (used to avoid
@@ -84,7 +26,7 @@ pub fn load() -> (DraftRecovery, String) {
             return (DraftRecovery::None, "null".to_string());
         }
     };
-    let raw = match crate::platform_fs::read_bounded(&path, 65_536) {
+    let raw = match glacier_platform::storage::read_bounded(&path, 65_536) {
         Ok(bytes) => match String::from_utf8(bytes) {
             Ok(raw) => raw,
             Err(_) => return (DraftRecovery::Invalid, "null".to_string()),
@@ -124,13 +66,13 @@ pub fn write_value(value: &str) -> Result<(), String> {
             .map_err(|error| format!("Failed to create data dir: {error}"))?;
     }
     if value == "null" {
-        return match crate::platform_fs::remove(&path) {
+        return match glacier_platform::storage::remove(&path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(format!("Failed to clear editor draft: {error}")),
         };
     }
-    crate::platform_fs::write(&path, value.as_bytes())
+    glacier_platform::storage::write(&path, value.as_bytes())
         .map_err(|error| format!("Failed to save editor draft: {error}"))
 }
 
@@ -143,7 +85,7 @@ mod tests {
         let draft = EditorDraft {
             version: 1,
             name: "Draft".into(),
-            peq: crate::eq::default_peq(),
+            peq: glacier_core::eq::graph::default_peq(),
         };
         assert!(validate_draft(&draft).is_ok());
         let mut bad = draft.clone();

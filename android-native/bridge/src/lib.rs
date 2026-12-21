@@ -1,6 +1,8 @@
 use glacier_core::device::session::DeviceCommand;
 use glacier_core::{
-    autoeq::{parse_autoeq_text, parse_curve_text, peq_to_autoeq, run_autoeq_with_target, AutoEqTarget},
+    autoeq::{
+        parse_autoeq_text, parse_curve_text, peq_to_autoeq, run_autoeq_with_target, AutoEqTarget,
+    },
     device::{
         block_on, dawn_pro::DawnProIo, get_supported_device_with_name, session::BlockingIo,
         BlockingDeviceIo, DeviceSession, SupportedDeviceInfo, SUPPORTED_DEVICES,
@@ -13,6 +15,7 @@ use jni::{
     JNIEnv,
 };
 use serde_json::json;
+use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 
 // No native handles: callbacks and their local references live for one blocking call.
@@ -429,7 +432,8 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_peqToAutoEq<'local>(
     json: JString<'local>,
 ) -> jstring {
     guarded(env, |env| {
-        let peq: PEQData = serde_json::from_str(&string_arg(env, &json)?).map_err(|e| e.to_string())?;
+        let peq: PEQData =
+            serde_json::from_str(&string_arg(env, &json)?).map_err(|e| e.to_string())?;
         Ok(peq_to_autoeq(&peq))
     })
 }
@@ -455,5 +459,201 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_parseAutoEq<'local>(
     guarded(env, |env| {
         let (eq, name, warnings) = parse_autoeq_text(&string_arg(env, &text)?)?;
         Ok(json!({ "eq": eq, "name": name, "warnings": warnings }).to_string())
+    })
+}
+
+/// Filter a downloaded curves.json down to the entries the strict shared
+/// parser accepts, mirroring the tolerant behavior the Kotlin parser had:
+/// unusable measurements are skipped (and counted), a bad frequency axis
+/// is an error. Prices that are not finite numbers become null.
+fn usable_database(text: &str) -> Result<(String, usize), String> {
+    let mut value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let frequencies = value
+        .get("meta")
+        .and_then(|meta| meta.get("frequencies"))
+        .and_then(|frequencies| frequencies.as_array())
+        .ok_or("Unusable frequency axis")?;
+    if frequencies.len() < 2 || frequencies.len() > 100_000 {
+        return Err("Unusable frequency axis".to_string());
+    }
+    let mut previous = f64::NEG_INFINITY;
+    for frequency in frequencies {
+        let value = frequency
+            .as_f64()
+            .filter(|value| value.is_finite() && (20.0..=20_000.0).contains(value))
+            .ok_or("Unusable frequency axis")?;
+        if value <= previous {
+            return Err("Unusable frequency axis".to_string());
+        }
+        previous = value;
+    }
+    let count = frequencies.len();
+    let skipped = {
+        let curves = value
+            .get_mut("curves")
+            .and_then(|curves| curves.as_object_mut())
+            .ok_or("Invalid online database: curves")?;
+        let before = curves.len();
+        curves.retain(|id, entry| {
+            let separator_ok = id
+                .find("::")
+                .is_some_and(|index| index > 0 && index + 2 < id.len());
+            let values_ok = entry
+                .get("d")
+                .and_then(|values| values.as_array())
+                .is_some_and(|values| {
+                    values.len() == count
+                        && values
+                            .iter()
+                            .all(|value| value.as_f64().is_some_and(|number| number.is_finite()))
+                });
+            if !(separator_ok && values_ok && id.chars().count() <= 1024) {
+                return false;
+            }
+            if let Some(entry) = entry.as_object_mut() {
+                let price_ok = matches!(entry.get("p"), None | Some(serde_json::Value::Null))
+                    || entry
+                        .get("p")
+                        .and_then(|price| price.as_f64())
+                        .is_some_and(|price| price.is_finite());
+                if !price_ok {
+                    entry.insert("p".to_string(), serde_json::Value::Null);
+                }
+            }
+            true
+        });
+        before - curves.len()
+    };
+    Ok((
+        serde_json::to_string(&value).map_err(|e| e.to_string())?,
+        skipped,
+    ))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_fuzzyMatch<'local>(
+    mut env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    query: JString<'local>,
+    target: JString<'local>,
+) -> jboolean {
+    let result = string_arg(&mut env, &query).and_then(|query| {
+        string_arg(&mut env, &target)
+            .map(|target| glacier_app::online::fuzzy_match(&query, &target))
+    });
+    match result {
+        Ok(matched) => matched as jboolean,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalStateException", error);
+            0
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_onlineDevices<'local>(
+    env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    database: JString<'local>,
+) -> jstring {
+    guarded(env, |env| {
+        let text = string_arg(env, &database)?;
+        let (filtered, skipped) = usable_database(&text)?;
+        let database = glacier_app::online::OnlineDatabase::from_reader(std::io::Cursor::new(
+            filtered.as_bytes(),
+        ))?;
+        Ok(json!({ "devices": database.devices, "skipped": skipped }).to_string())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_onlineFind<'local>(
+    env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    devices: JString<'local>,
+    query: JString<'local>,
+    owner: JString<'local>,
+) -> jstring {
+    guarded(env, |env| {
+        let devices: Vec<glacier_app::online::OnlineDevice> =
+            serde_json::from_str(&string_arg(env, &devices)?).map_err(|e| e.to_string())?;
+        let query = string_arg(env, &query)?;
+        let owner = string_arg(env, &owner)?;
+        let database = glacier_app::online::OnlineDatabase::from_devices(devices);
+        let (found, total, owners) =
+            database.find(&query, (!owner.is_empty()).then_some(owner.as_str()));
+        Ok(json!({ "devices": found, "total": total, "owners": owners }).to_string())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_themeTokens<'local>(
+    env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    json: JString<'local>,
+) -> jstring {
+    guarded(env, |env| {
+        let text = string_arg(env, &json)?;
+        let themes = glacier_app::theme::parse_themes(&text)?;
+        let hex = |argb: u32| format!("#{:06X}", argb & 0x00FF_FFFF);
+        let list: Vec<serde_json::Value> = themes
+            .into_iter()
+            .map(|(id, tokens)| {
+                json!({
+                    "id": id,
+                    "dark": tokens.dark,
+                    "primaryFill": hex(tokens.primary_fill),
+                    "onPrimaryFill": hex(tokens.on_primary_fill),
+                    "background": hex(tokens.background),
+                    "foreground": hex(tokens.foreground),
+                    "card": hex(tokens.card),
+                    "popover": hex(tokens.popover),
+                    "muted": hex(tokens.muted),
+                    "border": hex(tokens.border),
+                    "accent": hex(tokens.accent),
+                    "sidebar": hex(tokens.sidebar),
+                    "errorRed": hex(tokens.error_red),
+                    "warning": hex(tokens.warning),
+                    "tertiary": hex(tokens.tertiary),
+                })
+            })
+            .collect();
+        Ok(serde_json::Value::Array(list).to_string())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_filterCurves<'local>(
+    env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    mode: JString<'local>,
+    length: jint,
+) -> jstring {
+    guarded(env, |env| {
+        let mode = string_arg(env, &mode)?;
+        let length = usize::try_from(length).map_err(|_| "Invalid curve length")?;
+        if length > 100_000 {
+            return Err("Invalid curve length".to_string());
+        }
+        let time = glacier_core::eq::dac_filter::time_curve(&mode, length);
+        let freq = glacier_core::eq::dac_filter::freq_curve(&mode, length);
+        Ok(json!({ "time": time, "freq": freq }).to_string())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_onlineRank<'local>(
+    env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    frequencies: JString<'local>,
+    curves: JString<'local>,
+) -> jstring {
+    guarded(env, |env| {
+        let frequencies: Vec<f64> =
+            serde_json::from_str(&string_arg(env, &frequencies)?).map_err(|e| e.to_string())?;
+        let curves: BTreeMap<String, Vec<f32>> =
+            serde_json::from_str(&string_arg(env, &curves)?).map_err(|e| e.to_string())?;
+        let ranked = glacier_app::online::rank_measurement_curves(&frequencies, &curves);
+        Ok(serde_json::to_string(&ranked).map_err(|e| e.to_string())?)
     })
 }

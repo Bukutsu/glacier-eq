@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Bukutsu
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Headless UI regression tests: run the real GlacierApp in GPUI's test
+//! Headless UI regression tests: run the real GlacierShell in GPUI's test
 //! platform (no display, no real window, no focus theft) and assert scroll
 //! reachability and overlay placement that previously needed the GUI driver.
 //! Enabled by the test-support dev-dependency feature on gpui-kit.
@@ -17,7 +17,7 @@ use gpui_kit::{
     TestDispatcher, VisualTestContext, point, px, size,
 };
 
-use crate::app::GlacierApp;
+use crate::app::GlacierShell;
 use crate::draft::EditorDraft;
 use crate::settings;
 use crate::theme;
@@ -39,14 +39,14 @@ fn temp_home() -> PathBuf {
 fn open_app(
     cx: &mut TestAppContext,
     size: Size<Pixels>,
-) -> (VisualTestContext, Entity<GlacierApp>) {
-    let settings = settings::AppSettings::load();
+) -> (VisualTestContext, Entity<GlacierShell>) {
+    let settings = settings::load();
     let theme_pref = settings.theme.clone();
-    let captured: Rc<Cell<Option<Entity<GlacierApp>>>> = Rc::new(Cell::new(None));
+    let captured: Rc<Cell<Option<Entity<GlacierShell>>>> = Rc::new(Cell::new(None));
     let captured2 = captured.clone();
     let handle = cx.open_window(size, move |window, cx| {
         theme::apply(&theme_pref, window.appearance(), cx);
-        let view = cx.new(|cx| GlacierApp::new(window, settings, cx));
+        let view = cx.new(|cx| GlacierShell::new(window, settings, cx));
         captured2.set(Some(view.clone()));
         gpui_kit::base::Root::new(view, window, cx)
     });
@@ -54,7 +54,7 @@ fn open_app(
     (VisualTestContext::from_window(handle.into(), cx), entity)
 }
 
-fn assert_plot_painted(vcx: &mut VisualTestContext, entity: &Entity<GlacierApp>, context: &str) {
+fn assert_plot_painted(vcx: &mut VisualTestContext, entity: &Entity<GlacierShell>, context: &str) {
     let plot = vcx.update(|_, app| app.read_entity(entity, |app, _| app.graph_bounds.get()));
     assert!(
         plot.size.width > px(2.) && plot.size.height > px(2.),
@@ -206,11 +206,8 @@ fn headless_inner(cx: &mut TestAppContext) {
     cx.update(theme::load_theme_registry);
     {
         // Seed a profile with all bands enabled for the band-picker phase.
-        let store = glacier_core::profiles::ProfileStore::new(
-            crate::settings::data_dir().expect("data dir"),
-        )
-        .expect("profile store");
-        let mut peq = crate::eq::default_peq();
+        let store = glacier_platform::profiles::store().expect("profile store");
+        let mut peq = glacier_core::eq::graph::default_peq();
         for filter in &mut peq.filters {
             filter.enabled = true;
         }
@@ -499,7 +496,7 @@ fn headless_inner(cx: &mut TestAppContext) {
     let draft = EditorDraft {
         version: 1,
         name: "Default EQ".to_string(),
-        peq: crate::eq::default_peq(),
+        peq: glacier_core::eq::graph::default_peq(),
     };
     std::fs::write(
         home.join("editor-draft.json"),
@@ -509,7 +506,8 @@ fn headless_inner(cx: &mut TestAppContext) {
     // Seed the online cache before creating the second window: the app
     // checks for a downloaded database at startup.
     let seed = "{\"meta\":{\"frequencies\":[20,100,1000,10000,20000]},\"curves\":{\"Test Owner::Test Brand Test Model\":{\"d\":[0,0,0,0,0]}}}";
-    crate::online_db::OnlineDatabase::from_json_bytes(seed.as_bytes()).expect("seed cache parses");
+    crate::online_db::OnlineDatabase::from_reader(std::io::Cursor::new(seed.as_bytes()))
+        .expect("seed cache parses");
     std::fs::write(home.join("online-curves.json"), seed).expect("seed online cache");
     let (mut vcx2, _entity2) = open_app(&mut vcx, size(px(1400.), px(800.)));
     draw(&mut vcx2);
@@ -599,7 +597,10 @@ fn headless_inner(cx: &mut TestAppContext) {
 
     // Device chooser intro wraps inside the modal (needs 2+ devices to
     // open the chooser; skipped silently when it auto-connects instead).
-    click_label(&mut vcx2, "Close Add a curve");
+    vcx2.update(|window, app| {
+        window.render_frame(app);
+        window.within("dialog").click("close", app);
+    });
     draw(&mut vcx2);
     // Focus must return outside the closed modal after close: the
     // opener when it had focus (keyboard path), else the root fallback.
@@ -693,7 +694,7 @@ fn headless_inner(cx: &mut TestAppContext) {
     );
     vcx.update(|window, app| {
         window.render_frame(app);
-        window.click("diagnostics-close", app);
+        window.within("dialog").click("close", app);
     });
     draw(&mut vcx);
     click_label(&mut vcx, "EQ");
@@ -707,7 +708,10 @@ fn headless_inner(cx: &mut TestAppContext) {
         "horizontal overflow in trace modal at 720px:\n{}",
         violations.join("\n")
     );
-    click_label(&mut vcx, "Close Add a curve");
+    vcx.update(|window, app| {
+        window.render_frame(app);
+        window.within("dialog").click("close", app);
+    });
     draw(&mut vcx);
     click_label(&mut vcx, "Device");
     draw(&mut vcx);

@@ -20,8 +20,6 @@ use minisign_verify::{PublicKey, Signature};
 use semver::Version;
 use serde_json::Value;
 
-use crate::settings;
-
 pub const UPDATE_ENDPOINT: &str =
     "https://github.com/Bukutsu/glacier-eq/releases/latest/download/latest-gpui.json";
 const MAX_UPDATE_BYTES: u64 = 512 * 1024 * 1024;
@@ -384,7 +382,7 @@ fn artifact_file_name(update: &AvailableUpdate) -> Result<String, String> {
 }
 
 pub fn updates_dir() -> Result<PathBuf, String> {
-    Ok(settings::data_dir()?.join("updates"))
+    Ok(glacier_platform::dirs::data_dir()?.join("updates"))
 }
 
 fn artifact_path(update: &AvailableUpdate) -> Result<PathBuf, String> {
@@ -514,7 +512,8 @@ pub fn download_update(
     }
     progress.total.store(total, Ordering::Relaxed);
     let destination = artifact_path(update)?;
-    let mut temporary = crate::fsutil::AtomicFile::create(&destination, ".glacier-eq-update-")?;
+    let mut temporary =
+        glacier_platform::storage::AtomicFile::create(&destination, ".glacier-eq-update-")?;
     let mut chunk = [0u8; 64 * 1024];
     let mut received = 0u64;
     let mut reader = response.body_mut().as_reader();
@@ -565,7 +564,8 @@ pub fn install_update(path: &Path, update: &AvailableUpdate) -> Result<(), Strin
     match update.kind {
         UpdateKind::AppImage => {
             let target = running_appimage_target()?;
-            let mut staged = crate::fsutil::AtomicFile::create(&target, ".glacier-eq-update-")?;
+            let mut staged =
+                glacier_platform::storage::AtomicFile::create(&target, ".glacier-eq-update-")?;
             std::io::copy(&mut source, staged.file_mut())
                 .map_err(|error| format!("Could not stage update: {error}"))?;
             staged.commit(true)?;
@@ -579,8 +579,10 @@ pub fn install_update(path: &Path, update: &AvailableUpdate) -> Result<(), Strin
             {
                 let installer = std::env::temp_dir()
                     .join(format!("glacier-eq-update-{}.exe", std::process::id()));
-                let mut staged =
-                    crate::fsutil::AtomicFile::create(&installer, ".glacier-eq-install-")?;
+                let mut staged = glacier_platform::storage::AtomicFile::create(
+                    &installer,
+                    ".glacier-eq-install-",
+                )?;
                 std::io::copy(&mut source, staged.file_mut())
                     .map_err(|error| format!("Could not stage installer: {error}"))?;
                 staged.commit(false)?;

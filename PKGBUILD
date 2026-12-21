@@ -51,14 +51,14 @@ esac
 build() {
   cd "$_origin"
   cargo build --release --locked --manifest-path src-gpui/Cargo.toml
-  cargo build --release --locked -p glacier-core --bin glacier-eq-cli
+  cargo build --release --locked -p glacier-cli --bin glacier-eq-cli
 }
 
 package() {
   cd "$_origin"
 
   # Binaries
-  install -Dm755 "src-gpui/target/release/glacier-eq-gpui" "${pkgdir}/usr/bin/glacier-eq-gpui"
+  install -Dm755 "target/release/glacier-eq-gpui" "${pkgdir}/usr/bin/glacier-eq-gpui"
   install -Dm755 "target/release/glacier-eq-cli" "${pkgdir}/usr/bin/glacier-eq-cli"
 
   # Desktop file

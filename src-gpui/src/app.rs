@@ -16,11 +16,12 @@ mod live_apply;
 mod melody_view;
 mod profiles_view;
 mod simulation_view;
+mod task;
 mod trace_modal_view;
 mod tuning_view;
 mod update_view;
 
-use crate::clock::{Duration, Instant};
+use glacier_platform::clock::{Duration, Instant};
 use std::borrow::BorrowMut as _;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,7 +32,9 @@ use glacier_core::eq::iir_math::EqResponseModel;
 use glacier_core::profiles::StoredProfile;
 use glacier_core::{Filter, FilterType, PEQData};
 use gpui_kit::assets::IconName as AssetIcon;
-use gpui_kit::base::{Disableable as _, FocusTrapElement as _, Selectable as _};
+use gpui_kit::base::{Disableable as _, Selectable as _};
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme, Icon, IndexPath, Sizable as _, Size, StyledExt as _,
     button::{Button, ButtonVariants},
@@ -46,23 +49,25 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 
-use crate::dac_filter;
 use crate::design::{self, TYPE_BODY, TYPE_CAPTION, TYPE_LABEL, TYPE_SMALL, TYPE_TITLE};
 use crate::draft;
-use crate::eq::{
+use crate::graph::{self, GraphColors, GraphScene};
+use crate::i18n::{LANGUAGES, SYSTEM_LANGUAGE, Translator};
+use crate::online_db;
+use crate::settings::{self, AppSettings};
+use crate::theme;
+use crate::updater;
+use glacier_app::editor::History;
+use glacier_app::sim;
+use glacier_app::sim::SimDevice;
+use glacier_core::eq::dac_filter;
+use glacier_core::eq::graph::{
     BAND_GAIN_MAX, BAND_GAIN_MIN, FREQ_SLIDER_STEPS, MAX_FREQ, MIN_FREQ, PREAMP_MAX, PREAMP_MIN,
     Q_SLIDER_STEPS, clamp_freq, compute_band_responses, compute_response_curve, constrain_freq,
     db_to_norm, default_band_freq, default_peq, filter_type_key, filter_type_options,
     format_freq_short, freq_to_norm, freq_to_slider, keyboard_step_frequency, next_frequency,
     norm_to_db, norm_to_freq, q_to_slider, slider_to_freq,
 };
-use crate::graph::{self, GraphColors, GraphScene};
-use crate::i18n::{LANGUAGES, SYSTEM_LANGUAGE, Translator};
-use crate::online_db;
-use crate::settings::{self, AppSettings};
-use crate::sim_device::{self, SimDevice};
-use crate::theme;
-use crate::updater;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NumField {
@@ -156,7 +161,7 @@ const MAX_HISTORY: usize = 50;
 const DRAG_THRESHOLD_PX: f32 = 4.0;
 const WHEEL_GESTURE_MS: u64 = 250;
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-const DEFAULT_PROFILE_NAME: &str = "Default EQ";
+pub(crate) use glacier_core::profiles::DEFAULT_PROFILE_NAME;
 const PULLED_PROFILE_NAME: &str = "Pulled from device";
 
 #[derive(Clone)]
@@ -251,18 +256,16 @@ pub(super) struct CompareHeld {
 }
 
 pub(super) struct ToastState {
-    pub id: u64,
     pub message: SharedString,
     pub kind: ToastKind,
     pub action: Option<(SharedString, String)>,
 }
 
-#[derive(Clone)]
-pub(super) struct TraceData {
-    pub id: String,
-    pub name: String,
-    pub points: Vec<(f32, f32)>,
-}
+/// Identity for the single toast notification: pushing a new toast
+/// replaces the visible one, matching the old single-toast behavior.
+struct ToastNotification;
+
+pub(crate) use glacier_app::traces::TraceData;
 
 /// Undo/redo snapshot: PEQ plus the profile metadata it belongs to, so
 /// restoring a load also restores the preset name and clean baseline
@@ -289,8 +292,161 @@ pub(super) struct DawnUiState {
     pub loading: bool,
     pub working: bool,
     pub error: Option<String>,
-    pub snapshot: Option<sim_device::DawnState>,
+    pub snapshot: Option<sim::DawnState>,
     pub volume_draft: Option<i32>,
+}
+
+pub(super) struct Connection {
+    connected: bool,
+    generation: u64,
+    reconnecting: Option<ReconnectTarget>,
+}
+
+pub(super) struct DiagnosticsUiState {
+    open: bool,
+    filter: DiagFilter,
+    follow: bool,
+    log_scroll: ScrollHandle,
+    seen_events: usize,
+    search_input: Entity<InputState>,
+}
+
+pub(super) struct UpdateUiState {
+    support: updater::UpdateSupport,
+    state: updater::UpdateState,
+    available: Option<updater::AvailableUpdate>,
+    progress: Option<updater::UpdateProgress>,
+    downloaded_path: Option<PathBuf>,
+}
+
+pub(super) struct CompareUiState {
+    held: Option<CompareHeld>,
+    pending_end: bool,
+    starting: bool,
+    focus: FocusHandle,
+}
+
+pub(super) struct DraftUiState {
+    recovery: draft::DraftRecovery,
+    popover_open: bool,
+    last_value: String,
+    warned: bool,
+    pending_error: Option<SharedString>,
+}
+
+pub(super) struct Document {
+    peq: PEQData,
+    clean_peq: PEQData,
+    last_recomputed_peq: PEQData,
+    revision: u64,
+    active_band: usize,
+    collapsed_bands: bool,
+    history: History<HistoryEntry>,
+    curve: Vec<(f32, f32)>,
+    band_curves: Vec<Option<Vec<(f32, f32)>>>,
+    graph_error: Option<String>,
+}
+
+pub(super) struct EditorInputsState {
+    freq_input: Entity<InputState>,
+    gain_input: Entity<InputState>,
+    q_input: Entity<InputState>,
+    preamp_input: Entity<InputState>,
+    freq_slider: Entity<SliderState>,
+    gain_slider: Entity<SliderState>,
+    q_slider: Entity<SliderState>,
+    preamp_slider: Entity<SliderState>,
+    filter_select: Entity<SelectState<Vec<SharedString>>>,
+}
+
+pub(super) struct TraceModalState {
+    kind: Option<TraceImportKind>,
+    search_input: Entity<InputState>,
+    owner_select: Entity<SelectState<Vec<SharedString>>>,
+    search_seq: u64,
+    error: Option<SharedString>,
+}
+
+pub(super) struct LiveApplyState {
+    generation: u64,
+    seq: u64,
+    save_seq: u64,
+    running: bool,
+    again: bool,
+    saving: bool,
+    diverged: bool,
+}
+
+pub(super) struct CurvesPopoverState {
+    open: bool,
+    search_input: Entity<InputState>,
+}
+
+pub(super) struct DevicePanelState {
+    sim_devices: Vec<SimDevice>,
+    real_devices: Vec<SimDevice>,
+    device_paths: Vec<String>,
+    selected_device: Option<String>,
+    last_pushed_peq: Option<PEQData>,
+    firmware_version: Option<String>,
+    section: DeviceSection,
+    chooser_open: bool,
+    choice: Option<String>,
+    preview_select: Entity<SelectState<Vec<SharedString>>>,
+    utility_filter_select: Entity<SelectState<Vec<SharedString>>>,
+    balance_slider: Entity<SliderState>,
+    mic_slider: Entity<SliderState>,
+    filter_response_open: bool,
+    filter_response_freq: bool,
+    filter_response_hover: Option<f32>,
+    udev_status: settings::UdevStatus,
+    udev_note: Option<String>,
+}
+
+pub(super) struct ProfilesUiState {
+    profiles: Vec<StoredProfile>,
+    selected_preset: String,
+    search_input: Entity<InputState>,
+    name_input: Entity<InputState>,
+    import: Option<ProfileImportState>,
+    import_name_input: Entity<InputState>,
+    import_overwrite_select: Entity<SelectState<Vec<SharedString>>>,
+    import_temporary: bool,
+    rename_input: Entity<InputState>,
+    rename_from: Option<String>,
+    save_as_open: bool,
+}
+
+pub(super) struct TraceLibraryState {
+    builtin_targets: Vec<TraceData>,
+    builtin_target_ids: std::collections::BTreeSet<String>,
+    measurements: Vec<TraceData>,
+    visible_measurement_ids: Vec<String>,
+    active_target_ids: Vec<String>,
+    save_blocked: bool,
+}
+
+pub(super) struct TuningUiState {
+    measurement_id: Option<String>,
+    reference_measurement_id: Option<String>,
+    warnings: Vec<String>,
+    error: Option<String>,
+    target_id: String,
+    bands: usize,
+    request_seq: u64,
+    optimizing: bool,
+    next_measurement_id: u64,
+    next_target_id: u64,
+    steps: usize,
+    smooth: String,
+    fs: usize,
+    advanced_open: bool,
+    measurement_select: Entity<SelectState<Vec<SharedString>>>,
+    target_select: Entity<SelectState<Vec<SharedString>>>,
+    smooth_select: Entity<SelectState<Vec<SharedString>>>,
+    steps_select: Entity<SelectState<Vec<SharedString>>>,
+    fs_select: Entity<SelectState<Vec<SharedString>>>,
+    bands_input: Entity<InputState>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -372,7 +528,7 @@ pub(super) struct OnlineUiState {
 impl OnlineUiState {
     fn new() -> Self {
         Self {
-            downloaded: online_db::OnlineDatabase::is_downloaded(),
+            downloaded: online_db::is_downloaded(),
             database: None,
             loading_index: false,
             downloading: false,
@@ -401,42 +557,20 @@ struct ConfirmState {
     action: ConfirmAction,
 }
 
-pub struct GlacierApp {
+pub struct GlacierShell {
     active_tab: ActiveTab,
     settings_section: SettingsSection,
     settings: AppSettings,
     show_graph: bool,
     show_preamp: bool,
-    compare_held: Option<CompareHeld>,
-    compare_pending_end: bool,
-    compare_starting: bool,
-    compare_focus: FocusHandle,
+    compare: CompareUiState,
     debug_auto_discard: bool,
     pub(super) op_progress: Option<std::sync::Arc<crate::hardware::OpProgress>>,
     pub(super) op_progress_text: Option<(String, f32)>,
     graph_hover: Option<(usize, Point<Pixels>)>,
-    udev_status: settings::UdevStatus,
-    udev_note: Option<String>,
-    sim_devices: Vec<SimDevice>,
-    real_devices: Vec<SimDevice>,
-    device_paths: Vec<String>,
-    selected_device: Option<String>,
-    connected: bool,
-    connection_generation: u64,
-    reconnecting: Option<ReconnectTarget>,
+    device_panel: DevicePanelState,
+    connection: Connection,
     hardware_busy: bool,
-    last_pushed_peq: Option<PEQData>,
-    firmware_version: Option<String>,
-    device_section: DeviceSection,
-    device_chooser_open: bool,
-    device_choice: Option<String>,
-    preview_select: Entity<SelectState<Vec<SharedString>>>,
-    utility_filter_select: Entity<SelectState<Vec<SharedString>>>,
-    device_balance_slider: Entity<SliderState>,
-    device_mic_slider: Entity<SliderState>,
-    filter_response_open: bool,
-    filter_response_freq: bool,
-    filter_response_hover: Option<f32>,
     controls_ui: ControlsUiState,
     melody_ui: MelodyUiState,
     melody_rename_input: Entity<InputState>,
@@ -452,76 +586,20 @@ pub struct GlacierApp {
     cayin_volume_slider: Entity<SliderState>,
     cayin_balance_slider: Entity<SliderState>,
     cayin_brightness_slider: Entity<SliderState>,
-    profiles: Vec<StoredProfile>,
-    selected_preset: String,
-    editor_clean_peq: PEQData,
-    builtin_targets: Vec<TraceData>,
-    builtin_target_ids: std::collections::BTreeSet<String>,
-    tuning_measurements: Vec<TraceData>,
-    visible_measurement_ids: Vec<String>,
-    active_target_ids: Vec<String>,
-    traces_save_blocked: bool,
-    curves_popover_open: bool,
-    curves_search_input: Entity<InputState>,
-    trace_modal_kind: Option<TraceImportKind>,
-    trace_search_input: Entity<InputState>,
-    trace_owner_select: Entity<SelectState<Vec<SharedString>>>,
-    trace_search_seq: u64,
+    profiles_panel: ProfilesUiState,
+    document: Document,
+    traces: TraceLibraryState,
+    curves_popover: CurvesPopoverState,
+    trace_modal: TraceModalState,
     pub(super) online: OnlineUiState,
-    trace_error: Option<SharedString>,
-    tuning_measurement_id: Option<String>,
-    tuning_reference_measurement_id: Option<String>,
-    tuning_warnings: Vec<String>,
-    tuning_error: Option<String>,
-    tuning_target_id: String,
-    tuning_bands: usize,
-    tuning_request_seq: u64,
-    tuning_optimizing: bool,
-    next_measurement_id: u64,
-    next_target_id: u64,
-    tuning_steps: usize,
-    tuning_smooth: String,
-    tuning_fs: usize,
-    tuning_advanced_open: bool,
-    tuning_measurement_select: Entity<SelectState<Vec<SharedString>>>,
-    tuning_target_select: Entity<SelectState<Vec<SharedString>>>,
-    tuning_smooth_select: Entity<SelectState<Vec<SharedString>>>,
-    tuning_steps_select: Entity<SelectState<Vec<SharedString>>>,
-    tuning_fs_select: Entity<SelectState<Vec<SharedString>>>,
-    tuning_bands_input: Entity<InputState>,
-    profile_search_input: Entity<InputState>,
-    profile_name_input: Entity<InputState>,
-    profile_import: Option<ProfileImportState>,
-    profile_import_name_input: Entity<InputState>,
-    profile_import_overwrite_select: Entity<SelectState<Vec<SharedString>>>,
-    profile_import_temporary: bool,
-    rename_input: Entity<InputState>,
-    rename_from: Option<String>,
-    save_as_open: bool,
+    tuning: TuningUiState,
     confirm_dialog: Option<ConfirmState>,
+    confirm_dialog_shown: bool,
     confirm_binding: Option<ConfirmBinding>,
     toast: Option<ToastState>,
-    toast_seq: u64,
-    diagnostics_open: bool,
-    diag_filter: DiagFilter,
-    diag_follow: bool,
-    diag_log_scroll: ScrollHandle,
-    diag_seen_events: usize,
-    diag_search_input: Entity<InputState>,
-    draft_recovery: draft::DraftRecovery,
-    draft_popover_open: bool,
-    draft_last_value: String,
-    draft_warned: bool,
-    pub(super) pending_draft_error: Option<SharedString>,
-    peq: PEQData,
-    last_recomputed_peq: PEQData,
-    editor_revision: u64,
-    active_band: usize,
-    collapsed_bands: bool,
+    diag_ui: DiagnosticsUiState,
+    draft: DraftUiState,
     drag: Option<DragGesture>,
-    past: Vec<HistoryEntry>,
-    future: Vec<HistoryEntry>,
-    redo_base: Option<HistoryEntry>,
     input_edit: Option<NumField>,
     slider_gesture: Option<NumField>,
     last_wheel: Option<(usize, Instant)>,
@@ -534,247 +612,38 @@ pub struct GlacierApp {
     profiles_scroll: ScrollHandle,
     pub(super) root_focus: FocusHandle,
     graph_focus: FocusHandle,
-    freq_input: Entity<InputState>,
-    gain_input: Entity<InputState>,
-    q_input: Entity<InputState>,
-    preamp_input: Entity<InputState>,
-    freq_slider: Entity<SliderState>,
-    gain_slider: Entity<SliderState>,
-    q_slider: Entity<SliderState>,
-    preamp_slider: Entity<SliderState>,
-    filter_select: Entity<SelectState<Vec<SharedString>>>,
+    editor_inputs: EditorInputsState,
     language_select: Entity<SelectState<Vec<SharedString>>>,
     theme_select: Entity<SelectState<Vec<SharedString>>>,
-    curve: Vec<(f32, f32)>,
-    band_curves: Vec<Option<Vec<(f32, f32)>>>,
-    graph_error: Option<String>,
-    live_apply_generation: u64,
-    live_apply_seq: u64,
-    live_apply_save_seq: u64,
-    live_apply_running: bool,
-    live_apply_again: bool,
-    live_apply_saving: bool,
-    live_apply_diverged: bool,
+    live_apply: LiveApplyState,
     window_handle: AnyWindowHandle,
     compact: bool,
     window_width: Pixels,
     floating_preview_shown: bool,
     floating_preview_seq: u64,
-    confirm_focus: FocusHandle,
-    trace_modal_focus: FocusHandle,
     profile_import_focus: FocusHandle,
     rename_focus: FocusHandle,
-    device_chooser_focus: FocusHandle,
-    diagnostics_focus: FocusHandle,
-    bank_chooser_focus: FocusHandle,
     melody_rename_focus: FocusHandle,
     draft_popover_focus: FocusHandle,
     last_modal_focus: Option<&'static str>,
     modal_opener_focus: Option<FocusHandle>,
-    update_support: updater::UpdateSupport,
-    update_state: updater::UpdateState,
-    update_available: Option<updater::AvailableUpdate>,
-    update_progress: Option<updater::UpdateProgress>,
-    update_downloaded_path: Option<PathBuf>,
+    update_ui: UpdateUiState,
     _appearance_subscription: Subscription,
     _slider_subscriptions: Vec<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
-impl GlacierApp {
-    pub(super) fn run_background_task<T, F, D>(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        work: F,
-        done: D,
-    ) where
-        T: Send + 'static,
-        F: FnOnce() -> T + Send + 'static,
-        D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
-    {
-        let task = cx.background_executor().spawn(async move { work() });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                done(this, result, window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    #[cfg(not(target_family = "wasm"))]
-    pub(super) fn run_hardware_task<T, Fut, F, D>(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-        work: F,
-        done: D,
-    ) where
-        T: Send + 'static,
-        Fut: std::future::Future<Output = T> + Send + 'static,
-        F: FnOnce() -> Fut + Send + 'static,
-        D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
-    {
-        let _ = self.spawn_hardware_task(cx, work, done);
-    }
-
-    #[cfg(target_family = "wasm")]
-    pub(super) fn run_hardware_task<T, Fut, F, D>(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-        work: F,
-        done: D,
-    ) where
-        T: 'static,
-        Fut: std::future::Future<Output = T> + 'static,
-        F: FnOnce() -> Fut + 'static,
-        D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
-    {
-        let _ = self.spawn_hardware_task(cx, work, done);
-    }
-
-    pub(super) fn spawn_background_task<T, F, D>(
-        &mut self,
-        cx: &mut Context<Self>,
-        work: F,
-        done: D,
-    ) where
-        T: Send + 'static,
-        F: FnOnce() -> T + Send + 'static,
-        D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
-    {
-        let task = cx.background_executor().spawn(async move { work() });
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            // One entity update: never reacquire the App inside an update.
-            let _ = this.update_in(cx, |this, window, cx| {
-                done(this, result, window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    #[cfg(not(target_family = "wasm"))]
-    pub(super) fn spawn_background_task_async<T, Fut, F, D>(
-        &mut self,
-        cx: &mut Context<Self>,
-        work: F,
-        done: D,
-    ) where
-        T: Send + 'static,
-        Fut: std::future::Future<Output = T> + Send + 'static,
-        F: FnOnce() -> Fut + Send + 'static,
-        D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
-    {
-        let task = cx.background_executor().spawn(async move { work().await });
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                done(this, result, window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    #[cfg(target_family = "wasm")]
-    pub(super) fn spawn_background_task_async<T, Fut, F, D>(
-        &mut self,
-        cx: &mut Context<Self>,
-        work: F,
-        done: D,
-    ) where
-        T: 'static,
-        Fut: std::future::Future<Output = T> + 'static,
-        F: FnOnce() -> Fut + 'static,
-        D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
-    {
-        cx.spawn(async move |this, cx| {
-            let result = work().await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                done(this, result, window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    #[cfg(not(target_family = "wasm"))]
-    pub(super) fn spawn_hardware_task<T, Fut, F, D>(
-        &mut self,
-        cx: &mut Context<Self>,
-        work: F,
-        done: D,
-    ) -> bool
-    where
-        T: Send + 'static,
-        Fut: std::future::Future<Output = T> + Send + 'static,
-        F: FnOnce() -> Fut + Send + 'static,
-        D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
-    {
-        if self.hardware_busy {
-            return false;
-        }
-        self.hardware_busy = true;
-        let task = cx.background_executor().spawn(async move { work().await });
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.hardware_busy = false;
-                done(this, result, window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-        true
-    }
-
-    // WebHID futures are not Send, so browser hardware work runs on the
-    // foreground executor instead of the background one.
-    #[cfg(target_family = "wasm")]
-    pub(super) fn spawn_hardware_task<T, Fut, F, D>(
-        &mut self,
-        cx: &mut Context<Self>,
-        work: F,
-        done: D,
-    ) -> bool
-    where
-        T: 'static,
-        Fut: std::future::Future<Output = T> + 'static,
-        F: FnOnce() -> Fut + 'static,
-        D: FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
-    {
-        if self.hardware_busy {
-            return false;
-        }
-        self.hardware_busy = true;
-        cx.spawn(async move |this, cx| {
-            let result = work().await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.hardware_busy = false;
-                done(this, result, window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-        true
-    }
-
+impl GlacierShell {
     pub(super) fn fresh_measurement_id(&mut self) -> String {
         loop {
-            let id = format!("measurement:{}", self.next_measurement_id);
-            self.next_measurement_id = self.next_measurement_id.wrapping_add(1);
-            if self.next_measurement_id == 0 {
-                self.next_measurement_id = 1;
+            let id = format!("measurement:{}", self.tuning.next_measurement_id);
+            self.tuning.next_measurement_id = self.tuning.next_measurement_id.wrapping_add(1);
+            if self.tuning.next_measurement_id == 0 {
+                self.tuning.next_measurement_id = 1;
             }
             if !self
-                .tuning_measurements
+                .traces
+                .measurements
                 .iter()
                 .any(|measurement| measurement.id == id)
             {
@@ -785,12 +654,17 @@ impl GlacierApp {
 
     pub(super) fn fresh_target_id(&mut self) -> String {
         loop {
-            let id = format!("custom-target:{}", self.next_target_id);
-            self.next_target_id = self.next_target_id.wrapping_add(1);
-            if self.next_target_id == 0 {
-                self.next_target_id = 1;
+            let id = format!("custom-target:{}", self.tuning.next_target_id);
+            self.tuning.next_target_id = self.tuning.next_target_id.wrapping_add(1);
+            if self.tuning.next_target_id == 0 {
+                self.tuning.next_target_id = 1;
             }
-            if !self.builtin_targets.iter().any(|target| target.id == id) {
+            if !self
+                .traces
+                .builtin_targets
+                .iter()
+                .any(|target| target.id == id)
+            {
                 return id;
             }
         }
@@ -1190,36 +1064,42 @@ impl GlacierApp {
             settings,
             show_graph: true,
             show_preamp,
-            compare_held: None,
-            compare_pending_end: false,
-            compare_starting: false,
-            compare_focus: cx.focus_handle(),
+            compare: CompareUiState {
+                held: None,
+                pending_end: false,
+                starting: false,
+                focus: cx.focus_handle(),
+            },
             debug_auto_discard: false,
             op_progress: None,
             op_progress_text: None,
             graph_hover: None,
-            udev_status: settings::udev_status(),
-            udev_note: None,
-            sim_devices,
-            real_devices,
-            device_paths,
-            selected_device,
-            connected: false,
-            connection_generation: 0,
-            reconnecting: None,
+            device_panel: DevicePanelState {
+                sim_devices,
+                real_devices,
+                device_paths,
+                selected_device,
+                last_pushed_peq: None,
+                firmware_version: None,
+                section: DeviceSection::Overview,
+                chooser_open: false,
+                choice: None,
+                preview_select,
+                utility_filter_select,
+                balance_slider: device_balance_slider,
+                mic_slider: device_mic_slider,
+                filter_response_open: false,
+                filter_response_freq: false,
+                filter_response_hover: None,
+                udev_status: settings::udev_status(),
+                udev_note: None,
+            },
+            connection: Connection {
+                connected: false,
+                generation: 0,
+                reconnecting: None,
+            },
             hardware_busy: false,
-            last_pushed_peq: None,
-            firmware_version: None,
-            device_section: DeviceSection::Overview,
-            device_chooser_open: false,
-            device_choice: None,
-            preview_select,
-            utility_filter_select,
-            device_balance_slider,
-            device_mic_slider,
-            filter_response_open: false,
-            filter_response_freq: false,
-            filter_response_hover: None,
             controls_ui: ControlsUiState::default(),
             melody_ui: MelodyUiState::default(),
             melody_rename_input,
@@ -1235,76 +1115,93 @@ impl GlacierApp {
             cayin_volume_slider,
             cayin_balance_slider,
             cayin_brightness_slider,
-            builtin_targets,
-            builtin_target_ids,
-            tuning_measurements: persisted_traces.measurements,
-            visible_measurement_ids: persisted_traces.visible_measurement_ids,
-            active_target_ids: persisted_traces.active_target_ids,
-            traces_save_blocked: traces_load_report.blocked,
-            curves_popover_open: false,
-            curves_search_input,
-            trace_modal_kind: None,
-            trace_search_input,
-            trace_owner_select,
-            trace_search_seq: 0,
+            traces: TraceLibraryState {
+                builtin_targets,
+                builtin_target_ids,
+                measurements: persisted_traces.measurements,
+                visible_measurement_ids: persisted_traces.visible_measurement_ids,
+                active_target_ids: persisted_traces.active_target_ids,
+                save_blocked: traces_load_report.blocked,
+            },
+            curves_popover: CurvesPopoverState {
+                open: false,
+                search_input: curves_search_input,
+            },
+            trace_modal: TraceModalState {
+                kind: None,
+                search_input: trace_search_input,
+                owner_select: trace_owner_select,
+                search_seq: 0,
+                error: None,
+            },
             online: OnlineUiState::new(),
-            trace_error: None,
-            tuning_measurement_id: tuning_measurement_id.clone(),
-            tuning_reference_measurement_id: None,
-            tuning_warnings: Vec::new(),
-            tuning_error: None,
-            tuning_target_id,
-            tuning_bands: 10,
-            tuning_request_seq: 0,
-            tuning_optimizing: false,
-            next_measurement_id,
-            next_target_id,
-            tuning_steps: 2000,
-            tuning_smooth: "IE".to_string(),
-            tuning_fs: 96_000,
-            tuning_advanced_open: false,
-            tuning_measurement_select,
-            tuning_target_select,
-            tuning_smooth_select,
-            tuning_steps_select,
-            tuning_fs_select,
-            tuning_bands_input,
-            profiles,
-            selected_preset,
-            editor_clean_peq,
-            profile_search_input,
-            profile_name_input,
-            profile_import: None,
-            profile_import_name_input,
-            profile_import_overwrite_select,
-            profile_import_temporary: false,
-            rename_input,
-            rename_from: None,
-            save_as_open: false,
+            tuning: TuningUiState {
+                measurement_id: tuning_measurement_id.clone(),
+                reference_measurement_id: None,
+                warnings: Vec::new(),
+                error: None,
+                target_id: tuning_target_id,
+                bands: 10,
+                request_seq: 0,
+                optimizing: false,
+                next_measurement_id,
+                next_target_id,
+                steps: 2000,
+                smooth: "IE".to_string(),
+                fs: 96_000,
+                advanced_open: false,
+                measurement_select: tuning_measurement_select,
+                target_select: tuning_target_select,
+                smooth_select: tuning_smooth_select,
+                steps_select: tuning_steps_select,
+                fs_select: tuning_fs_select,
+                bands_input: tuning_bands_input,
+            },
+            profiles_panel: ProfilesUiState {
+                profiles,
+                selected_preset,
+                search_input: profile_search_input,
+                name_input: profile_name_input,
+                import: None,
+                import_name_input: profile_import_name_input,
+                import_overwrite_select: profile_import_overwrite_select,
+                import_temporary: false,
+                rename_input,
+                rename_from: None,
+                save_as_open: false,
+            },
             confirm_dialog: None,
+            confirm_dialog_shown: false,
             confirm_binding: None,
             toast: None,
-            toast_seq: 0,
-            diagnostics_open: false,
-            diag_filter: DiagFilter::All,
-            diag_follow: true,
-            diag_log_scroll: ScrollHandle::new(),
-            diag_seen_events: 0,
-            diag_search_input,
-            draft_recovery,
-            draft_popover_open: false,
-            draft_last_value,
-            draft_warned: false,
-            pending_draft_error: None,
-            peq,
-            last_recomputed_peq: PEQData::default(),
-            editor_revision: 0,
-            active_band: 0,
-            collapsed_bands: false,
+            diag_ui: DiagnosticsUiState {
+                open: false,
+                filter: DiagFilter::All,
+                follow: true,
+                log_scroll: ScrollHandle::new(),
+                seen_events: 0,
+                search_input: diag_search_input,
+            },
+            draft: DraftUiState {
+                recovery: draft_recovery,
+                popover_open: false,
+                last_value: draft_last_value,
+                warned: false,
+                pending_error: None,
+            },
+            document: Document {
+                peq,
+                clean_peq: editor_clean_peq,
+                last_recomputed_peq: PEQData::default(),
+                revision: 0,
+                active_band: 0,
+                collapsed_bands: false,
+                history: History::new(MAX_HISTORY),
+                curve: Vec::new(),
+                band_curves: Vec::new(),
+                graph_error: None,
+            },
             drag: None,
-            past: Vec::new(),
-            future: Vec::new(),
-            redo_base: None,
             input_edit: None,
             slider_gesture: None,
             last_wheel: None,
@@ -1317,57 +1214,55 @@ impl GlacierApp {
             profiles_scroll: ScrollHandle::new(),
             root_focus: cx.focus_handle().tab_stop(false),
             graph_focus: cx.focus_handle().tab_stop(true),
-            freq_input,
-            gain_input,
-            q_input,
-            preamp_input,
-            freq_slider,
-            gain_slider,
-            q_slider,
-            preamp_slider,
-            filter_select,
+            editor_inputs: EditorInputsState {
+                freq_input,
+                gain_input,
+                q_input,
+                preamp_input,
+                freq_slider,
+                gain_slider,
+                q_slider,
+                preamp_slider,
+                filter_select,
+            },
             language_select,
             theme_select,
-            curve: Vec::new(),
-            band_curves: Vec::new(),
-            graph_error: None,
-            live_apply_generation: 0,
-            live_apply_seq: 0,
-            live_apply_save_seq: 0,
-            live_apply_running: false,
-            live_apply_again: false,
-            live_apply_saving: false,
-            live_apply_diverged: false,
+            live_apply: LiveApplyState {
+                generation: 0,
+                seq: 0,
+                save_seq: 0,
+                running: false,
+                again: false,
+                saving: false,
+                diverged: false,
+            },
             window_handle: window.window_handle(),
             compact: false,
             window_width: px(1280.),
             floating_preview_shown: false,
             floating_preview_seq: 0,
-            confirm_focus: cx.focus_handle(),
-            trace_modal_focus: cx.focus_handle(),
             profile_import_focus: cx.focus_handle(),
             rename_focus: cx.focus_handle(),
-            device_chooser_focus: cx.focus_handle(),
-            diagnostics_focus: cx.focus_handle(),
-            bank_chooser_focus: cx.focus_handle(),
             melody_rename_focus: cx.focus_handle(),
             draft_popover_focus: cx.focus_handle(),
             last_modal_focus: None,
             modal_opener_focus: None,
-            update_support: updater::detect_support(),
-            update_state: match updater::detect_support() {
-                updater::UpdateSupport {
-                    supported: true, ..
-                } => updater::UpdateState::Idle,
-                updater::UpdateSupport {
-                    reason: Some(reason),
-                    ..
-                } => updater::UpdateState::Unsupported(reason),
-                _ => updater::UpdateState::Unsupported(updater::UnsupportedReason::Unpackaged),
+            update_ui: UpdateUiState {
+                support: updater::detect_support(),
+                state: match updater::detect_support() {
+                    updater::UpdateSupport {
+                        supported: true, ..
+                    } => updater::UpdateState::Idle,
+                    updater::UpdateSupport {
+                        reason: Some(reason),
+                        ..
+                    } => updater::UpdateState::Unsupported(reason),
+                    _ => updater::UpdateState::Unsupported(updater::UnsupportedReason::Unpackaged),
+                },
+                available: None,
+                progress: None,
+                downloaded_path: None,
             },
-            update_available: None,
-            update_progress: None,
-            update_downloaded_path: None,
             _appearance_subscription: appearance_subscription,
             _slider_subscriptions: Vec::new(),
             _subscriptions: Vec::new(),
@@ -1391,10 +1286,10 @@ impl GlacierApp {
 
         let mut subscriptions = Vec::new();
         let inputs = [
-            (NumField::Frequency, this.freq_input.clone()),
-            (NumField::Gain, this.gain_input.clone()),
-            (NumField::Q, this.q_input.clone()),
-            (NumField::Preamp, this.preamp_input.clone()),
+            (NumField::Frequency, this.editor_inputs.freq_input.clone()),
+            (NumField::Gain, this.editor_inputs.gain_input.clone()),
+            (NumField::Q, this.editor_inputs.q_input.clone()),
+            (NumField::Preamp, this.editor_inputs.preamp_input.clone()),
         ];
         for (field, input) in inputs {
             subscriptions.push(cx.subscribe_in(
@@ -1408,10 +1303,10 @@ impl GlacierApp {
 
         let mut slider_subscriptions = Vec::new();
         let sliders = [
-            (NumField::Frequency, this.freq_slider.clone()),
-            (NumField::Gain, this.gain_slider.clone()),
-            (NumField::Q, this.q_slider.clone()),
-            (NumField::Preamp, this.preamp_slider.clone()),
+            (NumField::Frequency, this.editor_inputs.freq_slider.clone()),
+            (NumField::Gain, this.editor_inputs.gain_slider.clone()),
+            (NumField::Q, this.editor_inputs.q_slider.clone()),
+            (NumField::Preamp, this.editor_inputs.preamp_slider.clone()),
         ];
         for (field, slider) in sliders {
             slider_subscriptions.push(cx.subscribe_in(
@@ -1424,7 +1319,7 @@ impl GlacierApp {
         }
 
         subscriptions.push(cx.subscribe(
-            &this.filter_select,
+            &this.editor_inputs.filter_select,
             |this, _, event: &SelectEvent<Vec<SharedString>>, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
                     && let Some(kind) = filter_type_options().into_iter().find(|kind| {
@@ -1460,7 +1355,7 @@ impl GlacierApp {
             },
         ));
         subscriptions.push(cx.subscribe(
-            &this.profile_search_input,
+            &this.profiles_panel.search_input,
             |_this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
@@ -1468,7 +1363,7 @@ impl GlacierApp {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.profile_name_input,
+            &this.profiles_panel.name_input,
             window,
             |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => cx.notify(),
@@ -1479,7 +1374,7 @@ impl GlacierApp {
             },
         ));
         subscriptions.push(cx.subscribe(
-            &this.profile_import_name_input,
+            &this.profiles_panel.import_name_input,
             |_this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
@@ -1487,13 +1382,13 @@ impl GlacierApp {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.preview_select,
+            &this.device_panel.preview_select,
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
                     && let Some(index) = simulation_view::preview_index_from_label(
                         label.as_ref(),
-                        &this.sim_devices,
+                        &this.device_panel.sim_devices,
                         &this.translator,
                     )
                 {
@@ -1502,7 +1397,7 @@ impl GlacierApp {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.utility_filter_select,
+            &this.device_panel.utility_filter_select,
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
@@ -1514,7 +1409,7 @@ impl GlacierApp {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.device_balance_slider,
+            &this.device_panel.balance_slider,
             window,
             |this, _, event: &SliderEvent, window, cx| {
                 let real = this.selected_real_device_index().is_some();
@@ -1530,7 +1425,7 @@ impl GlacierApp {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.device_mic_slider,
+            &this.device_panel.mic_slider,
             window,
             |this, _, event: &SliderEvent, window, cx| {
                 let real = this.selected_real_device_index().is_some();
@@ -1733,7 +1628,7 @@ impl GlacierApp {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.profile_import_overwrite_select,
+            &this.profiles_panel.import_overwrite_select,
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
@@ -1743,15 +1638,17 @@ impl GlacierApp {
                             .translator
                             .text("library:profilesView.selectProfile", &[])
                 {
-                    this.profile_import_name_input.update(cx, |input, cx| {
-                        input.set_value(label.as_ref(), window, cx);
-                    });
+                    this.profiles_panel
+                        .import_name_input
+                        .update(cx, |input, cx| {
+                            input.set_value(label.as_ref(), window, cx);
+                        });
                     cx.notify();
                 }
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.rename_input,
+            &this.profiles_panel.rename_input,
             window,
             |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => cx.notify(),
@@ -1762,7 +1659,7 @@ impl GlacierApp {
             },
         ));
         subscriptions.push(cx.subscribe(
-            &this.diag_search_input,
+            &this.diag_ui.search_input,
             |_this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
@@ -1770,7 +1667,7 @@ impl GlacierApp {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.curves_search_input,
+            &this.curves_popover.search_input,
             window,
             |this, _, event: &InputEvent, _window, cx| match event {
                 InputEvent::Change => cx.notify(),
@@ -1779,7 +1676,7 @@ impl GlacierApp {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.trace_search_input,
+            &this.trace_modal.search_input,
             window,
             |this, _, event: &InputEvent, _window, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -1788,7 +1685,7 @@ impl GlacierApp {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.trace_owner_select,
+            &this.trace_modal.owner_select,
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, _window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event {
@@ -1803,27 +1700,27 @@ impl GlacierApp {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.tuning_measurement_select,
+            &this.tuning.measurement_select,
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
                     && let Some(id) = tuning_view::measurement_id_from_label(
                         label.as_ref(),
-                        &this.tuning_measurements,
+                        &this.traces.measurements,
                     )
                 {
-                    this.tuning_measurement_id = Some(id.clone());
-                    if this.tuning_reference_measurement_id.as_deref() == Some(id.as_str()) {
-                        this.tuning_reference_measurement_id = None;
-                        if !this.tuning_target_id.is_empty() {
-                            this.active_target_ids = vec![this.tuning_target_id.clone()];
+                    this.tuning.measurement_id = Some(id.clone());
+                    if this.tuning.reference_measurement_id.as_deref() == Some(id.as_str()) {
+                        this.tuning.reference_measurement_id = None;
+                        if !this.tuning.target_id.is_empty() {
+                            this.traces.active_target_ids = vec![this.tuning.target_id.clone()];
                         }
                     }
                     let mut visible = vec![id];
                     if let Some(reference) = this.tuning_reference_measurement() {
                         visible.push(reference.id.clone());
                     }
-                    this.visible_measurement_ids = visible;
+                    this.traces.visible_measurement_ids = visible;
                     this.invalidate_tuning_request();
                     this.persist_traces_or_toast(cx);
                     this.sync_tuning_target_select(window, cx);
@@ -1832,7 +1729,7 @@ impl GlacierApp {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.tuning_target_select,
+            &this.tuning.target_select,
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event {
@@ -1843,10 +1740,10 @@ impl GlacierApp {
                         .cloned()
                     {
                         if is_measurement {
-                            this.tuning_reference_measurement_id = Some(id);
-                            this.active_target_ids.clear();
+                            this.tuning.reference_measurement_id = Some(id);
+                            this.traces.active_target_ids.clear();
                             let mut visible = Vec::new();
-                            if let Some(measurement_id) = &this.tuning_measurement_id {
+                            if let Some(measurement_id) = &this.tuning.measurement_id {
                                 visible.push(measurement_id.clone());
                             }
                             if let Some(reference) = this.tuning_reference_measurement()
@@ -1854,13 +1751,13 @@ impl GlacierApp {
                             {
                                 visible.push(reference.id.clone());
                             }
-                            this.visible_measurement_ids = visible;
+                            this.traces.visible_measurement_ids = visible;
                         } else {
-                            this.tuning_reference_measurement_id = None;
-                            this.tuning_target_id = id.clone();
-                            this.active_target_ids = vec![id];
-                            if let Some(measurement_id) = &this.tuning_measurement_id {
-                                this.visible_measurement_ids = vec![measurement_id.clone()];
+                            this.tuning.reference_measurement_id = None;
+                            this.tuning.target_id = id.clone();
+                            this.traces.active_target_ids = vec![id];
+                            if let Some(measurement_id) = &this.tuning.measurement_id {
+                                this.traces.visible_measurement_ids = vec![measurement_id.clone()];
                             }
                         }
                         this.invalidate_tuning_request();
@@ -1871,64 +1768,64 @@ impl GlacierApp {
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.tuning_smooth_select,
+            &this.tuning.smooth_select,
             window,
             |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
                     && let Some(value) =
                         tuning_view::smooth_from_label(label.as_ref(), &this.translator)
                 {
-                    this.tuning_smooth = value.to_string();
+                    this.tuning.smooth = value.to_string();
                     this.invalidate_tuning_request();
                     cx.notify();
                 }
             },
         ));
         subscriptions.push(cx.subscribe(
-            &this.tuning_steps_select,
+            &this.tuning.steps_select,
             |this, _, event: &SelectEvent<Vec<SharedString>>, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
                     && let Some(value) =
                         tuning_view::steps_from_label(label.as_ref(), &this.translator)
                 {
-                    this.tuning_steps = value;
+                    this.tuning.steps = value;
                     this.invalidate_tuning_request();
                     cx.notify();
                 }
             },
         ));
         subscriptions.push(cx.subscribe(
-            &this.tuning_fs_select,
+            &this.tuning.fs_select,
             |this, _, event: &SelectEvent<Vec<SharedString>>, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
                     && let Some(value) =
                         tuning_view::fs_from_label(label.as_ref(), &this.translator)
                 {
-                    this.tuning_fs = value;
+                    this.tuning.fs = value;
                     this.invalidate_tuning_request();
                     cx.notify();
                 }
             },
         ));
         subscriptions.push(cx.subscribe_in(
-            &this.tuning_bands_input,
+            &this.tuning.bands_input,
             window,
             |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
-                    let value = this.tuning_bands_input.read(cx).value();
+                    let value = this.tuning.bands_input.read(cx).value();
                     if let Ok(parsed) = value.trim().parse::<usize>() {
                         let max_bands = this.active_caps().num_bands.max(1);
                         let clamped = parsed.clamp(1, max_bands);
-                        if clamped != this.tuning_bands {
-                            this.tuning_bands = clamped;
+                        if clamped != this.tuning.bands {
+                            this.tuning.bands = clamped;
                             this.invalidate_tuning_request();
                         }
                         cx.notify();
                     }
                 }
                 InputEvent::Blur | InputEvent::PressEnter { .. } => {
-                    let value = this.tuning_bands.to_string();
-                    this.tuning_bands_input.update(cx, |input, cx| {
+                    let value = this.tuning.bands.to_string();
+                    this.tuning.bands_input.update(cx, |input, cx| {
                         input.set_value(value, window, cx);
                     });
                 }
@@ -1951,7 +1848,7 @@ impl GlacierApp {
             })
         };
         this._subscriptions.push(keystroke_subscription);
-        if matches!(this.draft_recovery, draft::DraftRecovery::Invalid) {
+        if matches!(this.draft.recovery, draft::DraftRecovery::Invalid) {
             let message = this.t("editor:draft.recoverFailed");
             this.show_toast(message, ToastKind::Error, cx);
         }
@@ -1979,10 +1876,11 @@ impl GlacierApp {
     }
 
     fn active_filter(&self) -> &Filter {
-        self.peq
+        self.document
+            .peq
             .filters
-            .get(self.active_band)
-            .unwrap_or(&self.peq.filters[0])
+            .get(self.document.active_band)
+            .unwrap_or(&self.document.peq.filters[0])
     }
 
     fn text_input_focused(&self, window: &Window, cx: &App) -> bool {
@@ -1990,18 +1888,18 @@ impl GlacierApp {
             return false;
         };
         [
-            &self.freq_input,
-            &self.gain_input,
-            &self.q_input,
-            &self.preamp_input,
-            &self.profile_search_input,
-            &self.profile_name_input,
-            &self.profile_import_name_input,
-            &self.rename_input,
-            &self.curves_search_input,
-            &self.diag_search_input,
-            &self.trace_search_input,
-            &self.tuning_bands_input,
+            &self.editor_inputs.freq_input,
+            &self.editor_inputs.gain_input,
+            &self.editor_inputs.q_input,
+            &self.editor_inputs.preamp_input,
+            &self.profiles_panel.search_input,
+            &self.profiles_panel.name_input,
+            &self.profiles_panel.import_name_input,
+            &self.profiles_panel.rename_input,
+            &self.curves_popover.search_input,
+            &self.diag_ui.search_input,
+            &self.trace_modal.search_input,
+            &self.tuning.bands_input,
         ]
         .iter()
         .any(|input| input.read(cx).focus_handle(cx) == focused)
@@ -2017,46 +1915,43 @@ impl GlacierApp {
         let mods = event.keystroke.modifiers;
         if key == "escape" {
             if self.confirm_dialog.is_some() {
-                self.cancel_confirm(cx);
+                self.cancel_confirm(window, cx);
                 return true;
             }
-            if self.rename_from.is_some() {
-                self.cancel_rename_dialog(cx);
+            if self.profiles_panel.rename_from.is_some() {
+                self.cancel_rename_dialog(window, cx);
                 return true;
             }
             if self.melody_ui.rename_slot.is_some() {
-                self.close_melody_rename(cx);
+                self.close_melody_rename(window, cx);
                 return true;
             }
-            if self.trace_modal_kind.is_some() {
-                self.close_trace_modal_for_key(cx);
+            if self.trace_modal.kind.is_some() {
+                self.close_trace_modal(window, cx);
                 return true;
             }
             if self.melody_ui.chooser.is_some() {
-                self.close_bank_chooser(cx);
+                self.cancel_bank_chooser(window, cx);
                 return true;
             }
-            if self.profile_import.is_some() {
-                self.close_profile_import(cx);
+            if self.profiles_panel.import.is_some() {
+                self.close_profile_import(window, cx);
                 return true;
             }
-            if self.diagnostics_open {
-                self.diagnostics_open = false;
+            if self.diag_ui.open {
+                self.close_diagnostics(window, cx);
+                return true;
+            }
+            if self.device_panel.chooser_open {
+                self.cancel_device_chooser(window, cx);
+                return true;
+            }
+            if self.draft.popover_open {
+                self.draft.popover_open = false;
                 cx.notify();
                 return true;
             }
-            if self.device_chooser_open {
-                self.device_chooser_open = false;
-                self.device_choice = None;
-                cx.notify();
-                return true;
-            }
-            if self.draft_popover_open {
-                self.draft_popover_open = false;
-                cx.notify();
-                return true;
-            }
-            if self.curves_popover_open {
+            if self.curves_popover.open {
                 self.toggle_curves_popover(window, cx);
                 return true;
             }
@@ -2065,16 +1960,16 @@ impl GlacierApp {
         if self.confirm_dialog.is_some() {
             return false;
         }
-        if self.rename_from.is_some()
+        if self.profiles_panel.rename_from.is_some()
             || self.melody_ui.rename_slot.is_some()
-            || self.trace_modal_kind.is_some()
+            || self.trace_modal.kind.is_some()
             || self.melody_ui.chooser.is_some()
-            || self.profile_import.is_some()
-            || self.device_chooser_open
-            || self.diagnostics_open
-            || self.draft_recovery.is_pending()
+            || self.profiles_panel.import.is_some()
+            || self.device_panel.chooser_open
+            || self.diag_ui.open
+            || self.draft.recovery.is_pending()
             || self.hardware_busy
-            || self.tuning_optimizing
+            || self.tuning.optimizing
         {
             return false;
         }
@@ -2095,7 +1990,7 @@ impl GlacierApp {
             self.input_edit = None;
         }
         let editing_text = self.input_edit.is_some() || self.text_input_focused(window, cx);
-        let overlay_open = self.curves_popover_open || self.draft_popover_open;
+        let overlay_open = self.curves_popover.open || self.draft.popover_open;
         if overlay_open && !editing_text && matches!(key, "z" | "y") {
             return true;
         }
@@ -2120,7 +2015,7 @@ impl GlacierApp {
                         self.select_tab(ActiveTab::Profiles, cx);
                     }
                     if !self.selected_profile_is_saved() && self.is_dirty() {
-                        self.save_as_open = true;
+                        self.profiles_panel.save_as_open = true;
                         cx.notify();
                     }
                 }
@@ -2141,13 +2036,13 @@ impl GlacierApp {
                 true
             }
             "r" => {
-                if self.connected && self.sim_hardware_eq() {
+                if self.connection.connected && self.sim_hardware_eq() {
                     self.request_sim_pull_from_header(window, cx);
                 }
                 true
             }
             "enter" if !editing_text => {
-                if self.connected && self.sim_hardware_eq() {
+                if self.connection.connected && self.sim_hardware_eq() {
                     self.request_sim_push(window, cx);
                 }
                 true
@@ -2165,7 +2060,7 @@ impl GlacierApp {
     }
 
     fn persist_settings(&mut self, cx: &mut Context<Self>) -> bool {
-        if let Err(error) = self.settings.save() {
+        if let Err(error) = settings::save(&self.settings) {
             eprintln!("glacier-eq-gpui: failed to save settings: {error}");
             let message = self.tr_args("settings:persistence.saveFailed", &[("error", &error)]);
             self.show_toast(message, ToastKind::Error, cx);
@@ -2184,13 +2079,13 @@ impl GlacierApp {
             SettingToggle::LiveApply => {
                 self.settings.live_apply = checked;
                 if checked {
-                    self.live_apply_diverged = false;
+                    self.live_apply.diverged = false;
                     self.schedule_live_apply(cx);
                 } else if !self.melody_experimental() {
-                    if self.compare_held.take().is_some() {
+                    if self.compare.held.take().is_some() {
                         self.hardware_busy = false;
                     }
-                    self.compare_pending_end = false;
+                    self.compare.pending_end = false;
                     self.stop_live_apply();
                 }
             }
@@ -2235,7 +2130,7 @@ impl GlacierApp {
         let selected_filter = self
             .translator
             .t(filter_type_key(self.active_filter().filter_type));
-        self.filter_select.update(cx, |select, cx| {
+        self.editor_inputs.filter_select.update(cx, |select, cx| {
             select.set_items(filter_items, window, cx);
             select.set_selected_value(&selected_filter, window, cx);
         });
@@ -2254,25 +2149,28 @@ impl GlacierApp {
         let placeholder_updates = [
             (
                 "library:profilesView.searchPlaceholder",
-                &self.profile_search_input,
+                &self.profiles_panel.search_input,
             ),
             (
                 "library:profilesView.namePlaceholder",
-                &self.profile_name_input,
+                &self.profiles_panel.name_input,
             ),
             (
                 "library:profilesView.namePlaceholder",
-                &self.profile_import_name_input,
+                &self.profiles_panel.import_name_input,
             ),
             (
                 "library:addTraceModal.searchPlaceholder",
-                &self.trace_search_input,
+                &self.trace_modal.search_input,
             ),
             (
                 "editor:diagnostics.searchPlaceholder",
-                &self.diag_search_input,
+                &self.diag_ui.search_input,
             ),
-            ("editor:curves.searchPlaceholder", &self.curves_search_input),
+            (
+                "editor:curves.searchPlaceholder",
+                &self.curves_popover.search_input,
+            ),
         ];
         for (key, input) in placeholder_updates {
             let placeholder = self.t(key);
@@ -2282,14 +2180,14 @@ impl GlacierApp {
         }
         self.sync_tuning_target_select(window, cx);
         let smooth_items = tuning_view::smooth_select_items(&self.translator);
-        let smooth_label = tuning_view::smooth_label(&self.tuning_smooth, &self.translator);
-        self.tuning_smooth_select.update(cx, |select, cx| {
+        let smooth_label = tuning_view::smooth_label(&self.tuning.smooth, &self.translator);
+        self.tuning.smooth_select.update(cx, |select, cx| {
             select.set_items(smooth_items, window, cx);
             select.set_selected_value(&smooth_label, window, cx);
         });
         let steps_items = tuning_view::steps_select_items(&self.translator);
-        let steps_label = tuning_view::steps_label(self.tuning_steps, &self.translator);
-        self.tuning_steps_select.update(cx, |select, cx| {
+        let steps_label = tuning_view::steps_label(self.tuning.steps, &self.translator);
+        self.tuning.steps_select.update(cx, |select, cx| {
             select.set_items(steps_items, window, cx);
             select.set_selected_value(&steps_label, window, cx);
         });
@@ -2297,8 +2195,8 @@ impl GlacierApp {
             &self.translator,
             self.active_caps().dsp_sample_rate as usize,
         );
-        let fs_label = tuning_view::fs_label(self.tuning_fs, &self.translator);
-        self.tuning_fs_select.update(cx, |select, cx| {
+        let fs_label = tuning_view::fs_label(self.tuning.fs, &self.translator);
+        self.tuning.fs_select.update(cx, |select, cx| {
             select.set_items(fs_items, window, cx);
             select.set_selected_value(&fs_label, window, cx);
         });
@@ -2346,12 +2244,12 @@ impl GlacierApp {
             ActiveTab::Tuning => {
                 self.active_tab = ActiveTab::Tuning;
                 if self.tuning_reference_measurement().is_some() {
-                    self.active_target_ids.clear();
-                } else if !self.tuning_target_id.is_empty() {
-                    self.active_target_ids = vec![self.tuning_target_id.clone()];
+                    self.traces.active_target_ids.clear();
+                } else if !self.tuning.target_id.is_empty() {
+                    self.traces.active_target_ids = vec![self.tuning.target_id.clone()];
                 }
                 let mut visible = Vec::new();
-                if let Some(id) = &self.tuning_measurement_id {
+                if let Some(id) = &self.tuning.measurement_id {
                     visible.push(id.clone());
                 }
                 if let Some(reference) = self.tuning_reference_measurement()
@@ -2359,7 +2257,7 @@ impl GlacierApp {
                 {
                     visible.push(reference.id.clone());
                 }
-                self.visible_measurement_ids = visible;
+                self.traces.visible_measurement_ids = visible;
             }
             ActiveTab::Device => {
                 self.active_tab = ActiveTab::Device;
@@ -2380,26 +2278,27 @@ impl GlacierApp {
     }
 
     fn refresh_udev_status(&mut self) {
-        self.udev_status = settings::udev_status();
+        self.device_panel.udev_status = settings::udev_status();
     }
 
     pub(super) fn persist_traces(&mut self) -> Result<(), String> {
         // Every persisted library mutation supersedes an in-flight AutoEQ
         // run (TS invalidates on measurements/targets/active changes).
-        self.tuning_request_seq = self.tuning_request_seq.wrapping_add(1);
-        if self.traces_save_blocked {
+        self.tuning.request_seq = self.tuning.request_seq.wrapping_add(1);
+        if self.traces.save_blocked {
             return Err("the damaged original has no backup and was kept".to_string());
         }
         let traces = crate::traces_persist::PersistedTraces {
-            measurements: self.tuning_measurements.clone(),
-            visible_measurement_ids: self.visible_measurement_ids.clone(),
+            measurements: self.traces.measurements.clone(),
+            visible_measurement_ids: self.traces.visible_measurement_ids.clone(),
             user_targets: self
+                .traces
                 .builtin_targets
                 .iter()
-                .filter(|target| !self.builtin_target_ids.contains(&target.id))
+                .filter(|target| !self.traces.builtin_target_ids.contains(&target.id))
                 .cloned()
                 .collect(),
-            active_target_ids: self.active_target_ids.clone(),
+            active_target_ids: self.traces.active_target_ids.clone(),
         };
         crate::traces_persist::save(&traces)
     }
@@ -2452,10 +2351,7 @@ impl GlacierApp {
                 .timer(Duration::from_millis(4_500))
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.toast_seq = this.toast_seq.wrapping_add(1);
-                let id = this.toast_seq;
                 this.toast = Some(ToastState {
-                    id,
                     message: this.t("shell:starPrompt.message"),
                     kind: ToastKind::Info,
                     action: Some((
@@ -2559,148 +2455,166 @@ impl GlacierApp {
         kind: ToastKind,
         cx: &mut Context<Self>,
     ) {
-        self.toast_seq = self.toast_seq.wrapping_add(1);
-        let id = self.toast_seq;
         self.toast = Some(ToastState {
-            id,
             message,
             kind,
             action: None,
         });
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(5)).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.toast.as_ref().is_some_and(|toast| toast.id == id) {
-                    this.toast = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
         cx.notify();
     }
 
-    fn dismiss_toast(&mut self, cx: &mut Context<Self>) {
-        if self.toast.take().is_some() {
-            cx.notify();
+    /// Push the pending toast to the window notification list. Runs from
+    /// render, which is the one place a Window is always at hand; the push
+    /// itself is spawned so no other entity is updated mid-render.
+    fn flush_toast(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(toast) = self.toast.take() else {
+            return;
+        };
+        let mut note = match toast.kind {
+            ToastKind::Error => Notification::error(toast.message.clone()),
+            ToastKind::Success => Notification::success(toast.message.clone()),
+            ToastKind::Info => Notification::info(toast.message.clone()),
         }
-    }
-
-    fn render_toast(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(toast) = &self.toast else {
-            return div().into_any_element();
-        };
-        let (icon, icon_color) = match toast.kind {
-            ToastKind::Error => (AssetIcon::CircleAlert, design::destructive_foreground()),
-            ToastKind::Success => (AssetIcon::Check, design::ring()),
-            ToastKind::Info => (AssetIcon::Info, design::ring()),
-        };
-        let action_element = toast.action.clone().map_or_else(
-            || div().into_any_element(),
-            |(label, url)| {
+        .id::<ToastNotification>()
+        .placement(Anchor::BottomRight);
+        if let Some((label, url)) = toast.action.clone() {
+            note = note.autohide(false).action(move |_, _, _| {
+                let url = url.clone();
                 Button::new("toast-action")
                     .ghost()
                     .h(px(28.))
                     .px(px(8.))
                     .rounded(px(6.))
-                    .flex_none()
-                    .accessibility_label(label.clone())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.open_url(&url);
-                        this.dismiss_toast(cx);
-                    }))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_medium()
-                            .text_color(design::text())
-                            .child(label),
-                    )
-                    .into_any_element()
-            },
-        );
-        let role = if toast.kind == ToastKind::Error {
-            Role::Alert
-        } else {
-            Role::Status
-        };
-        let dismiss_label = self.t("shell:feedback.dismiss");
-        div()
-            .id("toast")
-            .role(role)
-            .aria_label(toast.message.clone())
-            .absolute()
-            .right(px(24.))
-            .bottom(px(24.))
-            .w(px(420.))
-            .max_w(px(420.))
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(design::border())
-            .bg(design::popover())
-            .px(px(16.))
-            .py(px(14.))
-            .shadow_lg()
-            .child(
-                Icon::new(icon)
-                    .with_size(px(18.))
-                    .flex_none()
-                    .text_color(icon_color),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .text_size(px(TYPE_LABEL))
-                    .line_height(relative(1.5))
-                    .text_color(design::popover_foreground())
-                    .child(toast.message.clone()),
-            )
-            .child(action_element)
-            .child(
-                Button::new("toast-dismiss")
-                    .ghost()
-                    .h(px(28.))
-                    .w(px(28.))
-                    .p(px(0.))
-                    .flex_none()
-                    .rounded(px(6.))
-                    .accessibility_label(dismiss_label)
-                    .on_click(cx.listener(|this, _, _, cx| this.dismiss_toast(cx)))
-                    .child(
-                        Icon::new(AssetIcon::X)
-                            .with_size(px(14.))
-                            .text_color(design::muted()),
-                    ),
-            )
-            .into_any_element()
+                    .label(label.clone())
+                    .on_click(move |_, _, cx| cx.open_url(&url))
+            });
+        }
+        let handle = window.window_handle();
+        cx.spawn(async move |_, cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                window.push_notification(note, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn flush_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.confirm_dialog.is_none() || self.confirm_dialog_shown {
+            return;
+        }
+        self.confirm_dialog_shown = true;
+        let weak = cx.entity().downgrade();
+        let weak_for_close = weak.clone();
+        let handle = window.window_handle();
+        cx.spawn(async move |_, cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                window.open_dialog(cx, move |dialog, _, cx| {
+                    let built = weak
+                        .update(cx, |this, cx| {
+                            let state = this.confirm_dialog.clone()?;
+                            let mut confirm_button = Button::new("confirm-action")
+                                .h(px(36.))
+                                .px(px(12.))
+                                .rounded(px(6.))
+                                .accessibility_label(state.confirm_label.clone())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.confirm_action(window, cx);
+                                    window.close_dialog(cx.borrow_mut());
+                                }))
+                                .child(state.confirm_label.clone());
+                            confirm_button = if state.danger {
+                                confirm_button.danger()
+                            } else {
+                                confirm_button.primary()
+                            };
+                            let footer = h_flex()
+                                .w_full()
+                                .items_center()
+                                .justify_end()
+                                .gap(px(8.))
+                                .child(
+                                    Button::new("confirm-cancel")
+                                        .secondary()
+                                        .h(px(36.))
+                                        .px(px(12.))
+                                        .rounded(px(6.))
+                                        .accessibility_label(state.cancel_label.clone())
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.cancel_confirm(window, cx);
+                                        }))
+                                        .child(state.cancel_label.clone()),
+                                )
+                                .child(confirm_button)
+                                .into_any_element();
+                            Some((state.title, state.message, footer))
+                        })
+                        .ok()
+                        .flatten();
+                    let (title, message, footer) = built.unwrap_or_else(|| {
+                        (
+                            SharedString::default(),
+                            SharedString::default(),
+                            div().into_any_element(),
+                        )
+                    });
+                    let weak_close = weak_for_close.clone();
+                    dialog
+                        .title(title)
+                        .centered()
+                        .w(px(480.))
+                        .child(
+                            div()
+                                .text_size(px(TYPE_LABEL))
+                                .line_height(relative(1.6))
+                                .text_color(design::muted())
+                                .child(message),
+                        )
+                        .footer(footer)
+                        .on_close(move |_, _, cx| {
+                            let _ = weak_close.update(cx, |this, cx| {
+                                this.take_confirm_closed(cx);
+                            });
+                        })
+                });
+            });
+        })
+        .detach();
     }
 
     fn open_confirm(&mut self, state: ConfirmState, cx: &mut Context<Self>) {
         self.pause_live_apply_for_operation();
         self.confirm_binding = Some(ConfirmBinding {
-            selected_device: self.selected_device.clone(),
+            selected_device: self.device_panel.selected_device.clone(),
             identity: self.selected_real_identity(),
-            generation: self.connection_generation,
-            connected: self.connected,
+            generation: self.connection.generation,
+            connected: self.connection.connected,
         });
         self.confirm_dialog = Some(state);
         cx.notify();
     }
 
-    fn cancel_confirm(&mut self, cx: &mut Context<Self>) {
+    fn take_confirm_closed(&mut self, cx: &mut Context<Self>) -> bool {
         if self.confirm_dialog.take().is_some() {
             self.confirm_binding = None;
+            self.confirm_dialog_shown = false;
             self.schedule_live_apply(cx);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn cancel_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.take_confirm_closed(cx) {
+            window.close_dialog(cx.borrow_mut());
             cx.notify();
         }
     }
 
     fn confirm_binding_matches(&self, binding: &ConfirmBinding) -> bool {
-        if !self.connected || !binding.connected || self.connection_generation != binding.generation
+        if !self.connection.connected
+            || !binding.connected
+            || self.connection.generation != binding.generation
         {
             return false;
         }
@@ -2708,7 +2622,7 @@ impl GlacierApp {
             self.selected_real_identity().as_ref() == Some(identity)
         } else {
             self.selected_real_identity().is_none()
-                && self.selected_device == binding.selected_device
+                && self.device_panel.selected_device == binding.selected_device
                 && self.is_simulated_selected()
         }
     }
@@ -2736,6 +2650,7 @@ impl GlacierApp {
         let Some(state) = self.confirm_dialog.take() else {
             return;
         };
+        self.confirm_dialog_shown = false;
         let binding = self.confirm_binding.take();
         if Self::confirm_needs_device(&state.action)
             && !binding
@@ -2772,10 +2687,10 @@ impl GlacierApp {
             ConfirmAction::SimPull => self.apply_pull_sim(window, cx),
             ConfirmAction::SimPush => self.apply_push_sim(window, cx),
             ConfirmAction::PushToBank { slot, melody } => {
-                self.apply_push_to_bank(self.peq.clone(), slot, melody, false, window, cx);
+                self.apply_push_to_bank(self.document.peq.clone(), slot, melody, false, window, cx);
             }
             ConfirmAction::SaveEditorToBank { slot, melody } => {
-                self.apply_push_to_bank(self.peq.clone(), slot, melody, true, window, cx);
+                self.apply_push_to_bank(self.document.peq.clone(), slot, melody, true, window, cx);
             }
             ConfirmAction::MelodyBankSwitch(slot) => {
                 self.perform_melody_bank_switch(slot, window, cx);
@@ -2798,138 +2713,8 @@ impl GlacierApp {
         cx.notify();
     }
 
-    fn render_confirm_dialog(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(state) = &self.confirm_dialog else {
-            return div().into_any_element();
-        };
-        let title = state.title.clone();
-        let message = state.message.clone();
-        let confirm_label = state.confirm_label.clone();
-        let cancel_label = state.cancel_label.clone();
-        let danger = state.danger;
-        let close_label = self.tr_args("shell:actions.close", &[("title", &title)]);
-        let mut confirm_button = Button::new("confirm-action")
-            .h(px(36.))
-            .px(px(12.))
-            .rounded(px(6.))
-            .accessibility_label(confirm_label.clone())
-            .on_click(cx.listener(|this, _, window, cx| this.confirm_action(window, cx)))
-            .child(confirm_label);
-        confirm_button = if danger {
-            confirm_button.danger()
-        } else {
-            confirm_button.primary()
-        };
-        div()
-            .id("modal-backdrop")
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000073))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.cancel_confirm(cx)),
-            )
-            .child(
-                v_flex()
-                    .focus_trap("confirm-modal", &self.confirm_focus)
-                    .role(Role::AlertDialog)
-                    .aria_label(title.clone())
-                    .w(px(480.))
-                    .max_w(px(480.))
-                    .max_h(relative(0.85))
-                    .overflow_hidden()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(design::border())
-                    .bg(design::popover())
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(16.))
-                            .pt(px(24.))
-                            .pb(px(12.))
-                            .px(px(24.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_BODY))
-                                    .font_semibold()
-                                    .line_height(relative(1.4))
-                                    .text_color(design::text())
-                                    .child(title),
-                            )
-                            .child(
-                                Button::new("confirm-close")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .w(px(36.))
-                                    .p(px(0.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(close_label)
-                                    .on_click(cx.listener(|this, _, _, cx| this.cancel_confirm(cx)))
-                                    .child(
-                                        Icon::new(AssetIcon::X)
-                                            .with_size(px(16.))
-                                            .text_color(design::muted()),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        design::v_scroll("confirm-scroll")
-                            .flex_1()
-                            .min_h(px(0.))
-                            .child(
-                                v_flex()
-                                    .w_full()
-                                    .pt(px(12.))
-                                    .px(px(24.))
-                                    .pb(px(24.))
-                                    .gap(px(16.))
-                                    .child(
-                                        div()
-                                            .text_size(px(TYPE_LABEL))
-                                            .line_height(relative(1.6))
-                                            .text_color(design::muted())
-                                            .child(message),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .w_full()
-                                            .items_center()
-                                            .justify_end()
-                                            .gap(px(8.))
-                                            .child(
-                                                Button::new("confirm-cancel")
-                                                    .secondary()
-                                                    .h(px(36.))
-                                                    .px(px(12.))
-                                                    .rounded(px(6.))
-                                                    .accessibility_label(cancel_label.clone())
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.cancel_confirm(cx)
-                                                    }))
-                                                    .child(cancel_label),
-                                            )
-                                            .child(confirm_button),
-                                    ),
-                            ),
-                    ),
-            )
-            .into_any_element()
-    }
-
     fn request_udev_install(&mut self, cx: &mut Context<Self>) {
-        let update = self.udev_status.installed;
+        let update = self.device_panel.udev_status.installed;
         let title = if update {
             self.t("settings:permissions.updateTitle")
         } else {
@@ -2954,17 +2739,18 @@ impl GlacierApp {
     }
 
     fn request_udev_remove(&mut self, cx: &mut Context<Self>) {
-        if self.udev_status.package_managed
-            && self.udev_status.dest_path == "/usr/lib/udev/rules.d/69-glacier-eq.rules"
+        if self.device_panel.udev_status.package_managed
+            && self.device_panel.udev_status.dest_path
+                == "/usr/lib/udev/rules.d/69-glacier-eq.rules"
         {
-            self.udev_note = Some(
+            self.device_panel.udev_note = Some(
                 self.t("settings:permissions.packageManagedHelp")
                     .to_string(),
             );
             cx.notify();
             return;
         }
-        let path = self.udev_status.dest_path.clone();
+        let path = self.device_panel.udev_status.dest_path.clone();
         self.open_confirm(
             ConfirmState {
                 title: self.t("settings:permissions.removeTitle"),
@@ -2988,7 +2774,7 @@ impl GlacierApp {
             move || async move { settings::install_udev_rules() },
             |this, result, window, cx| {
                 this.refresh_udev_status();
-                this.udev_note = Some(match result {
+                this.device_panel.udev_note = Some(match result {
                     Ok(()) => {
                         let message = this.t("settings:permissions.installed");
                         this.show_toast(message.clone(), ToastKind::Success, cx);
@@ -3010,10 +2796,11 @@ impl GlacierApp {
         if self.hardware_busy {
             return;
         }
-        if self.udev_status.package_managed
-            && self.udev_status.dest_path == "/usr/lib/udev/rules.d/69-glacier-eq.rules"
+        if self.device_panel.udev_status.package_managed
+            && self.device_panel.udev_status.dest_path
+                == "/usr/lib/udev/rules.d/69-glacier-eq.rules"
         {
-            self.udev_note = Some(
+            self.device_panel.udev_note = Some(
                 self.t("settings:permissions.packageManagedHelp")
                     .to_string(),
             );
@@ -3026,7 +2813,7 @@ impl GlacierApp {
             move || async move { settings::uninstall_udev_rules() },
             |this, result, _window, cx| {
                 this.refresh_udev_status();
-                this.udev_note = Some(match result {
+                this.device_panel.udev_note = Some(match result {
                     Ok(()) => {
                         let message = this.t("settings:permissions.removed");
                         this.show_toast(message.clone(), ToastKind::Success, cx);
@@ -3049,33 +2836,21 @@ impl GlacierApp {
     }
 
     fn current_history_entry(&self) -> HistoryEntry {
-        let is_saved_preset = self.profiles.iter().any(|profile| {
+        let is_saved_preset = self.profiles_panel.profiles.iter().any(|profile| {
             profiles_view::profile_identity_key(&profile.name)
-                == profiles_view::profile_identity_key(&self.selected_preset)
+                == profiles_view::profile_identity_key(&self.profiles_panel.selected_preset)
         });
         HistoryEntry {
-            peq: self.peq.clone(),
-            preset: self.selected_preset.clone(),
-            clean: self.editor_clean_peq.clone(),
+            peq: self.document.peq.clone(),
+            preset: self.profiles_panel.selected_preset.clone(),
+            clean: self.document.clean_peq.clone(),
             is_saved_preset,
         }
     }
 
     fn push_undo_snapshot(&mut self) {
         let entry = self.current_history_entry();
-        if self.past.last() == Some(&entry) {
-            return;
-        }
-        let sitting_at_redo_base =
-            !self.future.is_empty() && self.redo_base.as_ref() == Some(&entry);
-        self.past.push(entry);
-        if self.past.len() > MAX_HISTORY {
-            self.past.remove(0);
-        }
-        if !sitting_at_redo_base {
-            self.future.clear();
-            self.redo_base = None;
-        }
+        self.document.history.push(entry);
     }
 
     fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3083,23 +2858,9 @@ impl GlacierApp {
             return;
         }
         let current = self.current_history_entry();
-        let Some(previous) = self
-            .past
-            .iter()
-            .rposition(|snapshot| snapshot != &current)
-            .map(|index| {
-                let snapshot = self.past.remove(index);
-                self.past.truncate(index);
-                snapshot
-            })
-        else {
+        let Some(previous) = self.document.history.undo(&current) else {
             return;
         };
-        self.future.push(current);
-        if self.future.len() > MAX_HISTORY {
-            self.future.remove(0);
-        }
-        self.redo_base = Some(previous.clone());
         self.apply_history_state(previous, window, cx);
     }
 
@@ -3107,32 +2868,10 @@ impl GlacierApp {
         if self.draft_pending() {
             return;
         }
-        if self.future.is_empty() {
-            return;
-        }
         let current = self.current_history_entry();
-        if self.redo_base.as_ref() != Some(&current) {
-            self.future.clear();
-            self.redo_base = None;
-            return;
-        }
-        let Some(next) = self
-            .future
-            .iter()
-            .rposition(|snapshot| snapshot != &current)
-            .map(|index| {
-                let snapshot = self.future.remove(index);
-                self.future.truncate(index);
-                snapshot
-            })
-        else {
+        let Some(next) = self.document.history.redo(&current) else {
             return;
         };
-        self.past.push(current);
-        if self.past.len() > MAX_HISTORY {
-            self.past.remove(0);
-        }
-        self.redo_base = Some(next.clone());
         self.apply_history_state(next, window, cx);
     }
 
@@ -3142,22 +2881,22 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.peq = entry.peq.clone();
+        self.document.peq = entry.peq.clone();
         let preset_exists = !entry.is_saved_preset
-            || self.profiles.iter().any(|profile| {
+            || self.profiles_panel.profiles.iter().any(|profile| {
                 profiles_view::profile_identity_key(&profile.name)
                     == profiles_view::profile_identity_key(&entry.preset)
             });
         if preset_exists {
-            self.selected_preset = entry.preset.clone();
-            self.editor_clean_peq = self.normalize_active_peq(&entry.clean);
+            self.profiles_panel.selected_preset = entry.preset.clone();
+            self.document.clean_peq = self.normalize_active_peq(&entry.clean);
         } else {
-            self.selected_preset = DEFAULT_PROFILE_NAME.to_string();
-            if let Some(default_profile) = self.profiles.iter().find(|profile| {
+            self.profiles_panel.selected_preset = DEFAULT_PROFILE_NAME.to_string();
+            if let Some(default_profile) = self.profiles_panel.profiles.iter().find(|profile| {
                 profiles_view::profile_identity_key(&profile.name)
                     == profiles_view::profile_identity_key(DEFAULT_PROFILE_NAME)
             }) {
-                self.editor_clean_peq = self.normalize_active_peq(&default_profile.data);
+                self.document.clean_peq = self.normalize_active_peq(&default_profile.data);
             }
         }
         let name_value = if entry.is_saved_preset {
@@ -3165,23 +2904,31 @@ impl GlacierApp {
         } else {
             entry.preset.clone()
         };
-        self.profile_name_input
+        self.profiles_panel
+            .name_input
             .update(cx, |input, cx| input.set_value(name_value, window, cx));
         self.drag = None;
         self.input_edit = None;
         self.slider_gesture = None;
         self.last_wheel = None;
-        self.active_band = self
+        self.document.active_band = self
+            .document
             .active_band
-            .min(self.peq.filters.len().saturating_sub(1));
+            .min(self.document.peq.filters.len().saturating_sub(1));
         if !self
+            .document
             .peq
             .filters
-            .get(self.active_band)
+            .get(self.document.active_band)
             .is_some_and(|filter| filter.enabled)
-            && let Some(next) = self.peq.filters.iter().position(|filter| filter.enabled)
+            && let Some(next) = self
+                .document
+                .peq
+                .filters
+                .iter()
+                .position(|filter| filter.enabled)
         {
-            self.active_band = next;
+            self.document.active_band = next;
         }
         self.sync_controls_to_active(window, cx);
         self.sync_preamp_controls(window, cx);
@@ -3190,27 +2937,27 @@ impl GlacierApp {
     }
 
     fn recompute(&mut self, cx: &mut Context<Self>) {
-        if self.peq != self.last_recomputed_peq {
-            self.last_recomputed_peq = self.peq.clone();
-            self.editor_revision = self.editor_revision.wrapping_add(1);
+        if self.document.peq != self.document.last_recomputed_peq {
+            self.document.last_recomputed_peq = self.document.peq.clone();
+            self.document.revision = self.document.revision.wrapping_add(1);
         }
-        self.graph_error = None;
+        self.document.graph_error = None;
         let level = self.settings.graph_view_mode() == "level";
         let sample_rate = self.active_caps().dsp_sample_rate;
         let model = self.active_response_model();
-        match compute_response_curve(&self.peq, level, sample_rate, model) {
-            Ok(curve) => self.curve = curve,
+        match compute_response_curve(&self.document.peq, level, sample_rate, model) {
+            Ok(curve) => self.document.curve = curve,
             Err(error) => {
-                self.graph_error = Some(error);
-                self.curve.clear();
+                self.document.graph_error = Some(error);
+                self.document.curve.clear();
             }
         }
-        match compute_band_responses(&self.peq, sample_rate, model) {
-            Ok(curves) => self.band_curves = curves,
+        match compute_band_responses(&self.document.peq, sample_rate, model) {
+            Ok(curves) => self.document.band_curves = curves,
             Err(error) => {
-                self.graph_error.get_or_insert(error);
-                self.band_curves = std::iter::repeat_with(|| None)
-                    .take(self.peq.filters.len())
+                self.document.graph_error.get_or_insert(error);
+                self.document.band_curves = std::iter::repeat_with(|| None)
+                    .take(self.document.peq.filters.len())
                     .collect();
             }
         }
@@ -3249,36 +2996,36 @@ impl GlacierApp {
     fn sync_controls_to_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let filter = self.active_filter().clone();
         let label = self.t(filter_type_key(filter.filter_type));
-        self.freq_input.update(cx, |input, cx| {
+        self.editor_inputs.freq_input.update(cx, |input, cx| {
             input.set_value(filter.freq.to_string(), window, cx);
         });
-        self.gain_input.update(cx, |input, cx| {
+        self.editor_inputs.gain_input.update(cx, |input, cx| {
             input.set_value(format!("{:.2}", filter.gain), window, cx);
         });
-        self.q_input.update(cx, |input, cx| {
+        self.editor_inputs.q_input.update(cx, |input, cx| {
             input.set_value(format!("{:.2}", filter.q), window, cx);
         });
         let q_position = self.q_to_slider_active(filter.q);
-        self.freq_slider.update(cx, |slider, cx| {
+        self.editor_inputs.freq_slider.update(cx, |slider, cx| {
             slider.set_value(freq_to_slider(filter.freq), window, cx);
         });
-        self.gain_slider.update(cx, |slider, cx| {
+        self.editor_inputs.gain_slider.update(cx, |slider, cx| {
             slider.set_value(filter.gain as f32, window, cx);
         });
-        self.q_slider.update(cx, |slider, cx| {
+        self.editor_inputs.q_slider.update(cx, |slider, cx| {
             slider.set_value(q_position, window, cx);
         });
-        self.filter_select.update(cx, |select, cx| {
+        self.editor_inputs.filter_select.update(cx, |select, cx| {
             select.set_selected_value(&label, window, cx);
         });
     }
 
     fn sync_preamp_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let gain = self.peq.global_gain;
-        self.preamp_input.update(cx, |input, cx| {
+        let gain = self.document.peq.global_gain;
+        self.editor_inputs.preamp_input.update(cx, |input, cx| {
             input.set_value(format!("{gain:.2}"), window, cx);
         });
-        self.preamp_slider.update(cx, |slider, cx| {
+        self.editor_inputs.preamp_slider.update(cx, |slider, cx| {
             slider.set_value(gain as f32, window, cx);
         });
     }
@@ -3291,21 +3038,21 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         let freq = clamp_freq(freq as f32);
-        if self.peq.filters[self.active_band].freq == freq {
+        if self.document.peq.filters[self.document.active_band].freq == freq {
             return;
         }
-        self.peq.filters[self.active_band].freq = freq;
+        self.document.peq.filters[self.document.active_band].freq = freq;
         if sync_input {
-            self.freq_input.update(cx, |input, cx| {
+            self.editor_inputs.freq_input.update(cx, |input, cx| {
                 input.set_value(freq.to_string(), window, cx);
             });
         }
         if sync_slider {
-            self.freq_slider.update(cx, |slider, cx| {
+            self.editor_inputs.freq_slider.update(cx, |slider, cx| {
                 slider.set_value(freq_to_slider(freq), window, cx);
             });
         }
@@ -3322,21 +3069,21 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         let gain = self.clamp_gain_active(gain);
-        if (self.peq.filters[self.active_band].gain - gain).abs() < 1e-9 {
+        if (self.document.peq.filters[self.document.active_band].gain - gain).abs() < 1e-9 {
             return;
         }
-        self.peq.filters[self.active_band].gain = gain;
+        self.document.peq.filters[self.document.active_band].gain = gain;
         if sync_input {
-            self.gain_input.update(cx, |input, cx| {
+            self.editor_inputs.gain_input.update(cx, |input, cx| {
                 input.set_value(format!("{gain:.2}"), window, cx);
             });
         }
         if sync_slider {
-            self.gain_slider.update(cx, |slider, cx| {
+            self.editor_inputs.gain_slider.update(cx, |slider, cx| {
                 slider.set_value(gain as f32, window, cx);
             });
         }
@@ -3353,22 +3100,22 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         let q = self.clamp_q_active(q);
-        if (self.peq.filters[self.active_band].q - q).abs() < 1e-9 {
+        if (self.document.peq.filters[self.document.active_band].q - q).abs() < 1e-9 {
             return;
         }
-        self.peq.filters[self.active_band].q = q;
+        self.document.peq.filters[self.document.active_band].q = q;
         if sync_input {
-            self.q_input.update(cx, |input, cx| {
+            self.editor_inputs.q_input.update(cx, |input, cx| {
                 input.set_value(format!("{q:.2}"), window, cx);
             });
         }
         if sync_slider {
             let q_position = self.q_to_slider_active(q);
-            self.q_slider.update(cx, |slider, cx| {
+            self.editor_inputs.q_slider.update(cx, |slider, cx| {
                 slider.set_value(q_position, window, cx);
             });
         }
@@ -3385,7 +3132,7 @@ impl GlacierApp {
         if self.show_preamp {
             return;
         }
-        let mut probe = self.peq.clone();
+        let mut probe = self.document.peq.clone();
         probe.global_gain = 0.0;
         // Headroom needs the absolute DSP response: the Shape display curve
         // is normalized at 1 kHz, which would hide a boost centered there.
@@ -3401,9 +3148,9 @@ impl GlacierApp {
         if !peak.is_finite() {
             return;
         }
-        let mut target = self.peq.clone();
+        let mut target = self.document.peq.clone();
         target.global_gain = -f64::from(peak);
-        self.peq.global_gain = self.normalize_active_peq(&target).global_gain;
+        self.document.peq.global_gain = self.normalize_active_peq(&target).global_gain;
     }
 
     /// Typing/committing an exact preamp value in the NumField switches
@@ -3425,21 +3172,21 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         let gain = self.clamp_preamp_active(gain);
-        if (self.peq.global_gain - gain).abs() < 1e-9 {
+        if (self.document.peq.global_gain - gain).abs() < 1e-9 {
             return;
         }
-        self.peq.global_gain = gain;
+        self.document.peq.global_gain = gain;
         if sync_input {
-            self.preamp_input.update(cx, |input, cx| {
+            self.editor_inputs.preamp_input.update(cx, |input, cx| {
                 input.set_value(format!("{:.2}", normalize_zero(gain)), window, cx);
             });
         }
         if sync_slider {
-            self.preamp_slider.update(cx, |slider, cx| {
+            self.editor_inputs.preamp_slider.update(cx, |slider, cx| {
                 slider.set_value(gain as f32, window, cx);
             });
         }
@@ -3449,10 +3196,10 @@ impl GlacierApp {
 
     fn input_text(&self, field: NumField, cx: &App) -> SharedString {
         match field {
-            NumField::Frequency => self.freq_input.read(cx).value(),
-            NumField::Gain => self.gain_input.read(cx).value(),
-            NumField::Q => self.q_input.read(cx).value(),
-            NumField::Preamp => self.preamp_input.read(cx).value(),
+            NumField::Frequency => self.editor_inputs.freq_input.read(cx).value(),
+            NumField::Gain => self.editor_inputs.gain_input.read(cx).value(),
+            NumField::Q => self.editor_inputs.q_input.read(cx).value(),
+            NumField::Preamp => self.editor_inputs.preamp_input.read(cx).value(),
         }
     }
 
@@ -3513,7 +3260,7 @@ impl GlacierApp {
                     let (min, max) = self.preamp_range();
                     if let Some(parsed) = parse_numeric_input(&text)
                         && (min..=max).contains(&parsed)
-                        && (parsed - self.peq.global_gain).abs() > 1e-9
+                        && (parsed - self.document.peq.global_gain).abs() > 1e-9
                     {
                         self.leave_preamp_auto(cx);
                     }
@@ -3628,7 +3375,7 @@ impl GlacierApp {
                 if !self.show_preamp {
                     return;
                 }
-                let current = self.peq.global_gain;
+                let current = self.document.peq.global_gain;
                 let next = round2(self.clamp_preamp_active(current + dir * 0.05));
                 if (next - current).abs() > 1e-9 {
                     self.push_undo_snapshot();
@@ -3639,49 +3386,55 @@ impl GlacierApp {
     }
 
     fn set_active_filter_type(&mut self, kind: FilterType, cx: &mut Context<Self>) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         if self.draft_pending() {
             return;
         }
-        if self.peq.filters[self.active_band].filter_type == kind {
+        if self.document.peq.filters[self.document.active_band].filter_type == kind {
             return;
         }
         self.push_undo_snapshot();
-        self.peq.filters[self.active_band].filter_type = kind;
+        self.document.peq.filters[self.document.active_band].filter_type = kind;
         self.apply_auto_preamp();
         self.recompute(cx);
         cx.notify();
     }
 
     fn select_band(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if index >= self.peq.filters.len() || !self.peq.filters[index].enabled {
+        if index >= self.document.peq.filters.len() || !self.document.peq.filters[index].enabled {
             return;
         }
-        if index == self.active_band {
+        if index == self.document.active_band {
             return;
         }
-        self.active_band = index;
+        self.document.active_band = index;
         self.drag = None;
         self.sync_controls_to_active(window, cx);
         cx.notify();
     }
 
     fn remove_active_band(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         if self.draft_pending() {
             return;
         }
-        if !self.peq.filters[self.active_band].enabled {
+        if !self.document.peq.filters[self.document.active_band].enabled {
             return;
         }
         self.push_undo_snapshot();
-        self.peq.filters[self.active_band].enabled = false;
-        if let Some(next) = self.peq.filters.iter().position(|filter| filter.enabled) {
-            self.active_band = next;
+        self.document.peq.filters[self.document.active_band].enabled = false;
+        if let Some(next) = self
+            .document
+            .peq
+            .filters
+            .iter()
+            .position(|filter| filter.enabled)
+        {
+            self.document.active_band = next;
         }
         self.drag = None;
         self.input_edit = None;
@@ -3693,23 +3446,29 @@ impl GlacierApp {
     }
 
     fn add_band(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         if self.draft_pending() {
             return;
         }
-        let Some(index) = self.peq.filters.iter().position(|filter| !filter.enabled) else {
+        let Some(index) = self
+            .document
+            .peq
+            .filters
+            .iter()
+            .position(|filter| !filter.enabled)
+        else {
             return;
         };
         self.push_undo_snapshot();
-        let num_bands = self.peq.filters.len();
-        let filter = &mut self.peq.filters[index];
+        let num_bands = self.document.peq.filters.len();
+        let filter = &mut self.document.peq.filters[index];
         filter.enabled = true;
         if filter.gain == 0.0 {
             filter.freq = default_band_freq(index, num_bands);
         }
-        self.active_band = index;
+        self.document.active_band = index;
         self.drag = None;
         self.input_edit = None;
         self.slider_gesture = None;
@@ -3720,7 +3479,7 @@ impl GlacierApp {
     }
 
     fn toggle_bands_collapsed(&mut self, cx: &mut Context<Self>) {
-        self.collapsed_bands = !self.collapsed_bands;
+        self.document.collapsed_bands = !self.document.collapsed_bands;
         cx.notify();
     }
 
@@ -3733,18 +3492,18 @@ impl GlacierApp {
         if self.draft_pending() {
             return;
         }
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         window.focus(&self.graph_focus, cx);
         let bounds = self.graph_bounds.get();
-        let Some(index) = graph::hit_test_band(event.position, bounds, &self.peq) else {
+        let Some(index) = graph::hit_test_band(event.position, bounds, &self.document.peq) else {
             self.drag = None;
             return;
         };
-        let filter = self.peq.filters[index].clone();
-        if self.active_band != index {
-            self.active_band = index;
+        let filter = self.document.peq.filters[index].clone();
+        if self.document.active_band != index {
+            self.document.active_band = index;
             self.sync_controls_to_active(window, cx);
         }
         self.drag = Some(DragGesture {
@@ -3762,11 +3521,12 @@ impl GlacierApp {
     }
 
     fn update_graph_hover(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         let bounds = self.graph_bounds.get();
-        let next = graph::hit_test_band(position, bounds, &self.peq).map(|index| (index, position));
+        let next = graph::hit_test_band(position, bounds, &self.document.peq)
+            .map(|index| (index, position));
         if next != self.graph_hover {
             self.graph_hover = next;
             cx.notify();
@@ -3777,7 +3537,7 @@ impl GlacierApp {
         let Some((index, position)) = self.graph_hover else {
             return div().into_any_element();
         };
-        let Some(filter) = self.peq.filters.get(index) else {
+        let Some(filter) = self.document.peq.filters.get(index) else {
             return div().into_any_element();
         };
         let bounds = self.graph_bounds.get();
@@ -3879,8 +3639,8 @@ impl GlacierApp {
             return;
         }
         gesture.current = next.clone();
-        self.peq.filters[gesture.index] = next;
-        self.active_band = gesture.index;
+        self.document.peq.filters[gesture.index] = next;
+        self.document.active_band = gesture.index;
         // Restore the gesture before recompute so its draft-sync guard
         // sees an active drag and defers the file write until release.
         self.drag = Some(gesture);
@@ -3899,11 +3659,11 @@ impl GlacierApp {
         if self.draft_pending() {
             return;
         }
-        if self.compare_held.is_some() {
+        if self.compare.held.is_some() {
             return;
         }
         let bounds = self.graph_bounds.get();
-        let Some(index) = graph::hit_test_band(event.position, bounds, &self.peq) else {
+        let Some(index) = graph::hit_test_band(event.position, bounds, &self.document.peq) else {
             return;
         };
         let (dx, dy) = match &event.delta {
@@ -3916,11 +3676,11 @@ impl GlacierApp {
         }
         window.prevent_default();
         cx.stop_propagation();
-        if self.active_band != index {
-            self.active_band = index;
+        if self.document.active_band != index {
+            self.document.active_band = index;
             self.sync_controls_to_active(window, cx);
         }
-        let filter = self.peq.filters[index].clone();
+        let filter = self.document.peq.filters[index].clone();
         // GPUI wheel-up is positive; the TS WheelEvent treats negative as up.
         let direction = if delta > 0.0 { 1.0 } else { -1.0 };
         let mut next = filter.clone();
@@ -3946,7 +3706,7 @@ impl GlacierApp {
             self.push_undo_snapshot();
         }
         self.last_wheel = Some((index, now));
-        self.peq.filters[index] = next;
+        self.document.peq.filters[index] = next;
         self.sync_controls_to_active(window, cx);
         self.apply_auto_preamp();
         self.recompute(cx);
@@ -3968,9 +3728,10 @@ impl GlacierApp {
         }
         window.prevent_default();
         if !self
+            .document
             .peq
             .filters
-            .get(self.active_band)
+            .get(self.document.active_band)
             .is_some_and(|filter| filter.enabled)
         {
             return;
@@ -4071,39 +3832,41 @@ impl GlacierApp {
                             ),
                     ),
             )
-            .child(if self.connected && self.active_tab != ActiveTab::Device {
-                let disconnect_label = self.t("shell:actions.disconnect");
-                h_flex().items_center().gap(px(8.)).child(
-                    Button::new("config-disconnect")
-                        .ghost()
-                        .h(px(36.))
-                        .px(px(12.))
-                        .rounded(px(6.))
-                        .accessibility_label(disconnect_label.clone())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.disconnect_simulated(window, cx);
-                        }))
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .child(
-                                    Icon::new(AssetIcon::Unlink)
-                                        .with_size(px(16.))
-                                        .text_color(foreground),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(TYPE_LABEL))
-                                        .font_medium()
-                                        .text_color(foreground)
-                                        .child(disconnect_label),
-                                ),
-                        ),
-                )
-            } else {
-                div()
-            })
+            .child(
+                if self.connection.connected && self.active_tab != ActiveTab::Device {
+                    let disconnect_label = self.t("shell:actions.disconnect");
+                    h_flex().items_center().gap(px(8.)).child(
+                        Button::new("config-disconnect")
+                            .ghost()
+                            .h(px(36.))
+                            .px(px(12.))
+                            .rounded(px(6.))
+                            .accessibility_label(disconnect_label.clone())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.disconnect_simulated(window, cx);
+                            }))
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(
+                                        Icon::new(AssetIcon::Unlink)
+                                            .with_size(px(16.))
+                                            .text_color(foreground),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(TYPE_LABEL))
+                                            .font_medium()
+                                            .text_color(foreground)
+                                            .child(disconnect_label),
+                                    ),
+                            ),
+                    )
+                } else {
+                    div()
+                },
+            )
     }
 
     fn render_settings_main(&self, cx: &mut Context<Self>) -> Div {
@@ -4514,7 +4277,7 @@ impl GlacierApp {
         let muted = design::muted();
         let foreground = design::text();
         let mono = cx.theme().mono_font_family.clone();
-        let status = &self.udev_status;
+        let status = &self.device_panel.udev_status;
         let installed = status.installed;
         let current = status.up_to_date;
         let badge_text = if !installed {
@@ -4627,7 +4390,7 @@ impl GlacierApp {
             .gap(px(24.))
             .items_center()
             .justify_between();
-        if self.udev_note.is_some() {
+        if self.device_panel.udev_note.is_some() {
             row = row.border_b_1().border_color(design::border_medium());
         }
         let row = row
@@ -4701,7 +4464,7 @@ impl GlacierApp {
                     .child(self.t("settings:permissions.description")),
             )
             .child(row);
-        if let Some(note) = &self.udev_note {
+        if let Some(note) = &self.device_panel.udev_note {
             section = section.child(
                 div()
                     .pt(px(8.))
@@ -4841,7 +4604,7 @@ impl GlacierApp {
 
     fn render_settings_diagnostics(&self, cx: &mut Context<Self>) -> Div {
         let mut stack = v_flex().w_full().flex_col().gap(px(24.));
-        if self.udev_status.supported {
+        if self.device_panel.udev_status.supported {
             stack = stack.child(self.render_udev_section(cx));
         }
         let view_logs_label = self.t("settings:diagnostics.viewLog");
@@ -4864,9 +4627,8 @@ impl GlacierApp {
                         .px(px(12.))
                         .rounded(px(6.))
                         .accessibility_label(view_logs_label.clone())
-                        .on_click(cx.listener(|this, _, _window, cx| {
-                            this.diagnostics_open = true;
-                            cx.notify();
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_diagnostics(window, cx);
                         }))
                         .child(
                             h_flex()
@@ -5225,14 +4987,16 @@ impl GlacierApp {
                     )),
             )
             .child({
-                let (dot_color, status, name) = if let Some(target) = &self.reconnecting {
+                let (dot_color, status, name) = if let Some(target) = &self.connection.reconnecting
+                {
                     (
                         design::yellow(),
                         self.t("device:deviceOperations.reconnecting"),
                         SharedString::from(target.identity.profile_name.clone()),
                     )
-                } else if self.connected {
+                } else if self.connection.connected {
                     let record = self
+                        .device_panel
                         .selected_device
                         .as_deref()
                         .and_then(|path| self.device_record_by_path(path));
@@ -5393,8 +5157,8 @@ impl GlacierApp {
     fn render_header(&self, cx: &mut Context<Self>) -> Div {
         let muted = design::muted();
         let foreground = design::text();
-        let can_undo = !self.past.is_empty();
-        let can_redo = !self.future.is_empty();
+        let can_undo = self.document.history.can_undo();
+        let can_redo = self.document.history.can_redo();
         let undo_color = if can_undo {
             foreground.opacity(0.78)
         } else {
@@ -5411,7 +5175,7 @@ impl GlacierApp {
         let connect_label = self.t("shell:actions.connect");
         let recovery_busy = self.draft_pending();
         let hardware_busy = self.hardware_busy;
-        let connected = self.connected;
+        let connected = self.connection.connected;
         let hardware_eq = self.sim_hardware_eq();
         let (status_color, status_text) = self.connection_status(muted);
         let mut toolbar = h_flex()
@@ -5556,8 +5320,8 @@ impl GlacierApp {
                     .px(px(12.))
                     .rounded(px(6.))
                     .accessibility_label(connect_label.clone())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_device_chooser(cx);
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_device_chooser(window, cx);
                     }))
                     .child(
                         h_flex()
@@ -5658,10 +5422,10 @@ impl GlacierApp {
         let curves_count = self.curves_visible_count();
 
         let compare_button = if self.can_compare() {
-            let held = self.compare_held.is_some();
+            let held = self.compare.held.is_some();
             div()
                 .id("compare-hold-wrapper")
-                .track_focus(&self.compare_focus)
+                .track_focus(&self.compare.focus)
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _event: &MouseDownEvent, window, cx| {
@@ -5805,7 +5569,7 @@ impl GlacierApp {
                     .child(self.render_graph_legend())
                     .child(toolbar),
             );
-        if self.graph_error.is_some() {
+        if self.document.graph_error.is_some() {
             card = card.child(
                 div()
                     .text_size(px(TYPE_SMALL))
@@ -5815,7 +5579,7 @@ impl GlacierApp {
         }
         let mut card = card.child(self.render_graph_area(colors, cx));
         // Painted after the graph area so the popover sits above the canvas.
-        if self.curves_popover_open {
+        if self.curves_popover.open {
             card = card.child(self.render_curves_popup(cx, px(56.), px(16.)));
         }
         card
@@ -5823,11 +5587,11 @@ impl GlacierApp {
 
     fn render_graph_area(&self, colors: GraphColors, cx: &mut Context<Self>) -> impl IntoElement {
         let graph_bounds = self.graph_bounds.clone();
-        let curve = self.curve.clone();
-        let band_curves = self.band_curves.clone();
+        let curve = self.document.curve.clone();
+        let band_curves = self.document.band_curves.clone();
         let traces = self.editor_graph_traces();
-        let peq = self.peq.clone();
-        let active_band = self.active_band;
+        let peq = self.document.peq.clone();
+        let active_band = self.document.active_band;
         let mono_font = cx.theme().mono_font_family.clone();
 
         let canvas = canvas(
@@ -5876,7 +5640,7 @@ impl GlacierApp {
             return div();
         }
         // Normalize negative zero so the readout never shows "-0".
-        let gain = normalize_zero(self.peq.global_gain);
+        let gain = normalize_zero(self.document.peq.global_gain);
         let auto = !self.show_preamp;
         let gain_label = self.t("editor:preamp.gain").to_string();
         v_flex()
@@ -5926,7 +5690,7 @@ impl GlacierApp {
                     )
                     .child(
                         self.slider_with_zero(
-                            &self.preamp_slider,
+                            &self.editor_inputs.preamp_slider,
                             gain_label,
                             true,
                             ((0.0 - min) / (max - min)) as f32,
@@ -5943,23 +5707,24 @@ impl GlacierApp {
         let muted = design::muted();
         let foreground = design::text();
         let visible: Vec<usize> = self
+            .document
             .peq
             .filters
             .iter()
             .enumerate()
             .filter_map(|(index, filter)| filter.enabled.then_some(index))
             .collect();
-        let total = self.peq.filters.len();
+        let total = self.document.peq.filters.len();
         let visible_count = visible.len();
         let empty = visible_count == 0;
         let bands_full = visible_count >= total;
-        let full_width_header = self.collapsed_bands || empty;
+        let full_width_header = self.document.collapsed_bands || empty;
 
         let mut chip_row = h_flex().min_w(px(0.)).h_full().items_center().gap(px(4.));
-        if !self.collapsed_bands && !empty {
+        if !self.document.collapsed_bands && !empty {
             for index in visible {
-                let filter = &self.peq.filters[index];
-                let active = index == self.active_band;
+                let filter = &self.document.peq.filters[index];
+                let active = index == self.document.active_band;
                 let band_color = graph::band_color(&colors, index);
                 let number = (index + 1).to_string();
                 let frequency = filter.freq.to_string();
@@ -6069,7 +5834,7 @@ impl GlacierApp {
                             .child(format!("{visible_count}/{total}")),
                     )
                     .child(
-                        Icon::new(if self.collapsed_bands {
+                        Icon::new(if self.document.collapsed_bands {
                             AssetIcon::ChevronDown
                         } else {
                             AssetIcon::ChevronUp
@@ -6100,7 +5865,7 @@ impl GlacierApp {
             .bg(design::card())
             .overflow_hidden();
 
-        if self.collapsed_bands {
+        if self.document.collapsed_bands {
             card = card.child(
                 h_flex()
                     .w_full()
@@ -6139,7 +5904,13 @@ impl GlacierApp {
                         ),
                 )
                 .child(div().w_full().h(px(1.)).bg(design::border()));
-            if let Some(active) = self.peq.filters.get(self.active_band).filter(|f| f.enabled) {
+            if let Some(active) = self
+                .document
+                .peq
+                .filters
+                .get(self.document.active_band)
+                .filter(|f| f.enabled)
+            {
                 card = card.child(self.render_band_editor(active, cx));
             }
         }
@@ -6148,7 +5919,7 @@ impl GlacierApp {
 
     fn render_bands_empty(&self, cx: &mut Context<Self>) -> Div {
         let muted = design::muted();
-        let count = self.peq.filters.len().to_string();
+        let count = self.document.peq.filters.len().to_string();
         let types = filter_type_options()
             .into_iter()
             .map(|kind| self.translator.text(filter_type_key(kind), &[]))
@@ -6209,7 +5980,7 @@ impl GlacierApp {
     fn render_band_editor(&self, active: &Filter, cx: &mut Context<Self>) -> Div {
         let muted = design::muted();
         let foreground = design::text();
-        let number = (self.active_band + 1).to_string();
+        let number = (self.document.active_band + 1).to_string();
         let band_title = self.tr_args("editor:bands.band", &[("number", &number)]);
         let remove_label = self.tr_args("editor:bands.removeBand", &[("number", &number)]);
         let type_label = self.tr_args("editor:bands.typeLabel", &[("number", &number)]);
@@ -6284,7 +6055,7 @@ impl GlacierApp {
                                     .child(self.t("editor:bands.filter")),
                             )
                             .child(
-                                Select::new(&self.filter_select)
+                                Select::new(&self.editor_inputs.filter_select)
                                     .accessibility_label(type_label)
                                     .w_full()
                                     .h(px(36.))
@@ -6304,7 +6075,7 @@ impl GlacierApp {
                             active.freq as f64,
                             MIN_FREQ as f64,
                             MAX_FREQ as f64,
-                            &self.freq_slider,
+                            &self.editor_inputs.freq_slider,
                             self.tr_args("editor:bands.frequencyLabel", &[("number", &number)])
                                 .to_string(),
                             false,
@@ -6320,7 +6091,7 @@ impl GlacierApp {
                             active.gain,
                             min,
                             max,
-                            &self.gain_slider,
+                            &self.editor_inputs.gain_slider,
                             self.tr_args("editor:bands.gainLabel", &[("number", &number)])
                                 .to_string(),
                             true,
@@ -6336,7 +6107,7 @@ impl GlacierApp {
                             active.q,
                             min,
                             max,
-                            &self.q_slider,
+                            &self.editor_inputs.q_slider,
                             self.tr_args("editor:bands.q", &[("number", &number)])
                                 .to_string(),
                             false,
@@ -6361,7 +6132,7 @@ impl GlacierApp {
         cx: &mut Context<Self>,
     ) -> Div {
         let muted = design::muted();
-        let number = (self.active_band + 1).to_string();
+        let number = (self.document.active_band + 1).to_string();
         let value_label = match field {
             NumField::Frequency => {
                 self.tr_args("editor:bands.frequencyValue", &[("number", &number)])
@@ -6435,10 +6206,10 @@ impl GlacierApp {
         let muted = design::muted();
         let foreground = design::text();
         let input = match field {
-            NumField::Frequency => &self.freq_input,
-            NumField::Gain => &self.gain_input,
-            NumField::Q => &self.q_input,
-            NumField::Preamp => &self.preamp_input,
+            NumField::Frequency => &self.editor_inputs.freq_input,
+            NumField::Gain => &self.editor_inputs.gain_input,
+            NumField::Q => &self.editor_inputs.q_input,
+            NumField::Preamp => &self.editor_inputs.preamp_input,
         };
         let step_minus_disabled = value <= min + 1e-9 || auto;
         let step_plus_disabled = value >= max - 1e-9 || auto;
@@ -6794,25 +6565,15 @@ impl GlacierApp {
     }
 }
 
-impl GlacierApp {
+impl GlacierShell {
     fn sync_modal_focus(&mut self, window: &mut Window, cx: &mut App) {
-        let active: Option<(&'static str, &FocusHandle)> = if self.confirm_dialog.is_some() {
-            Some(("confirm", &self.confirm_focus))
-        } else if self.melody_ui.rename_slot.is_some() {
+        let active: Option<(&'static str, &FocusHandle)> = if self.melody_ui.rename_slot.is_some() {
             Some(("melody-rename", &self.melody_rename_focus))
-        } else if self.trace_modal_kind.is_some() {
-            Some(("trace", &self.trace_modal_focus))
-        } else if self.melody_ui.chooser.is_some() {
-            Some(("bank-chooser", &self.bank_chooser_focus))
-        } else if self.profile_import.is_some() {
+        } else if self.profiles_panel.import.is_some() {
             Some(("profile-import", &self.profile_import_focus))
-        } else if self.rename_from.is_some() {
+        } else if self.profiles_panel.rename_from.is_some() {
             Some(("rename", &self.rename_focus))
-        } else if self.device_chooser_open {
-            Some(("device-chooser", &self.device_chooser_focus))
-        } else if self.diagnostics_open {
-            Some(("diagnostics", &self.diagnostics_focus))
-        } else if self.draft_popover_open {
+        } else if self.draft.popover_open {
             Some(("draft-popover", &self.draft_popover_focus))
         } else {
             None
@@ -6820,13 +6581,13 @@ impl GlacierApp {
         if active.is_some() && self.last_modal_focus.is_none() {
             self.modal_opener_focus = window.focused(cx);
         }
-        if self.trace_modal_kind.is_some()
+        if self.trace_modal.kind.is_some()
             && self.online.focus_search
             && self.confirm_dialog.is_none()
         {
             self.online.focus_search = false;
             if self.online.database.is_some() {
-                let handle = self.trace_search_input.read(cx).focus_handle(cx);
+                let handle = self.trace_modal.search_input.read(cx).focus_handle(cx);
                 window.focus(&handle, cx);
             }
         }
@@ -6834,12 +6595,17 @@ impl GlacierApp {
             Some((key, handle)) => {
                 if !handle.contains_focused(window, cx) {
                     let modal_input = match key {
-                        "trace" => Some(self.trace_search_input.read(cx).focus_handle(cx)),
-                        "profile-import" => {
-                            Some(self.profile_import_name_input.read(cx).focus_handle(cx))
+                        "trace" => Some(self.trace_modal.search_input.read(cx).focus_handle(cx)),
+                        "profile-import" => Some(
+                            self.profiles_panel
+                                .import_name_input
+                                .read(cx)
+                                .focus_handle(cx),
+                        ),
+                        "rename" => {
+                            Some(self.profiles_panel.rename_input.read(cx).focus_handle(cx))
                         }
-                        "rename" => Some(self.rename_input.read(cx).focus_handle(cx)),
-                        "diagnostics" => Some(self.diag_search_input.read(cx).focus_handle(cx)),
+                        "diagnostics" => Some(self.diag_ui.search_input.read(cx).focus_handle(cx)),
                         "melody-rename" => Some(self.melody_rename_input.read(cx).focus_handle(cx)),
                         _ => None,
                     };
@@ -6871,27 +6637,29 @@ impl GlacierApp {
     }
 }
 
-impl Render for GlacierApp {
+impl Render for GlacierShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(message) = self.pending_draft_error.take() {
+        if let Some(message) = self.draft.pending_error.take() {
             self.show_toast(message, ToastKind::Error, cx);
         }
+        self.flush_toast(window, cx);
+        self.flush_confirm(window, cx);
         self.last_activity = Instant::now();
         self.idle_reclaimed = false;
         let compact = window.viewport_size().width < px(850.0);
         self.compact = compact;
         self.window_width = window.viewport_size().width;
         self.sync_modal_focus(window, cx);
-        if self.compare_held.is_some() && !window.is_window_active() {
+        if self.compare.held.is_some() && !window.is_window_active() {
             // Losing window activation mid-hold (Alt+Tab) must not leave the
             // DAC bypassed or the hardware gate stuck.
             self.end_compare(window, cx);
         }
-        if self.diagnostics_open && self.diag_follow {
+        if self.diag_ui.open && self.diag_ui.follow {
             let count = crate::diagnostics::snapshot().len();
-            if count != self.diag_seen_events {
-                self.diag_seen_events = count;
-                self.diag_log_scroll.scroll_to_bottom();
+            if count != self.diag_ui.seen_events {
+                self.diag_ui.seen_events = count;
+                self.diag_ui.log_scroll.scroll_to_bottom();
             }
         }
         let main = match self.active_tab {
@@ -6953,19 +6721,10 @@ impl Render for GlacierApp {
             root = root.child(self.render_floating_graph_preview(cx));
         }
         root.child(self.render_titlebar(cx))
-            .child(self.render_toast(cx))
-            .child(self.render_diagnostics_dialog(cx))
-            .child(self.render_trace_modal(cx))
-            .child(self.render_device_chooser(cx))
-            .child(self.render_bank_chooser_modal(cx))
-            .child(self.render_melody_rename_modal(cx))
-            .child(self.render_profile_import_dialog(cx))
-            .child(self.render_profile_rename_dialog(cx))
-            .child(self.render_confirm_dialog(cx))
     }
 }
 
-impl GlacierApp {
+impl GlacierShell {
     fn render_compact_nav(&self, cx: &mut Context<Self>) -> Div {
         let tabs = [
             (
@@ -7046,10 +6805,10 @@ impl GlacierApp {
 
     fn render_floating_graph_preview(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = GraphColors::from_app(cx);
-        let curve = self.curve.clone();
-        let band_curves = self.band_curves.clone();
+        let curve = self.document.curve.clone();
+        let band_curves = self.document.band_curves.clone();
         let traces = self.editor_graph_traces();
-        let peq = self.peq.clone();
+        let peq = self.document.peq.clone();
         let mono_font = cx.theme().mono_font_family.clone();
         let canvas = canvas(
             |_, _, _| {},

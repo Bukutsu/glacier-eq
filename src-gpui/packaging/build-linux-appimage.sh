@@ -6,7 +6,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 crate="$root/src-gpui"
 dist="$crate/dist"
-appdir="$crate/target/appimage/GlacierEQ.AppDir"
+appdir="$root/target/appimage/GlacierEQ.AppDir"
 
 command -v cargo >/dev/null || { echo "cargo is required" >&2; exit 1; }
 if ! command -v linuxdeploy >/dev/null && ! command -v appimagetool >/dev/null; then
@@ -20,7 +20,7 @@ GLACIER_EQ_UPDATE_KIND=appimage cargo build --manifest-path "$crate/Cargo.toml" 
 
 rm -rf "$appdir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/128x128/apps" "$appdir/usr/share/metainfo" "$dist"
-install -m 0755 "$crate/target/release/glacier-eq-gpui" "$appdir/usr/bin/glacier-eq-gpui"
+install -m 0755 "$root/target/release/glacier-eq-gpui" "$appdir/usr/bin/glacier-eq-gpui"
 install -m 0644 "$crate/packaging/com.bukutsu.glaciereq.desktop" "$appdir/usr/share/applications/com.bukutsu.glaciereq.desktop"
 install -m 0644 "$crate/packaging/icons/com.bukutsu.glaciereq.png" "$appdir/usr/share/icons/hicolor/128x128/apps/com.bukutsu.glaciereq.png"
 install -m 0755 "$crate/packaging/AppRun" "$appdir/AppRun"
@@ -42,9 +42,9 @@ update_info="${GLACIER_EQ_APPIMAGE_UPDATE_INFO:-gh-releases-zsync|${repo_full%%/
 
 out="$dist/Glacier-EQ-$cargo_version-x86_64.AppImage"
 if command -v linuxdeploy >/dev/null; then
-  pushd "$crate/target/appimage" >/dev/null
+  pushd "$root/target/appimage" >/dev/null
   LDAI_UPDATE_INFORMATION="$update_info" linuxdeploy --appdir "$appdir" --output appimage
-  built="$(find "$crate/target/appimage" -maxdepth 1 -name '*.AppImage' | head -n1 || true)"
+  built="$(find "$root/target/appimage" -maxdepth 1 -name '*.AppImage' | head -n1 || true)"
   popd >/dev/null
   [ -n "$built" ] || { echo "linuxdeploy did not produce an AppImage" >&2; exit 1; }
   mv -f "$built" "$out"

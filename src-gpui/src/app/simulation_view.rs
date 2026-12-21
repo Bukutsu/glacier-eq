@@ -4,9 +4,9 @@
 //! Simulated DAC connection, controls and chooser UI.
 
 use super::*;
-use crate::eq::{format_db, q_to_slider_range, slider_to_q_range};
-use crate::sim_device::{SimDevice, normalize_to_caps};
+use glacier_app::sim::{SimDevice, normalize_to_caps};
 use glacier_core::device::capabilities::{DESKTOP_DAC_CAPS, DeviceCapabilities};
+use glacier_core::eq::graph::{format_db, q_to_slider_range, slider_to_q_range};
 
 pub(super) fn preview_index_from_label(
     label: &str,
@@ -201,34 +201,41 @@ fn reclaim_idle_pages() {
     }
 }
 
-impl GlacierApp {
+impl GlacierShell {
+    pub(super) fn connection_link(&self) -> Option<glacier_app::connection::Link<'_>> {
+        glacier_app::connection::resolve_link(
+            self.device_panel.selected_device.as_deref(),
+            &self.device_panel.sim_devices,
+            &self.device_panel.real_devices,
+        )
+    }
+
     pub(super) fn selected_sim_device(&self) -> Option<&SimDevice> {
-        let path = self.selected_device.as_deref()?;
-        self.real_devices
-            .iter()
-            .find(|device| device.path == path)
-            .or_else(|| self.sim_devices.iter().find(|device| device.path == path))
+        self.connection_link().map(|link| link.device())
     }
 
     pub(super) fn selected_sim_device_index(&self) -> Option<usize> {
-        let path = self.selected_device.as_deref()?;
-        self.sim_devices
+        let path = self.device_panel.selected_device.as_deref()?;
+        self.device_panel
+            .sim_devices
             .iter()
             .position(|device| device.path == path)
     }
 
     pub(super) fn selected_real_device_index(&self) -> Option<usize> {
-        let path = self.selected_device.as_deref()?;
-        self.real_devices
+        let path = self.device_panel.selected_device.as_deref()?;
+        self.device_panel
+            .real_devices
             .iter()
             .position(|device| device.path == path)
     }
 
     pub(super) fn selected_real_identity(&self) -> Option<crate::hardware::DeviceIdentity> {
         let index = self.selected_real_device_index()?;
-        self.real_devices
+        self.device_panel
+            .real_devices
             .get(index)
-            .map(crate::hardware::DeviceIdentity::from_device)
+            .map(crate::hardware::DeviceIdentity::from)
     }
 
     pub(super) fn is_current_real(
@@ -236,26 +243,34 @@ impl GlacierApp {
         identity: &crate::hardware::DeviceIdentity,
         generation: u64,
     ) -> bool {
-        self.connected
-            && self.connection_generation == generation
+        self.connection.connected
+            && self.connection.generation == generation
             && self.selected_real_identity().as_ref() == Some(identity)
     }
 
     fn sim_device_index(&self, path: &str) -> Option<usize> {
-        self.sim_devices
+        self.device_panel
+            .sim_devices
             .iter()
             .position(|device| device.path == path)
     }
 
     pub(super) fn device_record_by_path(&self, path: &str) -> Option<&SimDevice> {
-        self.real_devices
+        self.device_panel
+            .real_devices
             .iter()
             .find(|device| device.path == path)
-            .or_else(|| self.sim_devices.iter().find(|device| device.path == path))
+            .or_else(|| {
+                self.device_panel
+                    .sim_devices
+                    .iter()
+                    .find(|device| device.path == path)
+            })
     }
 
     pub(super) fn is_simulated_selected(&self) -> bool {
-        self.selected_device
+        self.device_panel
+            .selected_device
             .as_deref()
             .is_some_and(SimDevice::is_dev_dummy_path)
     }
@@ -266,31 +281,37 @@ impl GlacierApp {
     }
 
     fn ensure_device_in_list(&mut self, path: &str) {
-        if !self.device_paths.iter().any(|item| item == path) {
-            self.device_paths.push(path.to_string());
+        if !self
+            .device_panel
+            .device_paths
+            .iter()
+            .any(|item| item == path)
+        {
+            self.device_panel.device_paths.push(path.to_string());
         }
     }
 
     pub(super) fn connection_status(&self, muted: Hsla) -> (Hsla, SharedString) {
-        if self.reconnecting.is_some() {
+        if self.connection.reconnecting.is_some() {
             return (
                 design::yellow(),
                 self.t("device:useDevicePolling.reconnecting"),
             );
         }
-        if self.connected {
+        if self.connection.connected {
             if self.is_simulated_selected() {
                 (design::yellow(), self.t("shell:header.simulation"))
             } else if !self.sim_hardware_eq() {
                 (muted, self.t("shell:header.noHardwareExport"))
             } else {
                 let matches = self
+                    .device_panel
                     .last_pushed_peq
                     .as_ref()
-                    .is_some_and(|pushed| self.normalize_active_peq(pushed) == self.peq);
+                    .is_some_and(|pushed| self.normalize_active_peq(pushed) == self.document.peq);
                 if matches {
                     (design::green(), self.t("shell:header.matches"))
-                } else if self.last_pushed_peq.is_some() {
+                } else if self.device_panel.last_pushed_peq.is_some() {
                     (design::yellow(), self.t("shell:header.unwritten"))
                 } else {
                     (muted, self.t("shell:header.unknown"))
@@ -302,7 +323,7 @@ impl GlacierApp {
     }
 
     pub(super) fn active_caps(&self) -> DeviceCapabilities {
-        if self.connected
+        if self.connection.connected
             && let Some(device) = self.selected_sim_device()
         {
             device.capabilities.clone()
@@ -312,7 +333,7 @@ impl GlacierApp {
     }
 
     pub(super) fn active_response_model(&self) -> EqResponseModel {
-        if self.connected
+        if self.connection.connected
             && let Some(device) = self.selected_sim_device()
         {
             device.response_model
@@ -368,18 +389,19 @@ impl GlacierApp {
 
     pub(super) fn retarget_editor_to_active_caps(&mut self, cx: &mut Context<Self>) -> bool {
         let caps = self.active_caps();
-        let constrained = normalize_to_caps(self.peq.clone(), &caps);
-        let clean = normalize_to_caps(self.editor_clean_peq.clone(), &caps);
-        let changed = constrained != self.peq;
+        let constrained = normalize_to_caps(self.document.peq.clone(), &caps);
+        let clean = normalize_to_caps(self.document.clean_peq.clone(), &caps);
+        let changed = constrained != self.document.peq;
         if changed {
             self.push_undo_snapshot();
-            self.peq = constrained;
+            self.document.peq = constrained;
             self.clear_edit_gestures();
         }
-        self.editor_clean_peq = clean;
-        self.active_band = self
+        self.document.clean_peq = clean;
+        self.document.active_band = self
+            .document
             .active_band
-            .min(self.peq.filters.len().saturating_sub(1));
+            .min(self.document.peq.filters.len().saturating_sub(1));
         if changed {
             self.recompute(cx);
         }
@@ -393,9 +415,10 @@ impl GlacierApp {
         let preamp_min = f64::from(caps.global_gain_range.0);
         let preamp_max = f64::from(caps.global_gain_range.1);
         let active = self
+            .document
             .peq
             .filters
-            .get(self.active_band)
+            .get(self.document.active_band)
             .cloned()
             .unwrap_or(Filter {
                 index: 0,
@@ -430,7 +453,7 @@ impl GlacierApp {
                     q_max,
                 ))
         });
-        let peq_gain = self.peq.global_gain;
+        let peq_gain = self.document.peq.global_gain;
         let preamp_slider = cx.new(move |_| {
             SliderState::new()
                 .min(preamp_min as f32)
@@ -444,14 +467,14 @@ impl GlacierApp {
             .map(|kind| self.translator.t(filter_type_key(*kind)))
             .collect();
         let type_label = self.translator.t(filter_type_key(active.filter_type));
-        self.filter_select.update(cx, |select, cx| {
+        self.editor_inputs.filter_select.update(cx, |select, cx| {
             select.set_items(type_options, window, cx);
             select.set_selected_value(&type_label, window, cx);
         });
-        self.freq_slider = freq_slider.clone();
-        self.gain_slider = gain_slider.clone();
-        self.q_slider = q_slider.clone();
-        self.preamp_slider = preamp_slider.clone();
+        self.editor_inputs.freq_slider = freq_slider.clone();
+        self.editor_inputs.gain_slider = gain_slider.clone();
+        self.editor_inputs.q_slider = q_slider.clone();
+        self.editor_inputs.preamp_slider = preamp_slider.clone();
         let mut slider_subscriptions = Vec::with_capacity(4);
         for (field, slider) in [
             (NumField::Frequency, freq_slider),
@@ -474,7 +497,8 @@ impl GlacierApp {
     pub(super) fn sync_sim_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut preview_items = vec![self.t("device:devProtocolPreview.walkplayDefaultDummyDac")];
         preview_items.extend(
-            self.sim_devices
+            self.device_panel
+                .sim_devices
                 .iter()
                 .skip(1)
                 .map(|device| SharedString::from(device.profile_name.clone())),
@@ -483,12 +507,13 @@ impl GlacierApp {
         let preview_label = if selected_index == 0 {
             self.t("device:devProtocolPreview.walkplayDefaultDummyDac")
         } else {
-            self.sim_devices
+            self.device_panel
+                .sim_devices
                 .get(selected_index)
                 .map(|device| SharedString::from(device.profile_name.clone()))
                 .unwrap_or_default()
         };
-        self.preview_select.update(cx, |select, cx| {
+        self.device_panel.preview_select.update(cx, |select, cx| {
             select.set_items(preview_items, window, cx);
             select.set_selected_value(&preview_label, window, cx);
         });
@@ -503,10 +528,12 @@ impl GlacierApp {
             .selected_sim_device()
             .map(|device| utility_filter_label(&device.utility.filter_mode, &self.translator))
             .unwrap_or_else(|| self.t("device:deviceView.filterFastLowLatency"));
-        self.utility_filter_select.update(cx, |select, cx| {
-            select.set_items(utility_filter_items, window, cx);
-            select.set_selected_value(&mode_label, window, cx);
-        });
+        self.device_panel
+            .utility_filter_select
+            .update(cx, |select, cx| {
+                select.set_items(utility_filter_items, window, cx);
+                select.set_selected_value(&mode_label, window, cx);
+            });
         let (balance, mic) = self
             .selected_sim_device()
             .map(|device| {
@@ -516,10 +543,10 @@ impl GlacierApp {
                 )
             })
             .unwrap_or((0.0, 0.0));
-        self.device_balance_slider.update(cx, |slider, cx| {
+        self.device_panel.balance_slider.update(cx, |slider, cx| {
             slider.set_value(balance, window, cx);
         });
-        self.device_mic_slider.update(cx, |slider, cx| {
+        self.device_panel.mic_slider.update(cx, |slider, cx| {
             slider.set_value(mic, window, cx);
         });
         self.sync_dawn_ui(window, cx);
@@ -532,15 +559,47 @@ impl GlacierApp {
         self.sync_sim_controls(window, cx);
     }
 
-    pub(super) fn open_device_chooser(&mut self, cx: &mut Context<Self>) {
-        self.device_chooser_open = true;
-        self.device_choice = self.selected_device.clone();
+    pub(super) fn open_device_chooser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.device_panel.chooser_open {
+            return;
+        }
+        self.device_panel.chooser_open = true;
+        self.device_panel.choice = self.device_panel.selected_device.clone();
+        let title = self.t("shell:actions.connect");
+        let weak = cx.entity().downgrade();
+        let weak_for_close = weak.clone();
+        {
+            let app = cx.borrow_mut();
+            window.open_dialog(app, move |dialog, _, cx| {
+                let body = weak
+                    .update(cx, |this, cx| this.render_device_chooser_body(cx))
+                    .unwrap_or_else(|_| div().into_any_element());
+                let weak_close = weak_for_close.clone();
+                dialog
+                    .title(title.clone())
+                    .centered()
+                    .w(px(480.))
+                    .child(body)
+                    .on_close(move |_, _, cx| {
+                        let _ = weak_close.update(cx, |this, cx| {
+                            this.close_device_chooser(cx);
+                        });
+                    })
+            });
+        }
         cx.notify();
     }
 
+    pub(super) fn cancel_device_chooser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.device_panel.chooser_open {
+            window.close_dialog(cx.borrow_mut());
+            self.close_device_chooser(cx);
+        }
+    }
+
     fn close_device_chooser(&mut self, cx: &mut Context<Self>) {
-        self.device_chooser_open = false;
-        self.device_choice = None;
+        self.device_panel.chooser_open = false;
+        self.device_panel.choice = None;
         cx.notify();
     }
 
@@ -602,7 +661,8 @@ impl GlacierApp {
             .unwrap_or(&glacier_core::device::protocol::UNKNOWN);
         glacier_core::profile_match::matching_profile_name(
             peq,
-            self.profiles
+            self.profiles_panel
+                .profiles
                 .iter()
                 .filter(|profile| profile.modified.is_some())
                 .map(|profile| glacier_core::profile_match::ProfileCandidate {
@@ -651,7 +711,7 @@ impl GlacierApp {
                 // idle scans back off to 4s (explicit Connect scans anyway).
                 let Ok((reconnecting, identity, tab)) = this.read_with(cx, |this, _| {
                     (
-                        this.reconnecting.is_some(),
+                        this.connection.reconnecting.is_some(),
                         this.selected_real_identity(),
                         this.active_tab,
                     )
@@ -730,9 +790,9 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(target) = self.reconnecting.clone() {
+        if let Some(target) = self.connection.reconnecting.clone() {
             if Instant::now() >= target.deadline {
-                self.reconnecting = None;
+                self.connection.reconnecting = None;
                 let message = self.t("device:useDevicePolling.chooseAMatchingDacToReconnect");
                 self.show_toast(message, ToastKind::Error, cx);
                 cx.notify();
@@ -741,15 +801,16 @@ impl GlacierApp {
             let Ok(scanned) = scanned else {
                 return;
             };
-            let candidate = crate::device_flow::reconnect_candidate(&scanned, &target.identity);
-            if candidate == crate::device_flow::ReconnectCandidate::Ambiguous {
-                self.reconnecting = None;
+            let candidate =
+                glacier_app::connection::reconnect_candidate(&scanned, &target.identity);
+            if candidate == glacier_app::connection::ReconnectCandidate::Ambiguous {
+                self.connection.reconnecting = None;
                 let message = self.t("device:useDevicePolling.chooseAMatchingDacToReconnect");
                 self.show_toast(message, ToastKind::Error, cx);
                 cx.notify();
                 return;
             }
-            let chosen = if candidate == crate::device_flow::ReconnectCandidate::Missing {
+            let chosen = if candidate == glacier_app::connection::ReconnectCandidate::Missing {
                 None
             } else {
                 scanned
@@ -770,7 +831,7 @@ impl GlacierApp {
                 }
                 let path = device.path;
                 self.apply_scan_result(scanned, false, window, cx);
-                self.selected_device = Some(path.clone());
+                self.device_panel.selected_device = Some(path.clone());
                 self.connect_real(&path, window, cx);
             }
             return;
@@ -778,13 +839,13 @@ impl GlacierApp {
         let Ok(scanned) = scanned else {
             return;
         };
-        if self.hardware_busy || self.device_chooser_open {
+        if self.hardware_busy || self.device_panel.chooser_open {
             return;
         }
-        let same_devices = scanned.len() == self.real_devices.len()
+        let same_devices = scanned.len() == self.device_panel.real_devices.len()
             && scanned
                 .iter()
-                .zip(self.real_devices.iter())
+                .zip(self.device_panel.real_devices.iter())
                 .all(|(fresh, current)| {
                     fresh.path == current.path
                         && fresh.vendor_id == current.vendor_id
@@ -803,9 +864,9 @@ impl GlacierApp {
             return;
         };
         let deadline = Instant::now() + Duration::from_secs(15);
-        let expected_revision = self.editor_revision;
+        let expected_revision = self.document.revision;
         self.disconnect_session(false, window, cx);
-        self.reconnecting = Some(ReconnectTarget {
+        self.connection.reconnecting = Some(ReconnectTarget {
             identity,
             deadline,
             expected_revision,
@@ -821,7 +882,7 @@ impl GlacierApp {
         cx: &mut Context<Self>,
     ) {
         let count = scanned.len() + usize::from(cfg!(debug_assertions));
-        let old_real = std::mem::take(&mut self.real_devices);
+        let old_real = std::mem::take(&mut self.device_panel.real_devices);
         let mut next = scanned;
         let mut identity_changed = false;
         for device in &mut next {
@@ -832,7 +893,9 @@ impl GlacierApp {
                 || previous.product_id != device.product_id
                 || previous.profile_name != device.profile_name
             {
-                if self.connected && self.selected_device.as_deref() == Some(device.path.as_str()) {
+                if self.connection.connected
+                    && self.device_panel.selected_device.as_deref() == Some(device.path.as_str())
+                {
                     identity_changed = true;
                 }
                 continue;
@@ -845,21 +908,23 @@ impl GlacierApp {
             device.melody = previous.melody.clone();
             device.dawn = previous.dawn.clone();
         }
-        self.real_devices = next;
+        self.device_panel.real_devices = next;
         let mut paths: Vec<String> = self
+            .device_panel
             .real_devices
             .iter()
             .map(|device| device.path.clone())
             .collect();
         if cfg!(debug_assertions)
-            && let Some(dummy) = self.sim_devices.first()
+            && let Some(dummy) = self.device_panel.sim_devices.first()
             && !paths.contains(&dummy.path)
         {
             paths.push(dummy.path.clone());
         }
-        if let Some(selected) = self.selected_device.clone()
+        if let Some(selected) = self.device_panel.selected_device.clone()
             && selected.starts_with("glacier-dev://")
             && self
+                .device_panel
                 .sim_devices
                 .iter()
                 .any(|device| device.path == selected)
@@ -867,36 +932,38 @@ impl GlacierApp {
         {
             paths.push(selected);
         }
-        self.device_paths = paths;
+        self.device_panel.device_paths = paths;
         if identity_changed {
-            if self.connected {
+            if self.connection.connected {
                 self.disconnect_simulated(window, cx);
             }
-            if let Some(selected) = self.selected_device.clone()
-                && !self.device_paths.contains(&selected)
+            if let Some(selected) = self.device_panel.selected_device.clone()
+                && !self.device_panel.device_paths.contains(&selected)
             {
-                self.selected_device = self.device_paths.first().cloned();
+                self.device_panel.selected_device = self.device_panel.device_paths.first().cloned();
             }
         }
-        if self.selected_device.is_none()
+        if self.device_panel.selected_device.is_none()
             || !self
+                .device_panel
                 .device_paths
-                .contains(self.selected_device.as_ref().unwrap())
+                .contains(self.device_panel.selected_device.as_ref().unwrap())
         {
-            if self.connected {
+            if self.connection.connected {
                 self.disconnect_simulated(window, cx);
             }
-            self.selected_device = self.device_paths.first().cloned();
-        } else if !self.connected
-            && self.selected_device.as_deref() == Some(crate::sim_device::DEV_DUMMY_DEVICE_PATH)
+            self.device_panel.selected_device = self.device_panel.device_paths.first().cloned();
+        } else if !self.connection.connected
+            && self.device_panel.selected_device.as_deref()
+                == Some(glacier_app::sim::DEV_DUMMY_DEVICE_PATH)
             && cfg!(debug_assertions)
-            && let Some(first_real) = self.real_devices.first()
+            && let Some(first_real) = self.device_panel.real_devices.first()
         {
-            self.selected_device = Some(first_real.path.clone());
+            self.device_panel.selected_device = Some(first_real.path.clone());
         }
-        match &self.device_choice {
-            Some(choice) if self.device_paths.contains(choice) => {}
-            _ => self.device_choice = self.device_paths.first().cloned(),
+        match &self.device_panel.choice {
+            Some(choice) if self.device_panel.device_paths.contains(choice) => {}
+            _ => self.device_panel.choice = self.device_panel.device_paths.first().cloned(),
         }
         self.sync_sim_controls(window, cx);
         if announce {
@@ -913,23 +980,25 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(device) = self.sim_devices.get(index).cloned() else {
+        let Some(device) = self.device_panel.sim_devices.get(index).cloned() else {
             return;
         };
-        if self.reconnecting.is_some() {
-            self.reconnecting = None;
-            self.connection_generation = self.connection_generation.wrapping_add(1);
+        if self.connection.reconnecting.is_some() {
+            self.connection.reconnecting = None;
+            self.connection.generation = self.connection.generation.wrapping_add(1);
         }
         let path = device.path.clone();
-        if self.connected && self.selected_device.as_deref() != Some(path.as_str()) {
+        if self.connection.connected
+            && self.device_panel.selected_device.as_deref() != Some(path.as_str())
+        {
             self.request_connect_preview(&path, window, cx);
             return;
         }
         self.ensure_device_in_list(&path);
-        self.selected_device = Some(path);
-        if self.connected
+        self.device_panel.selected_device = Some(path);
+        if self.connection.connected
             && let Some(index) = self.selected_sim_device_index()
-            && let Some(device) = self.sim_devices.get_mut(index)
+            && let Some(device) = self.device_panel.sim_devices.get_mut(index)
         {
             device.reconnect();
         }
@@ -951,10 +1020,10 @@ impl GlacierApp {
             return;
         }
         let dirty_replace = self.is_dirty()
-            && (!self.connected
+            && (!self.connection.connected
                 || self
                     .selected_sim_device()
-                    .is_none_or(|current| current.read_eq() != self.peq));
+                    .is_none_or(|current| current.read_eq() != self.document.peq));
         if dirty_replace {
             self.open_confirm(
                 ConfirmState {
@@ -977,15 +1046,17 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.connected || self.draft_pending() {
+        if self.connection.connected || self.draft_pending() {
             return;
         }
         let Some(path) = self
+            .device_panel
             .selected_device
             .clone()
             .filter(|path| SimDevice::is_dev_dummy_path(path))
             .or_else(|| {
-                self.sim_devices
+                self.device_panel
+                    .sim_devices
                     .iter()
                     .find(|device| device.is_dummy)
                     .map(|device| device.path.clone())
@@ -1022,27 +1093,30 @@ impl GlacierApp {
             return;
         }
         let Some(index) = self
+            .device_panel
             .real_devices
             .iter()
             .position(|device| device.path == path)
         else {
             return;
         };
-        let hardware_eq = self.real_devices[index].hardware_eq;
-        let identity = crate::hardware::DeviceIdentity::from_device(&self.real_devices[index]);
-        if self.reconnecting.as_ref().is_some_and(|target| {
-            !crate::device_flow::same_physical_identity(&target.identity, &identity)
+        let hardware_eq = self.device_panel.real_devices[index].hardware_eq;
+        let identity =
+            crate::hardware::DeviceIdentity::from(&self.device_panel.real_devices[index]);
+        if self.connection.reconnecting.as_ref().is_some_and(|target| {
+            !glacier_app::connection::same_physical_identity(&target.identity, &identity)
         }) {
-            self.reconnecting = None;
+            self.connection.reconnecting = None;
         }
         let auto_pull = self.settings.auto_pull_on_connect;
         let expected_revision = self
+            .connection
             .reconnecting
             .as_ref()
             .filter(|target| {
-                crate::device_flow::same_physical_identity(&target.identity, &identity)
+                glacier_app::connection::same_physical_identity(&target.identity, &identity)
             })
-            .map_or(self.editor_revision, |target| target.expected_revision);
+            .map_or(self.document.revision, |target| target.expected_revision);
         let identity_for_done = identity.clone();
         let op_progress = self.begin_op_progress(cx);
         let op_progress_done = op_progress.clone();
@@ -1091,8 +1165,8 @@ impl GlacierApp {
         cx: &mut Context<Self>,
     ) {
         let path = identity.path.as_str();
-        let waiting_for_restart = self.reconnecting.as_ref().is_some_and(|target| {
-            crate::device_flow::same_physical_identity(&target.identity, identity)
+        let waiting_for_restart = self.connection.reconnecting.as_ref().is_some_and(|target| {
+            glacier_app::connection::same_physical_identity(&target.identity, identity)
         });
         let data = match result {
             Ok(data) => data,
@@ -1136,6 +1210,7 @@ impl GlacierApp {
             }
         };
         let Some(index) = self
+            .device_panel
             .real_devices
             .iter()
             .position(|device| device.path == path)
@@ -1143,58 +1218,65 @@ impl GlacierApp {
             return;
         };
         let (name, caps) = {
-            let record = &self.real_devices[index];
+            let record = &self.device_panel.real_devices[index];
             (record.profile_name.clone(), record.capabilities.clone())
         };
         let mut utility_warning = None;
         match data.utility {
-            Ok(utility) => Self::apply_utility_from_ref(&mut self.real_devices, index, &utility),
+            Ok(utility) => {
+                Self::apply_utility_from_ref(&mut self.device_panel.real_devices, index, &utility)
+            }
             Err(error) => {
                 crate::diagnostics::record(
                     crate::diagnostics::Level::Error,
                     "device",
                     format!("Failed to read controls from DAC {path}: {error}"),
                 );
-                self.real_devices[index].utility.supported = false;
+                self.device_panel.real_devices[index].utility.supported = false;
                 utility_warning = Some(());
             }
         }
         self.ensure_device_in_list(path);
-        self.selected_device = Some(path.to_string());
-        self.connected = true;
-        self.connection_generation = self.connection_generation.wrapping_add(1);
-        self.reconnecting = None;
+        self.device_panel.selected_device = Some(path.to_string());
+        self.connection.connected = true;
+        self.connection.generation = self.connection.generation.wrapping_add(1);
+        self.connection.reconnecting = None;
         self.stop_live_apply();
-        self.last_pushed_peq = None;
-        self.firmware_version = data.firmware;
+        self.device_panel.last_pushed_peq = None;
+        self.device_panel.firmware_version = data.firmware;
         if data.firmware_error {
             // TS reports a failed firmware query; silence looked like "no firmware".
             let message = self.t("device:deviceView.firmwareReadFailed");
             self.show_toast(message, ToastKind::Error, cx);
         }
-        self.device_chooser_open = false;
-        self.device_choice = None;
+        let chooser_was_open = self.device_panel.chooser_open;
+        self.device_panel.chooser_open = false;
+        self.device_panel.choice = None;
+        if chooser_was_open {
+            window.close_dialog(cx.borrow_mut());
+        }
         self.initialize_controls_for_connection(true, window, cx);
         self.apply_tuning_caps(window, cx);
         let warnings = if let Some((raw, warnings)) = data.raw {
             let normalized = normalize_to_caps(raw, &caps);
-            self.last_pushed_peq = Some(normalized.clone());
-            if self.debug_auto_discard || self.editor_revision == expected_revision {
+            self.device_panel.last_pushed_peq = Some(normalized.clone());
+            if self.debug_auto_discard || self.document.revision == expected_revision {
                 self.push_undo_snapshot();
-                self.peq = normalized.clone();
+                self.document.peq = normalized.clone();
                 let key = normalized.clone();
                 let matched = self
                     .matching_pulled_profile_name(&key)
                     .unwrap_or_else(|| PULLED_PROFILE_NAME.to_string());
-                self.selected_preset = matched;
-                self.editor_clean_peq = normalized;
-                self.active_band = self
+                self.profiles_panel.selected_preset = matched;
+                self.document.clean_peq = normalized;
+                self.document.active_band = self
+                    .document
                     .peq
                     .filters
                     .iter()
                     .position(|filter| filter.enabled)
                     .unwrap_or(0);
-                self.save_as_open = false;
+                self.profiles_panel.save_as_open = false;
                 self.clear_profile_inputs(window, cx);
                 self.clear_edit_gestures();
             }
@@ -1245,8 +1327,8 @@ impl GlacierApp {
             return;
         };
         self.ensure_device_in_list(path);
-        self.selected_device = Some(path.to_string());
-        let Some(device) = self.sim_devices.get_mut(index) else {
+        self.device_panel.selected_device = Some(path.to_string());
+        let Some(device) = self.device_panel.sim_devices.get_mut(index) else {
             return;
         };
         device.reconnect();
@@ -1256,33 +1338,38 @@ impl GlacierApp {
             device.capabilities.clone(),
             device.read_eq(),
         );
-        self.connected = true;
-        self.connection_generation = self.connection_generation.wrapping_add(1);
-        self.reconnecting = None;
+        self.connection.connected = true;
+        self.connection.generation = self.connection.generation.wrapping_add(1);
+        self.connection.reconnecting = None;
         self.stop_live_apply();
-        self.last_pushed_peq = None;
-        self.firmware_version = Some("DEV".to_string());
-        self.device_chooser_open = false;
-        self.device_choice = None;
+        self.device_panel.last_pushed_peq = None;
+        self.device_panel.firmware_version = Some("DEV".to_string());
+        let chooser_was_open = self.device_panel.chooser_open;
+        self.device_panel.chooser_open = false;
+        self.device_panel.choice = None;
+        if chooser_was_open {
+            window.close_dialog(cx.borrow_mut());
+        }
         self.initialize_controls_for_connection(false, window, cx);
         if hardware_eq && !self.draft_pending() {
             let normalized = normalize_to_caps(raw_peq, &caps);
             self.push_undo_snapshot();
-            self.peq = normalized.clone();
+            self.document.peq = normalized.clone();
             let key = normalized.clone();
             let matched = self
                 .matching_pulled_profile_name(&key)
                 .unwrap_or_else(|| PULLED_PROFILE_NAME.to_string());
-            self.selected_preset = matched;
-            self.editor_clean_peq = normalized.clone();
-            self.last_pushed_peq = Some(normalized);
-            self.active_band = self
+            self.profiles_panel.selected_preset = matched;
+            self.document.clean_peq = normalized.clone();
+            self.device_panel.last_pushed_peq = Some(normalized);
+            self.document.active_band = self
+                .document
                 .peq
                 .filters
                 .iter()
                 .position(|filter| filter.enabled)
                 .unwrap_or(0);
-            self.save_as_open = false;
+            self.profiles_panel.save_as_open = false;
             self.clear_profile_inputs(window, cx);
             self.drag = None;
             self.input_edit = None;
@@ -1355,7 +1442,7 @@ impl GlacierApp {
         let permission = lower.contains("permission denied") || lower.contains("os error 13");
         let same_session = failed_identity
             .is_none_or(|identity| self.selected_real_identity().as_ref() == Some(identity));
-        if self.connected
+        if self.connection.connected
             && same_session
             && self.selected_real_device_index().is_some()
             && glacier_core::error::is_disconnection(&error)
@@ -1385,12 +1472,13 @@ impl GlacierApp {
     }
 
     fn disconnect_session(&mut self, announce: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.connected {
+        if !self.connection.connected {
             return;
         }
-        self.connected = false;
-        self.connection_generation = self.connection_generation.wrapping_add(1);
-        self.reconnecting = None;
+        self.connection.connected = false;
+        self.connection.generation = self.connection.generation.wrapping_add(1);
+        self.connection.reconnecting = None;
+        let had_confirm = self.confirm_dialog.is_some();
         if self
             .confirm_dialog
             .as_ref()
@@ -1398,18 +1486,26 @@ impl GlacierApp {
         {
             self.confirm_dialog = None;
             self.confirm_binding = None;
+            self.confirm_dialog_shown = false;
         }
+        let had_chooser = self.melody_ui.chooser.is_some();
         self.melody_ui.chooser = None;
-        if self.compare_held.take().is_some() {
+        if had_confirm {
+            window.close_dialog(cx.borrow_mut());
+        }
+        if had_chooser {
+            window.close_dialog(cx.borrow_mut());
+        }
+        if self.compare.held.take().is_some() {
             self.hardware_busy = false;
         }
-        self.compare_starting = false;
-        self.compare_pending_end = false;
+        self.compare.starting = false;
+        self.compare.pending_end = false;
         self.stop_live_apply();
         self.reset_controls_ui();
-        self.last_pushed_peq = None;
-        self.firmware_version = None;
-        self.device_section = DeviceSection::Overview;
+        self.device_panel.last_pushed_peq = None;
+        self.device_panel.firmware_version = None;
+        self.device_panel.section = DeviceSection::Overview;
         if !self.draft_pending() {
             self.retarget_editor_to_active_caps(cx);
         }
@@ -1435,7 +1531,7 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.connected || !self.sim_hardware_eq() {
+        if !self.connection.connected || !self.sim_hardware_eq() {
             return;
         }
         if self.is_dirty() {
@@ -1456,7 +1552,7 @@ impl GlacierApp {
     }
 
     pub(super) fn apply_pull_sim(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.connected {
+        if !self.connection.connected {
             return;
         }
         if self.hardware_busy {
@@ -1466,12 +1562,12 @@ impl GlacierApp {
         let Some(device) = self.selected_sim_device().cloned() else {
             return;
         };
-        let expected_revision = self.editor_revision;
+        let expected_revision = self.document.revision;
         let real = self.selected_real_device_index().is_some();
         if real {
-            let identity = crate::hardware::DeviceIdentity::from_device(&device);
+            let identity = crate::hardware::DeviceIdentity::from(&device);
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             let op_progress = self.begin_op_progress(cx);
             let op_progress_done = op_progress.clone();
             self.run_hardware_task(
@@ -1518,9 +1614,9 @@ impl GlacierApp {
     ) {
         let caps = self.active_caps();
         let normalized = normalize_to_caps(raw, &caps);
-        if self.editor_revision != expected_revision {
-            self.last_pushed_peq = Some(normalized);
-            self.live_apply_diverged = false;
+        if self.document.revision != expected_revision {
+            self.device_panel.last_pushed_peq = Some(normalized);
+            self.live_apply.diverged = false;
             self.schedule_live_apply(cx);
             cx.notify();
             return;
@@ -1529,18 +1625,19 @@ impl GlacierApp {
             .matching_pulled_profile_name(&normalized)
             .unwrap_or_else(|| PULLED_PROFILE_NAME.to_string());
         self.push_undo_snapshot();
-        self.peq = normalized.clone();
-        self.editor_clean_peq = normalized.clone();
-        self.last_pushed_peq = Some(normalized);
-        self.live_apply_diverged = false;
-        self.selected_preset = matched;
-        self.active_band = self
+        self.document.peq = normalized.clone();
+        self.document.clean_peq = normalized.clone();
+        self.device_panel.last_pushed_peq = Some(normalized);
+        self.live_apply.diverged = false;
+        self.profiles_panel.selected_preset = matched;
+        self.document.active_band = self
+            .document
             .peq
             .filters
             .iter()
             .position(|filter| filter.enabled)
             .unwrap_or(0);
-        self.save_as_open = false;
+        self.profiles_panel.save_as_open = false;
         self.clear_profile_inputs(window, cx);
         self.drag = None;
         self.input_edit = None;
@@ -1574,11 +1671,14 @@ impl GlacierApp {
     }
 
     pub(super) fn request_sim_push(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.connected || !self.sim_hardware_eq() || self.draft_pending() || self.hardware_busy
+        if !self.connection.connected
+            || !self.sim_hardware_eq()
+            || self.draft_pending()
+            || self.hardware_busy
         {
             return;
         }
-        let snapshot = self.peq.clone();
+        let snapshot = self.document.peq.clone();
         let active = snapshot
             .filters
             .iter()
@@ -1635,7 +1735,7 @@ impl GlacierApp {
     }
 
     pub(super) fn apply_push_sim(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let snapshot = self.peq.clone();
+        let snapshot = self.document.peq.clone();
         self.apply_push_selected(snapshot, None, false, window, cx);
     }
 
@@ -1659,18 +1759,18 @@ impl GlacierApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.hardware_busy || !self.connected || self.draft_pending() {
+        if self.hardware_busy || !self.connection.connected || self.draft_pending() {
             return;
         }
         self.pause_live_apply_for_operation();
-        let expected_revision = self.editor_revision;
+        let expected_revision = self.document.revision;
         let real = self.selected_real_device_index().is_some();
         if real {
             let Some(identity) = self.selected_real_identity() else {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             let skip_verification = self.settings.skip_push_verification;
             let melody_slot = bank.and_then(|(slot, melody)| melody.then_some(slot));
             let fiio_slot = bank.and_then(|(slot, melody)| (!melody).then_some(slot));
@@ -1726,7 +1826,7 @@ impl GlacierApp {
         };
         let destination_slot = bank.map(|(slot, _)| slot);
         let committed = {
-            let Some(device) = self.sim_devices.get_mut(index) else {
+            let Some(device) = self.device_panel.sim_devices.get_mut(index) else {
                 return;
             };
             match device.write_eq(&snapshot, true, destination_slot) {
@@ -1765,10 +1865,11 @@ impl GlacierApp {
         cx: &mut Context<Self>,
     ) {
         let normalized = self.normalize_active_peq(&committed);
-        if self.editor_revision == expected_revision && normalized != self.peq {
+        if self.document.revision == expected_revision && normalized != self.document.peq {
             self.push_undo_snapshot();
-            self.peq = normalized.clone();
-            self.active_band = self
+            self.document.peq = normalized.clone();
+            self.document.active_band = self
+                .document
                 .peq
                 .filters
                 .iter()
@@ -1788,8 +1889,8 @@ impl GlacierApp {
                 format!("DAC EQ write warnings: {}", warnings.join("; ")),
             );
         }
-        self.last_pushed_peq = Some(normalized.clone());
-        self.live_apply_diverged = false;
+        self.device_panel.last_pushed_peq = Some(normalized.clone());
+        self.live_apply.diverged = false;
         if let Some((slot, melody)) = bank {
             if mark_bank_saved || self.melody_ui.bank.is_some() {
                 self.melody_ui.bank = Some(slot);
@@ -1798,8 +1899,8 @@ impl GlacierApp {
                 self.melody_ui.preset = Some(slot);
             }
             if mark_bank_saved {
-                self.editor_clean_peq = normalized;
-                self.selected_preset = self.melody_editor_name(slot).to_string();
+                self.document.clean_peq = normalized;
+                self.profiles_panel.selected_preset = self.melody_editor_name(slot).to_string();
             }
         }
         if restarts {
@@ -1843,14 +1944,14 @@ impl GlacierApp {
     }
 
     pub(super) fn refresh_utility_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.hardware_busy || !self.connected {
+        if self.hardware_busy || !self.connection.connected {
             return;
         }
         let Some(identity) = self.selected_real_identity() else {
             return;
         };
         let identity_done = identity.clone();
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         self.run_hardware_task(
             window,
             cx,
@@ -1875,7 +1976,11 @@ impl GlacierApp {
         match result {
             Ok(snapshot) => {
                 if let Some(index) = self.selected_real_device_index() {
-                    Self::apply_utility_from_ref(&mut self.real_devices, index, &snapshot);
+                    Self::apply_utility_from_ref(
+                        &mut self.device_panel.real_devices,
+                        index,
+                        &snapshot,
+                    );
                 }
                 self.sync_sim_controls(window, cx);
             }
@@ -1906,7 +2011,7 @@ impl GlacierApp {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             let mode = mode.to_string();
             self.run_hardware_task(
                 window,
@@ -1919,7 +2024,7 @@ impl GlacierApp {
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
-            && let Some(device) = self.sim_devices.get_mut(index)
+            && let Some(device) = self.device_panel.sim_devices.get_mut(index)
         {
             let _ = device.set_filter_mode(mode);
         }
@@ -1941,7 +2046,7 @@ impl GlacierApp {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.run_hardware_task(
                 window,
                 cx,
@@ -1953,7 +2058,7 @@ impl GlacierApp {
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
-            && let Some(device) = self.sim_devices.get_mut(index)
+            && let Some(device) = self.device_panel.sim_devices.get_mut(index)
         {
             let _ = device.set_amp_mode(class_ab);
         }
@@ -1975,7 +2080,7 @@ impl GlacierApp {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.run_hardware_task(
                 window,
                 cx,
@@ -1987,7 +2092,7 @@ impl GlacierApp {
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
-            && let Some(device) = self.sim_devices.get_mut(index)
+            && let Some(device) = self.device_panel.sim_devices.get_mut(index)
         {
             let _ = device.set_output_gain(high);
         }
@@ -2009,7 +2114,7 @@ impl GlacierApp {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.run_hardware_task(
                 window,
                 cx,
@@ -2021,7 +2126,7 @@ impl GlacierApp {
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
-            && let Some(device) = self.sim_devices.get_mut(index)
+            && let Some(device) = self.device_panel.sim_devices.get_mut(index)
         {
             let _ = device.set_channel_balance(balance);
         }
@@ -2043,7 +2148,7 @@ impl GlacierApp {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.run_hardware_task(
                 window,
                 cx,
@@ -2055,7 +2160,7 @@ impl GlacierApp {
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
-            && let Some(device) = self.sim_devices.get_mut(index)
+            && let Some(device) = self.device_panel.sim_devices.get_mut(index)
         {
             let _ = device.set_mic_volume(volume);
         }
@@ -2139,14 +2244,14 @@ impl GlacierApp {
     }
 
     pub(super) fn apply_sim_reset_eq(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.connected {
+        if !self.connection.connected {
             return;
         }
         if self.hardware_busy || self.draft_pending() {
             return;
         }
         self.pause_live_apply_for_operation();
-        let expected_revision = self.editor_revision;
+        let expected_revision = self.document.revision;
         let is_melody = self.is_melody_control();
         let bank = self.melody_ui.bank;
         let melody_slot = if is_melody { bank } else { None };
@@ -2156,7 +2261,7 @@ impl GlacierApp {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.run_hardware_task(
                 window,
                 cx,
@@ -2227,7 +2332,7 @@ impl GlacierApp {
         let Some(index) = self.selected_sim_device_index() else {
             return;
         };
-        let raw = if let Some(device) = self.sim_devices.get_mut(index) {
+        let raw = if let Some(device) = self.device_panel.sim_devices.get_mut(index) {
             if let Err(error) = device.reset_eq_with_slots(melody_slot, fiio_slot) {
                 let message =
                     self.tr_args("device:resetDeviceEq.resetFailed", &[("error", &error)]);
@@ -2249,7 +2354,7 @@ impl GlacierApp {
     }
 
     pub(super) fn apply_sim_reset_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.connected {
+        if !self.connection.connected {
             return;
         }
         if self.hardware_busy {
@@ -2260,7 +2365,7 @@ impl GlacierApp {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.run_hardware_task(
                 window,
                 cx,
@@ -2273,7 +2378,7 @@ impl GlacierApp {
                         Ok(snapshot) => {
                             if let Some(index) = this.selected_real_device_index() {
                                 Self::apply_utility_from_ref(
-                                    &mut this.real_devices,
+                                    &mut this.device_panel.real_devices,
                                     index,
                                     &snapshot,
                                 );
@@ -2298,7 +2403,7 @@ impl GlacierApp {
             return;
         }
         if let Some(index) = self.selected_sim_device_index()
-            && let Some(device) = self.sim_devices.get_mut(index)
+            && let Some(device) = self.device_panel.sim_devices.get_mut(index)
         {
             device.reset_controls();
         }
@@ -2313,19 +2418,19 @@ impl GlacierApp {
     }
 
     pub(super) fn apply_sim_factory_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.connected {
+        if !self.connection.connected {
             return;
         }
         if self.hardware_busy {
             return;
         }
         if self.selected_real_device_index().is_some() {
-            let expected_revision = self.editor_revision;
+            let expected_revision = self.document.revision;
             let Some(identity) = self.selected_real_identity() else {
                 return;
             };
             let identity_done = identity.clone();
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.run_hardware_task(
                 window,
                 cx,
@@ -2345,7 +2450,7 @@ impl GlacierApp {
                                 && let Some(index) = this.selected_real_device_index()
                             {
                                 Self::apply_utility_from_ref(
-                                    &mut this.real_devices,
+                                    &mut this.device_panel.real_devices,
                                     index,
                                     &snapshot,
                                 );
@@ -2388,9 +2493,9 @@ impl GlacierApp {
             );
             return;
         }
-        let expected_revision = self.editor_revision;
+        let expected_revision = self.document.revision;
         let raw = if let Some(index) = self.selected_sim_device_index()
-            && let Some(device) = self.sim_devices.get_mut(index)
+            && let Some(device) = self.device_panel.sim_devices.get_mut(index)
         {
             if let Err(error) = device.factory_reset() {
                 let message =
@@ -2415,21 +2520,20 @@ impl GlacierApp {
         cx.notify();
     }
 
-    pub(super) fn render_device_chooser(&self, cx: &mut Context<Self>) -> AnyElement {
-        if !self.device_chooser_open {
+    pub(super) fn render_device_chooser_body(&self, cx: &mut Context<Self>) -> AnyElement {
+        if !self.device_panel.chooser_open {
             return div().into_any_element();
         }
         let muted = design::muted();
         let foreground = design::text();
-        let title = self.t("shell:actions.connect");
-        let close_label = self.tr_args("shell:actions.close", &[("title", &title)]);
         let chosen = self
-            .device_choice
+            .device_panel
+            .choice
             .clone()
-            .or_else(|| self.selected_device.clone());
-        let connected = self.connected;
+            .or_else(|| self.device_panel.selected_device.clone());
+        let connected = self.connection.connected;
         let mut list = v_flex().w_full().flex_col().gap(px(8.));
-        if self.device_paths.is_empty() {
+        if self.device_panel.device_paths.is_empty() {
             list = list.child(
                 v_flex()
                     .w_full()
@@ -2455,7 +2559,7 @@ impl GlacierApp {
                     ),
             );
         } else {
-            for (choice_index, path) in self.device_paths.iter().enumerate() {
+            for (choice_index, path) in self.device_panel.device_paths.iter().enumerate() {
                 let Some(device) = self.device_record_by_path(path) else {
                     continue;
                 };
@@ -2555,7 +2659,7 @@ impl GlacierApp {
                         .selected(is_selected)
                         .accessibility_label(name.clone())
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.device_choice = Some(path_for_click.clone());
+                            this.device_panel.choice = Some(path_for_click.clone());
                             cx.notify();
                         }))
                         .child(row_content),
@@ -2571,232 +2675,170 @@ impl GlacierApp {
         let scan_label = self.t("device:deviceChooser.scanForDevices");
         let intro = self.t("device:deviceChooser.introduction");
         let available = self.t("device:deviceChooser.availableDacs");
-        let count = self.device_paths.len().to_string();
+        let count = self.device_panel.device_paths.len().to_string();
         let help_label = self.t("device:deviceChooser.connectionHelp");
         let reconnect_help = self.t("device:deviceChooser.reconnectHelp");
         let linux_help = self.t("device:deviceChooser.linuxSettingsHelp");
 
-        div()
-            .id("device-chooser-backdrop")
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000073))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.close_device_chooser(cx)),
-            )
+        v_flex()
+            .w_full()
+            .flex_col()
+            .max_h(px(560.))
             .child(
-                v_flex()
-                    .focus_trap("device-chooser-modal", &self.device_chooser_focus)
-                    .role(Role::Dialog)
-                    .aria_label(title.clone())
-                    .w(px(480.))
-                    .max_w(px(480.))
-                    .max_h(relative(0.85))
-                    .overflow_hidden()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(design::border())
-                    .bg(design::popover())
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                design::v_scroll("device-chooser-scroll")
+                    .w_full()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .pt(px(12.))
+                    .pb(px(24.))
+                    .px(px(24.))
+                    .gap(px(16.))
                     .child(
                         h_flex()
                             .w_full()
+                            .items_start()
+                            .gap(px(12.))
+                            .child(
+                                Icon::new(AssetIcon::Usb)
+                                    .with_size(px(22.))
+                                    .text_color(muted),
+                            )
+                            .child(
+                                div()
+                                    .id("device-chooser-intro")
+                                    .test_support()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .text_size(px(TYPE_BODY))
+                                    .line_height(relative(1.5))
+                                    .text_color(muted)
+                                    .child(intro),
+                            ),
+                    )
+                    .child(
+                        Button::new("device-scan")
+                            .secondary()
+                            .w_full()
+                            .h(px(40.))
+                            .rounded(px(6.))
+                            .accessibility_label(scan_label.clone())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.scan_sim_devices(window, cx);
+                            }))
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(Icon::new(AssetIcon::Search).with_size(px(18.)))
+                                    .child(
+                                        div()
+                                            .text_size(px(TYPE_LABEL))
+                                            .font_medium()
+                                            .child(scan_label),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        h_flex()
                             .items_center()
-                            .justify_between()
-                            .gap(px(16.))
-                            .pt(px(20.))
-                            .pb(px(12.))
-                            .px(px(24.))
+                            .gap(px(8.))
                             .child(
                                 div()
                                     .text_size(px(TYPE_BODY))
                                     .font_semibold()
                                     .text_color(foreground)
-                                    .child(title),
+                                    .child(available),
                             )
                             .child(
-                                Button::new("device-chooser-close")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .w(px(36.))
-                                    .p(px(0.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(close_label)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.close_device_chooser(cx);
-                                    }))
-                                    .child(
-                                        Icon::new(AssetIcon::X)
-                                            .with_size(px(16.))
-                                            .text_color(muted),
-                                    ),
+                                div()
+                                    .text_size(px(TYPE_SMALL))
+                                    .text_color(muted)
+                                    .child(count),
                             ),
                     )
+                    .child(list)
                     .child(
-                        design::v_scroll("device-chooser-scroll")
-                            .w_full()
-                            .flex_1()
-                            .min_h(px(0.))
-                            .pt(px(12.))
-                            .pb(px(24.))
-                            .px(px(24.))
-                            .gap(px(16.))
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .items_start()
-                                    .gap(px(12.))
-                                    .child(
-                                        Icon::new(AssetIcon::Usb)
-                                            .with_size(px(22.))
-                                            .text_color(muted),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("device-chooser-intro")
-                                            .test_support()
-                                            .flex_1()
-                                            .min_w(px(0.))
-                                            .text_size(px(TYPE_BODY))
-                                            .line_height(relative(1.5))
-                                            .text_color(muted)
-                                            .child(intro),
-                                    ),
-                            )
-                            .child(
-                                Button::new("device-scan")
-                                    .secondary()
-                                    .w_full()
-                                    .h(px(40.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(scan_label.clone())
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.scan_sim_devices(window, cx);
-                                    }))
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap(px(8.))
-                                            .child(Icon::new(AssetIcon::Search).with_size(px(18.)))
-                                            .child(
-                                                div()
-                                                    .text_size(px(TYPE_LABEL))
-                                                    .font_medium()
-                                                    .child(scan_label),
-                                            ),
-                                    ),
-                            )
+                        Button::new("device-browse-supported")
+                            .ghost()
+                            .h(px(36.))
+                            .px(px(4.))
+                            .rounded(px(6.))
+                            .accessibility_label(self.t("device:catalog.browse"))
+                            .on_click(|_, _, cx| {
+                                cx.open_url(
+                                    "https://bukutsu.github.io/glacier-eq/#/supported-devices",
+                                );
+                            })
                             .child(
                                 h_flex()
                                     .items_center()
-                                    .gap(px(8.))
+                                    .gap(px(6.))
                                     .child(
-                                        div()
-                                            .text_size(px(TYPE_BODY))
-                                            .font_semibold()
-                                            .text_color(foreground)
-                                            .child(available),
+                                        Icon::new(AssetIcon::ExternalLink)
+                                            .with_size(px(14.))
+                                            .text_color(design::blue()),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(TYPE_SMALL))
-                                            .text_color(muted)
-                                            .child(count),
-                                    ),
-                            )
-                            .child(list)
-                            .child(
-                                Button::new("device-browse-supported")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .px(px(4.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(self.t("device:catalog.browse"))
-                                    .on_click(|_, _, cx| {
-                                        cx.open_url(
-                                            "https://bukutsu.github.io/glacier-eq/#/supported-devices",
-                                        );
-                                    })
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap(px(6.))
-                                            .child(
-                                                Icon::new(AssetIcon::ExternalLink)
-                                                    .with_size(px(14.))
-                                                    .text_color(design::blue()),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(px(TYPE_SMALL))
-                                                    .text_color(design::blue())
-                                                    .child(self.t("device:catalog.browse")),
-                                            ),
-                                    ),
-                            )
-                            .child(
-                                v_flex()
-                                    .w_full()
-                                    .gap(px(4.))
-                                    .pt(px(12.))
-                                    .border_t_1()
-                                    .border_color(design::border_subtle())
-                                    .child(
-                                        div()
-                                            .text_size(px(TYPE_SMALL))
-                                            .font_medium()
-                                            .text_color(muted)
-                                            .child(help_label),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(TYPE_SMALL))
-                                            .line_height(relative(1.5))
-                                            .text_color(muted)
-                                            .child(format!("• {reconnect_help}")),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(TYPE_SMALL))
-                                            .line_height(relative(1.5))
-                                            .text_color(muted)
-                                            .child(format!("• {linux_help}")),
+                                            .text_color(design::blue())
+                                            .child(self.t("device:catalog.browse")),
                                     ),
                             ),
                     )
                     .child(
-                        h_flex()
+                        v_flex()
                             .w_full()
-                            .p(px(12.))
-                            .px(px(16.))
+                            .gap(px(4.))
+                            .pt(px(12.))
                             .border_t_1()
                             .border_color(design::border_subtle())
-                            .bg(design::card())
                             .child(
-                                Button::new("device-chooser-connect")
-                                    .primary()
-                                    .disabled(!can_connect)
-                                    .w_full()
-                                    .min_h(px(44.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(connect_label.clone())
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let Some(path) = this.device_choice.clone() else {
-                                            return;
-                                        };
-                                        this.request_connect_preview(&path, window, cx);
-                                    }))
-                                    .child(connect_label),
+                                div()
+                                    .text_size(px(TYPE_SMALL))
+                                    .font_medium()
+                                    .text_color(muted)
+                                    .child(help_label),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_SMALL))
+                                    .line_height(relative(1.5))
+                                    .text_color(muted)
+                                    .child(format!("• {reconnect_help}")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(TYPE_SMALL))
+                                    .line_height(relative(1.5))
+                                    .text_color(muted)
+                                    .child(format!("• {linux_help}")),
                             ),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .p(px(12.))
+                    .px(px(16.))
+                    .border_t_1()
+                    .border_color(design::border_subtle())
+                    .bg(design::card())
+                    .child(
+                        Button::new("device-chooser-connect")
+                            .primary()
+                            .disabled(!can_connect)
+                            .w_full()
+                            .min_h(px(44.))
+                            .rounded(px(6.))
+                            .accessibility_label(connect_label.clone())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                let Some(path) = this.device_panel.choice.clone() else {
+                                    return;
+                                };
+                                this.request_connect_preview(&path, window, cx);
+                            }))
+                            .child(connect_label),
                     ),
             )
             .into_any_element()
@@ -2869,7 +2911,7 @@ impl GlacierApp {
                     )
                     .child(
                         div().w(px(240.)).flex_none().child(
-                            Select::new(&self.preview_select)
+                            Select::new(&self.device_panel.preview_select)
                                 .accessibility_label(
                                     self.t("device:devProtocolPreview.protocolModelPreview"),
                                 )
@@ -2990,7 +3032,7 @@ impl GlacierApp {
             )
             .child(
                 div().w(px(320.)).flex_none().child(
-                    Select::new(&self.utility_filter_select)
+                    Select::new(&self.device_panel.utility_filter_select)
                         .accessibility_label(self.t("device:deviceView.reconstructionFilter"))
                         .w_full()
                         .h(px(36.))
@@ -3091,7 +3133,9 @@ impl GlacierApp {
                             .child(balance_value),
                     ),
             )
-            .child(Slider::new(&self.device_balance_slider).accessibility_label(balance_title));
+            .child(
+                Slider::new(&self.device_panel.balance_slider).accessibility_label(balance_title),
+            );
 
         let mic_value = self.t("editor:preamp.gain");
         let _ = mic_value;
@@ -3135,7 +3179,7 @@ impl GlacierApp {
                             .child(mic_label),
                     ),
             )
-            .child(Slider::new(&self.device_mic_slider).accessibility_label(mic_title));
+            .child(Slider::new(&self.device_panel.mic_slider).accessibility_label(mic_title));
 
         v_flex()
             .w_full()
@@ -3235,7 +3279,7 @@ impl GlacierApp {
         let foreground = design::text();
         let meta = dac_filter::filter_mode_meta(mode);
         let title = self.t("device:dacFilterVisual.filterResponse");
-        let open = self.filter_response_open;
+        let open = self.device_panel.filter_response_open;
         let summary = Button::new("filter-response-toggle")
             .ghost()
             .w_full()
@@ -3244,8 +3288,8 @@ impl GlacierApp {
             .rounded(px(0.))
             .accessibility_label(title.clone())
             .on_click(cx.listener(|this, _, _, cx| {
-                this.filter_response_open = !this.filter_response_open;
-                this.filter_response_hover = None;
+                this.device_panel.filter_response_open = !this.device_panel.filter_response_open;
+                this.device_panel.filter_response_hover = None;
                 cx.notify();
             }))
             .child(
@@ -3280,7 +3324,7 @@ impl GlacierApp {
         if !open {
             return section;
         }
-        let show_freq = self.filter_response_freq;
+        let show_freq = self.device_panel.filter_response_freq;
         let is_time = !show_freq;
         let mode_name = self.t(meta.name_key);
         let impulse_label = self.t("device:dacFilterVisual.impulse");
@@ -3300,8 +3344,8 @@ impl GlacierApp {
             .accessibility_label(impulse_aria)
             .tooltip(impulse_title)
             .on_click(cx.listener(|this, _, _, cx| {
-                this.filter_response_freq = false;
-                this.filter_response_hover = None;
+                this.device_panel.filter_response_freq = false;
+                this.device_panel.filter_response_hover = None;
                 cx.notify();
             }))
             .child(
@@ -3321,8 +3365,8 @@ impl GlacierApp {
             .accessibility_label(rolloff_aria)
             .tooltip(rolloff_title)
             .on_click(cx.listener(|this, _, _, cx| {
-                this.filter_response_freq = true;
-                this.filter_response_hover = None;
+                this.device_panel.filter_response_freq = true;
+                this.device_panel.filter_response_hover = None;
                 cx.notify();
             }))
             .child(
@@ -3367,7 +3411,7 @@ impl GlacierApp {
         } else {
             dac_filter::FREQ_RANGE_KHZ
         };
-        let hover_info = self.filter_response_hover.map(|fraction| {
+        let hover_info = self.device_panel.filter_response_hover.map(|fraction| {
             let fraction = fraction.clamp(0.0, 1.0);
             let last = curve.len().saturating_sub(1);
             let index = ((fraction * last as f32).round() as usize).min(last);
@@ -3387,7 +3431,7 @@ impl GlacierApp {
             }
         });
         let paint_curve = curve.clone();
-        let hover = self.filter_response_hover;
+        let hover = self.device_panel.filter_response_hover;
         let mono_font = cx.theme().mono_font_family.clone();
         let chart_bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let chart_bounds_paint = chart_bounds.clone();
@@ -3594,14 +3638,14 @@ impl GlacierApp {
                 }
                 let x = (event.position.x - bounds.left()).as_f32();
                 let fraction = ((x - PAD_LEFT) / width).clamp(0.0, 1.0);
-                if this.filter_response_hover != Some(fraction) {
-                    this.filter_response_hover = Some(fraction);
+                if this.device_panel.filter_response_hover != Some(fraction) {
+                    this.device_panel.filter_response_hover = Some(fraction);
                     cx.notify();
                 }
             }))
             .on_hover(cx.listener(|this, hovered: &bool, _window, cx| {
-                if !*hovered && this.filter_response_hover.is_some() {
-                    this.filter_response_hover = None;
+                if !*hovered && this.device_panel.filter_response_hover.is_some() {
+                    this.device_panel.filter_response_hover = None;
                     cx.notify();
                 }
             }));

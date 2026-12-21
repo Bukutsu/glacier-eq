@@ -9,6 +9,7 @@ pub mod android_usb;
 pub mod capabilities;
 pub mod catalog;
 pub mod families;
+pub mod identity;
 pub mod normalization;
 pub mod packet;
 pub mod profile;
@@ -22,6 +23,7 @@ pub use catalog::{get_supported_device, get_supported_device_with_name, SUPPORTE
 pub use families::dawn_pro;
 pub use families::walkplay::DacUtilityState;
 pub use families::walkplay::WalkplayProtocol;
+pub use identity::DeviceIdentity;
 pub(crate) use normalization::validate_peq_for_capabilities;
 pub use normalization::{
     is_default_peq_for_device, normalize_peq_for_capabilities, normalize_peq_for_device,

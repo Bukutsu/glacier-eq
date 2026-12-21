@@ -5,10 +5,10 @@
 //! multi-slot bank workflow used by device writes.
 
 use super::*;
-use crate::eq::format_db;
-use crate::sim_device::normalize_to_caps;
+use glacier_app::sim::normalize_to_caps;
+use glacier_core::eq::graph::format_db;
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn slot_bank_number(&self, slot: u8) -> usize {
         self.selected_sim_device()
             .and_then(|device| {
@@ -21,7 +21,7 @@ impl GlacierApp {
     }
 
     pub(super) fn is_melody_control(&self) -> bool {
-        self.connected
+        self.connection.connected
             && self.selected_sim_device().is_some_and(|device| {
                 device.controls == Some(glacier_core::device::Controls::Melody)
             })
@@ -30,9 +30,9 @@ impl GlacierApp {
     pub(super) fn reset_controls_ui(&mut self) {
         self.controls_ui = ControlsUiState::default();
         self.melody_ui = MelodyUiState::default();
-        self.filter_response_hover = None;
-        self.filter_response_open = false;
-        self.filter_response_freq = false;
+        self.device_panel.filter_response_hover = None;
+        self.device_panel.filter_response_open = false;
+        self.device_panel.filter_response_freq = false;
     }
 
     pub(super) fn melody_editor_name(&self, slot: u8) -> SharedString {
@@ -41,7 +41,7 @@ impl GlacierApp {
     }
 
     pub(super) fn refresh_melody_names(&mut self, cx: &mut Context<Self>) {
-        if !self.connected || !self.is_melody_control() {
+        if !self.connection.connected || !self.is_melody_control() {
             self.melody_ui.names.clear();
             self.melody_ui.names_loaded = false;
             self.melody_ui.names_loading = false;
@@ -63,7 +63,7 @@ impl GlacierApp {
             if self.hardware_busy {
                 return;
             }
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             self.melody_ui.names_loading = true;
             self.melody_ui.names_error = None;
             cx.notify();
@@ -108,7 +108,7 @@ impl GlacierApp {
         }
         let index = self.selected_sim_device_index();
         let names = index
-            .and_then(|index| self.sim_devices.get_mut(index))
+            .and_then(|index| self.device_panel.sim_devices.get_mut(index))
             .map(|device| {
                 let mut selected = BTreeMap::new();
                 for slot in &slots {
@@ -218,10 +218,10 @@ impl GlacierApp {
         self.melody_ui.error = None;
         self.melody_ui.switching = true;
         self.melody_ui.bank = None;
-        self.last_pushed_peq = None;
+        self.device_panel.last_pushed_peq = None;
         let is_melody = device.controls == Some(glacier_core::device::Controls::Melody);
-        let generation = self.connection_generation;
-        let expected_revision = self.editor_revision;
+        let generation = self.connection.generation;
+        let expected_revision = self.document.revision;
         if self.selected_real_device_index().is_some() {
             let Some(identity) = self.selected_real_identity() else {
                 self.melody_ui.switching = false;
@@ -261,6 +261,7 @@ impl GlacierApp {
         };
         let result = (|| -> Result<(PEQData, Vec<String>), String> {
             let device = self
+                .device_panel
                 .sim_devices
                 .get_mut(index)
                 .ok_or_else(|| "Simulated device is no longer available".to_string())?;
@@ -301,9 +302,9 @@ impl GlacierApp {
         let current = if let Some(identity) = identity {
             self.is_current_real(identity, generation)
         } else {
-            self.connected
-                && self.connection_generation == generation
-                && self.selected_device.as_deref() == Some(path)
+            self.connection.connected
+                && self.connection.generation == generation
+                && self.device_panel.selected_device.as_deref() == Some(path)
         };
         if !current {
             return;
@@ -311,26 +312,27 @@ impl GlacierApp {
         self.melody_ui.switching = false;
         match result {
             Ok((raw, warnings)) => {
-                if self.editor_revision != expected_revision {
+                if self.document.revision != expected_revision {
                     self.melody_ui.bank = None;
-                    self.last_pushed_peq = None;
+                    self.device_panel.last_pushed_peq = None;
                     cx.notify();
                     return;
                 }
                 let caps = self.active_caps();
                 let normalized = normalize_to_caps(raw, &caps);
                 self.push_undo_snapshot();
-                self.peq = normalized.clone();
-                self.editor_clean_peq = normalized.clone();
-                self.last_pushed_peq = Some(normalized);
-                self.selected_preset = self.melody_editor_name(slot).to_string();
-                self.active_band = self
+                self.document.peq = normalized.clone();
+                self.document.clean_peq = normalized.clone();
+                self.device_panel.last_pushed_peq = Some(normalized);
+                self.profiles_panel.selected_preset = self.melody_editor_name(slot).to_string();
+                self.document.active_band = self
+                    .document
                     .peq
                     .filters
                     .iter()
                     .position(|filter| filter.enabled)
                     .unwrap_or(0);
-                self.save_as_open = false;
+                self.profiles_panel.save_as_open = false;
                 self.clear_profile_inputs(window, cx);
                 self.drag = None;
                 self.input_edit = None;
@@ -343,7 +345,7 @@ impl GlacierApp {
                     self.melody_ui.preset = Some(slot);
                 }
                 self.melody_ui.error = None;
-                self.live_apply_diverged = false;
+                self.live_apply.diverged = false;
                 self.schedule_live_apply(cx);
                 if !warnings.is_empty() {
                     crate::diagnostics::record(
@@ -389,13 +391,14 @@ impl GlacierApp {
         let is_melody = self.is_melody_control();
         let number = self.slot_bank_number(slot).to_string();
         let count = self
+            .document
             .peq
             .filters
             .iter()
             .filter(|filter| filter.enabled)
             .count()
             .to_string();
-        let preamp = format_db(self.peq.global_gain);
+        let preamp = format_db(self.document.peq.global_gain);
         let title = self.tr_args("device:pushEq.writeMelodyBankTitle", &[("bank", &number)]);
         let message = self.translator.text(
             if count == "1" {
@@ -424,7 +427,7 @@ impl GlacierApp {
     }
 
     pub(super) fn request_melody_preset(&mut self, preset: i32, cx: &mut Context<Self>) {
-        if !self.connected || self.hardware_busy || self.draft_pending() {
+        if !self.connection.connected || self.hardware_busy || self.draft_pending() {
             return;
         }
         if self.melody_experimental() && self.melody_ui.bank.is_some() && self.unsaved_on_dac() {
@@ -449,14 +452,14 @@ impl GlacierApp {
     }
 
     pub(super) fn perform_melody_preset(&mut self, preset: i32, cx: &mut Context<Self>) {
-        if !self.connected || self.hardware_busy || self.draft_pending() {
+        if !self.connection.connected || self.hardware_busy || self.draft_pending() {
             return;
         }
         self.pause_live_apply_for_operation();
         self.melody_ui.bank = None;
         self.melody_ui.switching = false;
         self.melody_ui.error = None;
-        self.last_pushed_peq = None;
+        self.device_panel.last_pushed_peq = None;
         let Some(device) = self.selected_sim_device().cloned() else {
             return;
         };
@@ -464,7 +467,7 @@ impl GlacierApp {
             let Some(identity) = self.selected_real_identity() else {
                 return;
             };
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             let identity_for_done = identity.clone();
             let _ = self.spawn_hardware_task(
                 cx,
@@ -506,7 +509,7 @@ impl GlacierApp {
         let Some(index) = self.selected_sim_device_index() else {
             return;
         };
-        if let Some(device) = self.sim_devices.get_mut(index) {
+        if let Some(device) = self.device_panel.sim_devices.get_mut(index) {
             match device.melody_preset(Some(preset)) {
                 Ok(actual) => {
                     self.melody_ui.preset = Some(actual as u8);
@@ -540,7 +543,7 @@ impl GlacierApp {
         if slots.len() <= 1 {
             return;
         }
-        let Some(path) = self.selected_device.clone() else {
+        let Some(path) = self.device_panel.selected_device.clone() else {
             return;
         };
         let is_melody = device.controls == Some(glacier_core::device::Controls::Melody);
@@ -563,6 +566,28 @@ impl GlacierApp {
             self.refresh_melody_names(cx);
         }
         self.sync_bank_chooser_select(window, cx);
+        let title = self.t("device:melodySave.title");
+        let weak = cx.entity().downgrade();
+        let weak_for_close = weak.clone();
+        {
+            let app = cx.borrow_mut();
+            window.open_dialog(app, move |dialog, _, cx| {
+                let body = weak
+                    .update(cx, |this, cx| this.render_bank_chooser_body(cx))
+                    .unwrap_or_else(|_| div().into_any_element());
+                let weak_close = weak_for_close.clone();
+                dialog
+                    .title(title.clone())
+                    .centered()
+                    .w(px(460.))
+                    .child(body)
+                    .on_close(move |_, _, cx| {
+                        let _ = weak_close.update(cx, |this, cx| {
+                            this.close_bank_chooser(cx);
+                        });
+                    })
+            });
+        }
         cx.notify();
     }
 
@@ -570,6 +595,13 @@ impl GlacierApp {
         if self.melody_ui.chooser.take().is_some() {
             self.schedule_live_apply(cx);
             cx.notify();
+        }
+    }
+
+    pub(super) fn cancel_bank_chooser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.melody_ui.chooser.is_some() {
+            window.close_dialog(cx.borrow_mut());
+            self.close_bank_chooser(cx);
         }
     }
 
@@ -637,6 +669,7 @@ impl GlacierApp {
         let Some(chooser) = self.melody_ui.chooser.take() else {
             return;
         };
+        window.close_dialog(cx.borrow_mut());
         self.apply_push_to_bank(
             chooser.peq,
             chooser.selected_slot,
@@ -664,15 +697,51 @@ impl GlacierApp {
         self.melody_rename_input.update(cx, |input, cx| {
             input.set_value(current, window, cx);
         });
+        let number = self.slot_bank_number(slot).to_string();
+        let title = self.tr_args("device:melodyBanks.renameLabel", &[("number", &number)]);
+        let weak = cx.entity().downgrade();
+        let weak_for_close = weak.clone();
+        {
+            let app = cx.borrow_mut();
+            window.open_dialog(app, move |dialog, _, cx| {
+                let (busy, body) = weak
+                    .update(cx, |this, cx| {
+                        (
+                            this.melody_ui.rename_busy,
+                            this.render_melody_rename_body(cx),
+                        )
+                    })
+                    .unwrap_or_else(|_| (false, div().into_any_element()));
+                let weak_close = weak_for_close.clone();
+                dialog
+                    .title(title.clone())
+                    .centered()
+                    .w(px(420.))
+                    .close_button(!busy)
+                    .overlay_closable(!busy)
+                    .keyboard(!busy)
+                    .child(body)
+                    .on_close(move |_, _, cx| {
+                        let _ = weak_close.update(cx, |this, cx| {
+                            if !this.melody_ui.rename_busy {
+                                this.melody_ui.rename_slot = None;
+                                this.melody_ui.rename_error = None;
+                                cx.notify();
+                            }
+                        });
+                    })
+            });
+        }
         cx.notify();
     }
 
-    pub(super) fn close_melody_rename(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_melody_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.melody_ui.rename_busy {
             return;
         }
         if self.melody_ui.rename_slot.take().is_some() {
             self.melody_ui.rename_error = None;
+            window.close_dialog(cx.borrow_mut());
             cx.notify();
         }
     }
@@ -700,7 +769,7 @@ impl GlacierApp {
                 self.melody_ui.rename_busy = false;
                 return;
             };
-            let generation = self.connection_generation;
+            let generation = self.connection.generation;
             let identity_for_done = identity.clone();
             let name_for_done = name.clone();
             let started =
@@ -725,7 +794,7 @@ impl GlacierApp {
             self.melody_ui.rename_busy = false;
             return;
         };
-        let result = self.sim_devices.get_mut(index).map_or_else(
+        let result = self.device_panel.sim_devices.get_mut(index).map_or_else(
             || Err("Simulated device is no longer available".to_string()),
             |device| device.melody_name(slot, Some(name.clone())),
         );
@@ -737,6 +806,7 @@ impl GlacierApp {
                 self.melody_ui.names_loaded = true;
                 self.melody_ui.rename_slot = None;
                 self.melody_ui.rename_error = None;
+                window.close_dialog(cx.borrow_mut());
                 self.sync_bank_chooser_select(window, cx);
             }
             Err(error) => {
@@ -761,6 +831,7 @@ impl GlacierApp {
                 self.melody_ui.names_loaded = true;
                 self.melody_ui.rename_slot = None;
                 self.melody_ui.rename_error = None;
+                window.close_dialog(cx.borrow_mut());
                 self.sync_bank_chooser_select(window, cx);
             }
             Err(error) => {
@@ -1071,15 +1142,12 @@ impl GlacierApp {
         Some(section)
     }
 
-    pub(super) fn render_melody_rename_modal(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_melody_rename_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(slot) = self.melody_ui.rename_slot else {
             return div().into_any_element();
         };
         let muted = design::muted();
         let foreground = design::text();
-        let number = self.slot_bank_number(slot).to_string();
-        let title = self.tr_args("device:melodyBanks.renameLabel", &[("number", &number)]);
-        let close_label = self.tr_args("shell:actions.close", &[("title", &title)]);
         let busy = self.melody_ui.rename_busy;
         let name = self.melody_rename_input.read(cx).value().to_string();
         let valid = !name.is_empty()
@@ -1165,8 +1233,8 @@ impl GlacierApp {
                         .px(px(12.))
                         .rounded(px(6.))
                         .accessibility_label(cancel_label.clone())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.close_melody_rename(cx);
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.close_melody_rename(window, cx);
                         }))
                         .child(cancel_label),
                 )
@@ -1185,90 +1253,15 @@ impl GlacierApp {
                 ),
         );
 
-        div()
-            .id("melody-rename-backdrop")
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000073))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.close_melody_rename(cx)),
-            )
-            .child(
-                v_flex()
-                    .focus_trap("melody-rename-modal", &self.melody_rename_focus)
-                    .role(Role::Dialog)
-                    .aria_label(title.clone())
-                    .w(px(420.))
-                    .max_w(px(420.))
-                    .max_h(relative(0.85))
-                    .overflow_hidden()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(design::border())
-                    .bg(design::popover())
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(16.))
-                            .pt(px(20.))
-                            .pb(px(12.))
-                            .px(px(24.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_BODY))
-                                    .font_semibold()
-                                    .text_color(foreground)
-                                    .child(title),
-                            )
-                            .child(
-                                Button::new("melody-rename-close")
-                                    .ghost()
-                                    .disabled(busy)
-                                    .h(px(36.))
-                                    .w(px(36.))
-                                    .p(px(0.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(close_label)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.close_melody_rename(cx);
-                                    }))
-                                    .child(
-                                        Icon::new(AssetIcon::X)
-                                            .with_size(px(16.))
-                                            .text_color(muted),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        design::v_scroll("melody-rename-scroll")
-                            .flex_1()
-                            .min_h(px(0.))
-                            .child(body),
-                    ),
-            )
-            .into_any_element()
+        body.into_any_element()
     }
 
-    pub(super) fn render_bank_chooser_modal(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_bank_chooser_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(chooser) = self.melody_ui.chooser.as_ref() else {
             return div().into_any_element();
         };
         let muted = design::muted();
         let foreground = design::text();
-        let title = self.t("device:melodySave.title");
-        let close_label = self.tr_args("shell:actions.close", &[("title", &title)]);
         let count = chooser
             .peq
             .filters
@@ -1394,8 +1387,8 @@ impl GlacierApp {
                         .px(px(12.))
                         .rounded(px(6.))
                         .accessibility_label(cancel_label.clone())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.close_bank_chooser(cx);
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.cancel_bank_chooser(window, cx);
                         }))
                         .child(cancel_label),
                 )
@@ -1414,78 +1407,6 @@ impl GlacierApp {
                 ),
         );
 
-        div()
-            .id("bank-chooser-backdrop")
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000073))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.close_bank_chooser(cx)),
-            )
-            .child(
-                v_flex()
-                    .focus_trap("bank-chooser-modal", &self.bank_chooser_focus)
-                    .role(Role::Dialog)
-                    .aria_label(title.clone())
-                    .w(px(460.))
-                    .max_w(px(460.))
-                    .max_h(relative(0.85))
-                    .overflow_hidden()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(design::border())
-                    .bg(design::popover())
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(16.))
-                            .pt(px(20.))
-                            .pb(px(12.))
-                            .px(px(24.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_BODY))
-                                    .font_semibold()
-                                    .text_color(foreground)
-                                    .child(title),
-                            )
-                            .child(
-                                Button::new("bank-chooser-close")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .w(px(36.))
-                                    .p(px(0.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(close_label)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.close_bank_chooser(cx);
-                                    }))
-                                    .child(
-                                        Icon::new(AssetIcon::X)
-                                            .with_size(px(16.))
-                                            .text_color(muted),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        design::v_scroll("bank-chooser-scroll")
-                            .flex_1()
-                            .min_h(px(0.))
-                            .child(body),
-                    ),
-            )
-            .into_any_element()
+        body.into_any_element()
     }
 }

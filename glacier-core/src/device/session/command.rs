@@ -5,7 +5,7 @@
 //! ordering, validation, verification and rollback; adapters only move bytes.
 
 use super::{DeviceIo, DeviceSession};
-use crate::device::DacUtilityState;
+use crate::device::{Controls, DacUtilityState};
 use crate::eq::PEQData;
 use serde::{Deserialize, Serialize};
 
@@ -190,7 +190,17 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
             UserEqBank { slot } => DeviceOutcome::Control(Some(self.set_user_eq_bank(slot).await?)),
             Firmware => DeviceOutcome::Firmware(self.firmware_version().await?),
             UtilityStatus => DeviceOutcome::Utility(self.utility_status().await?),
-            ResetControls => DeviceOutcome::Utility(self.reset_controls().await?),
+            ResetControls => {
+                // Cayin has no reset-controls command; its reset is
+                // utility-scoped, so reset first and then read the
+                // utility state back.
+                if self.profile.controls == Some(Controls::Cayin) {
+                    self.cayin_reset_controls().await?;
+                    DeviceOutcome::Utility(self.utility_status().await?)
+                } else {
+                    DeviceOutcome::Utility(self.reset_controls().await?)
+                }
+            }
             FilterMode { mode } => DeviceOutcome::Utility(self.set_filter_mode(&mode).await?),
             AmpMode { class_ab } => DeviceOutcome::Utility(self.set_amp_mode(class_ab).await?),
             GainMode { high } => DeviceOutcome::Utility(self.set_gain_mode(high).await?),

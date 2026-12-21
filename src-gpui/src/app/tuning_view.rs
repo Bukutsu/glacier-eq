@@ -10,47 +10,47 @@ use super::*;
 const BUILTIN_TARGET_SOURCES: [(&str, &str); 11] = [
     (
         "∆ Harman MoA 2025",
-        include_str!("../../target_references/∆ Harman MoA 2025.txt"),
+        include_str!("../../../data/targets/∆ Harman MoA 2025.txt"),
     ),
     (
         "Diffuse Field",
-        include_str!("../../target_references/Diffuse Field.txt"),
+        include_str!("../../../data/targets/Diffuse Field.txt"),
     ),
     (
         "Harman IE 2019",
-        include_str!("../../target_references/Harman IE 2019.txt"),
+        include_str!("../../../data/targets/Harman IE 2019.txt"),
     ),
     (
         "Harman OE 2018",
-        include_str!("../../target_references/Harman OE 2018.txt"),
+        include_str!("../../../data/targets/Harman OE 2018.txt"),
     ),
     (
         "HiFiEndgame",
-        include_str!("../../target_references/HiFiEndgame.txt"),
+        include_str!("../../../data/targets/HiFiEndgame.txt"),
     ),
     (
         "HiFiEndgame MKII",
-        include_str!("../../target_references/HiFiEndgame MKII.txt"),
+        include_str!("../../../data/targets/HiFiEndgame MKII.txt"),
     ),
     (
         "HiFiEndgame MKIII",
-        include_str!("../../target_references/HiFiEndgame MKIII.txt"),
+        include_str!("../../../data/targets/HiFiEndgame MKIII.txt"),
     ),
     (
         "IEF Preference 2025",
-        include_str!("../../target_references/IEF Preference 2025.txt"),
+        include_str!("../../../data/targets/IEF Preference 2025.txt"),
     ),
     (
         "PEQdB Diamond",
-        include_str!("../../target_references/PEQdB Diamond.txt"),
+        include_str!("../../../data/targets/PEQdB Diamond.txt"),
     ),
     (
         "PEQdB Diamond β",
-        include_str!("../../target_references/PEQdB Diamond β.txt"),
+        include_str!("../../../data/targets/PEQdB Diamond β.txt"),
     ),
     (
         "PEQdB Ultra",
-        include_str!("../../target_references/PEQdB Ultra.txt"),
+        include_str!("../../../data/targets/PEQdB Ultra.txt"),
     ),
 ];
 
@@ -326,7 +326,7 @@ fn legend_item(color: Hsla, dashed: bool, label: SharedString) -> Div {
         )
 }
 
-impl GlacierApp {
+impl GlacierShell {
     /// Resolve the immutable AutoEQ target for the connected device
     /// (capabilities + protocol), falling back to desktop caps + UNKNOWN
     /// protocol offline. Mirrors the desktop command's match_target_for_connected.
@@ -338,7 +338,7 @@ impl GlacierApp {
     ) {
         // Only a connected device shapes the fit; a merely enumerated
         // selection keeps desktop defaults (desktop match_target_for_connected).
-        if self.connected {
+        if self.connection.connected {
             let identity = self.selected_real_identity().map(|identity| {
                 (
                     identity.vendor_id,
@@ -376,21 +376,22 @@ impl GlacierApp {
     pub(super) fn apply_tuning_caps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let caps = self.active_caps();
         let mut changed = false;
-        if caps.num_bands > 0 && self.tuning_bands > caps.num_bands {
-            self.tuning_bands = caps.num_bands;
-            let value = self.tuning_bands.to_string();
-            self.tuning_bands_input
+        if caps.num_bands > 0 && self.tuning.bands > caps.num_bands {
+            self.tuning.bands = caps.num_bands;
+            let value = self.tuning.bands.to_string();
+            self.tuning
+                .bands_input
                 .update(cx, |input, cx| input.set_value(value, window, cx));
             changed = true;
         }
-        if caps.dsp_sample_rate > 0.0 && (self.tuning_fs as f64 - caps.dsp_sample_rate).abs() > 0.5
+        if caps.dsp_sample_rate > 0.0 && (self.tuning.fs as f64 - caps.dsp_sample_rate).abs() > 0.5
         {
-            self.tuning_fs = caps.dsp_sample_rate as usize;
+            self.tuning.fs = caps.dsp_sample_rate as usize;
             changed = true;
-            let rate = self.tuning_fs;
+            let rate = self.tuning.fs;
             let items = fs_select_items(&self.translator, rate);
             let label = fs_label(rate, &self.translator);
-            self.tuning_fs_select.update(cx, |select, cx| {
+            self.tuning.fs_select.update(cx, |select, cx| {
                 select.set_items(items, window, cx);
                 select.set_selected_value(&label, window, cx);
             });
@@ -401,35 +402,38 @@ impl GlacierApp {
     }
 
     fn tuning_target(&self) -> Option<&TraceData> {
-        self.builtin_targets
+        self.traces
+            .builtin_targets
             .iter()
-            .find(|target| target.id == self.tuning_target_id)
-            .or_else(|| self.builtin_targets.first())
+            .find(|target| target.id == self.tuning.target_id)
+            .or_else(|| self.traces.builtin_targets.first())
     }
 
     fn tuning_measurement(&self) -> Option<&TraceData> {
-        let id = self.tuning_measurement_id.as_deref()?;
-        self.tuning_measurements
+        let id = self.tuning.measurement_id.as_deref()?;
+        self.traces
+            .measurements
             .iter()
             .find(|measurement| measurement.id == id)
-            .or_else(|| self.tuning_measurements.first())
+            .or_else(|| self.traces.measurements.first())
     }
 
     pub(super) fn tuning_reference_measurement(&self) -> Option<&TraceData> {
-        let id = self.tuning_reference_measurement_id.as_ref()?;
-        if Some(id.as_str()) == self.tuning_measurement_id.as_deref() {
+        let id = self.tuning.reference_measurement_id.as_ref()?;
+        if Some(id.as_str()) == self.tuning.measurement_id.as_deref() {
             return None;
         }
-        self.tuning_measurements
+        self.traces
+            .measurements
             .iter()
             .find(|measurement| &measurement.id == id)
     }
 
     pub(super) fn tuning_reference_options(&self) -> Vec<(bool, String, SharedString)> {
         reference_options_for(
-            &self.builtin_targets,
-            &self.tuning_measurements,
-            self.tuning_measurement_id.as_deref(),
+            &self.traces.builtin_targets,
+            &self.traces.measurements,
+            self.tuning.measurement_id.as_deref(),
             &self.translator,
         )
     }
@@ -447,7 +451,7 @@ impl GlacierApp {
         }
         options
             .iter()
-            .find(|(is_measurement, id, _)| !*is_measurement && id == &self.tuning_target_id)
+            .find(|(is_measurement, id, _)| !*is_measurement && id == &self.tuning.target_id)
             .map(|(_, _, label)| label.clone())
             .unwrap_or_default()
     }
@@ -456,7 +460,7 @@ impl GlacierApp {
         let options = self.tuning_reference_options();
         let items: Vec<SharedString> = options.iter().map(|(_, _, label)| label.clone()).collect();
         let selected = self.tuning_reference_label(&options);
-        self.tuning_target_select.update(cx, |select, cx| {
+        self.tuning.target_select.update(cx, |select, cx| {
             select.set_items(items, window, cx);
             if !selected.is_empty() {
                 select.set_selected_value(&selected, window, cx);
@@ -465,19 +469,19 @@ impl GlacierApp {
     }
 
     pub(super) fn invalidate_tuning_request(&mut self) {
-        self.tuning_request_seq = self.tuning_request_seq.wrapping_add(1);
+        self.tuning.request_seq = self.tuning.request_seq.wrapping_add(1);
     }
 
     fn step_tuning_bands(&mut self, direction: i8, window: &mut Window, cx: &mut Context<Self>) {
         let max_bands = self.active_caps().num_bands.max(1) as i32;
-        let next = (self.tuning_bands as i32 + i32::from(direction)).clamp(1, max_bands) as usize;
-        if next == self.tuning_bands {
+        let next = (self.tuning.bands as i32 + i32::from(direction)).clamp(1, max_bands) as usize;
+        if next == self.tuning.bands {
             return;
         }
-        self.tuning_bands = next;
+        self.tuning.bands = next;
         self.invalidate_tuning_request();
         let value = next.to_string();
-        self.tuning_bands_input.update(cx, |input, cx| {
+        self.tuning.bands_input.update(cx, |input, cx| {
             input.set_value(value, window, cx);
         });
         cx.notify();
@@ -516,7 +520,7 @@ impl GlacierApp {
             let parsed = cx
                 .background_executor()
                 .spawn(async move {
-                    let content = crate::textfile::read_import_file(&path)?;
+                    let content = glacier_platform::files::read_import_file(&path)?;
                     let raw_points: Vec<(f64, f64)> = parse_curve_text(&content)?;
                     crate::traces_persist::validate_import_points(&raw_points)
                 })
@@ -529,7 +533,7 @@ impl GlacierApp {
                             "library:addTraceModal.couldNotImportFile",
                             &[("error", &error)],
                         );
-                        this.tuning_error = Some(message.to_string());
+                        this.tuning.error = Some(message.to_string());
                         this.show_toast(message, ToastKind::Error, cx);
                     });
                     return;
@@ -537,9 +541,10 @@ impl GlacierApp {
             };
             let _ = this.update_in(cx, |this, window, cx| {
                 let custom_count = this
+                    .traces
                     .builtin_targets
                     .iter()
-                    .filter(|target| !this.builtin_target_ids.contains(&target.id))
+                    .filter(|target| !this.traces.builtin_target_ids.contains(&target.id))
                     .count();
                 if custom_count >= crate::traces_persist::TRACE_LIBRARY_LIMIT {
                     let limit = crate::traces_persist::TRACE_LIBRARY_LIMIT.to_string();
@@ -549,14 +554,14 @@ impl GlacierApp {
                     return;
                 }
                 let id = this.fresh_target_id();
-                this.builtin_targets.push(TraceData {
+                this.traces.builtin_targets.push(TraceData {
                     id: id.clone(),
                     name: name.clone(),
                     points,
                 });
-                this.tuning_target_id = id.clone();
-                this.tuning_reference_measurement_id = None;
-                this.active_target_ids = vec![id];
+                this.tuning.target_id = id.clone();
+                this.tuning.reference_measurement_id = None;
+                this.traces.active_target_ids = vec![id];
                 this.sync_tuning_target_select(window, cx);
                 this.persist_traces_or_toast(cx);
                 cx.notify();
@@ -566,7 +571,7 @@ impl GlacierApp {
     }
 
     pub(super) fn request_generate_autoeq(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.draft_pending() || self.tuning_optimizing {
+        if self.draft_pending() || self.tuning.optimizing {
             return;
         }
         if self.is_dirty() {
@@ -587,7 +592,7 @@ impl GlacierApp {
     }
 
     pub(super) fn generate_autoeq(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.draft_pending() || self.tuning_optimizing {
+        if self.draft_pending() || self.tuning.optimizing {
             return;
         }
         let Some(measurement) = self.tuning_measurement().cloned() else {
@@ -622,22 +627,22 @@ impl GlacierApp {
             .map(|&(freq, db)| (freq as f64, db as f64))
             .collect();
         let (caps, protocol) = self.autoeq_target();
-        let expected_revision = self.editor_revision;
-        let expected_generation = self.connection_generation;
-        let request_seq = self.tuning_request_seq;
+        let expected_revision = self.document.revision;
+        let expected_generation = self.connection.generation;
+        let request_seq = self.tuning.request_seq;
         let caps_for_task = caps.clone();
-        let bands = self.tuning_bands;
-        let steps = self.tuning_steps;
-        let smooth = self.tuning_smooth.clone();
+        let bands = self.tuning.bands;
+        let steps = self.tuning.steps;
+        let smooth = self.tuning.smooth.clone();
         let smooth_for_task = smooth.clone();
-        let fs = self.tuning_fs;
-        let measurement_id = self.tuning_measurement_id.clone();
-        let target_id = self.tuning_target_id.clone();
+        let fs = self.tuning.fs;
+        let measurement_id = self.tuning.measurement_id.clone();
+        let target_id = self.tuning.target_id.clone();
         let measurement_name = measurement.name.clone();
-        let reference_measurement_id = self.tuning_reference_measurement_id.clone();
-        self.tuning_error = None;
-        self.tuning_warnings.clear();
-        self.tuning_optimizing = true;
+        let reference_measurement_id = self.tuning.reference_measurement_id.clone();
+        self.tuning.error = None;
+        self.tuning.warnings.clear();
+        self.tuning.optimizing = true;
         cx.notify();
         self.run_background_task(
             window,
@@ -658,20 +663,20 @@ impl GlacierApp {
                 })
             },
             move |this, result, window, cx| {
-                this.tuning_optimizing = false;
-                if this.tuning_request_seq != request_seq
-                    || this.tuning_measurement_id != measurement_id
-                    || this.tuning_reference_measurement_id != reference_measurement_id
-                    || this.tuning_target_id != target_id
-                    || this.tuning_bands != bands
-                    || this.tuning_steps != steps
-                    || this.tuning_smooth != smooth
-                    || this.tuning_fs != fs
-                    || this.editor_revision != expected_revision
-                    || this.connection_generation != expected_generation
+                this.tuning.optimizing = false;
+                if this.tuning.request_seq != request_seq
+                    || this.tuning.measurement_id != measurement_id
+                    || this.tuning.reference_measurement_id != reference_measurement_id
+                    || this.tuning.target_id != target_id
+                    || this.tuning.bands != bands
+                    || this.tuning.steps != steps
+                    || this.tuning.smooth != smooth
+                    || this.tuning.fs != fs
+                    || this.document.revision != expected_revision
+                    || this.connection.generation != expected_generation
                 {
                     let message = this.t("library:autoEq.inputsChanged");
-                    this.tuning_error = Some(message.to_string());
+                    this.tuning.error = Some(message.to_string());
                     this.show_toast(message, ToastKind::Error, cx);
                     return;
                 }
@@ -679,25 +684,26 @@ impl GlacierApp {
                     Ok((peq, warnings)) => {
                         let normalized = this.normalize_active_peq(&peq);
                         let warning_count = warnings.len();
-                        this.tuning_warnings = warnings;
+                        this.tuning.warnings = warnings;
                         this.push_undo_snapshot();
-                        this.peq = normalized;
+                        this.document.peq = normalized;
                         let clean_name = |name: &str| {
                             let without_parens = name.split(" (").next().unwrap_or(name).trim();
                             without_parens.to_string()
                         };
-                        this.selected_preset = format!(
+                        this.profiles_panel.selected_preset = format!(
                             "{} @ {}",
                             clean_name(&measurement_name),
                             clean_name(&target_name)
                         );
-                        this.active_band = this
+                        this.document.active_band = this
+                            .document
                             .peq
                             .filters
                             .iter()
                             .position(|filter| filter.enabled)
                             .unwrap_or(0);
-                        this.save_as_open = false;
+                        this.profiles_panel.save_as_open = false;
                         this.drag = None;
                         this.input_edit = None;
                         this.slider_gesture = None;
@@ -723,7 +729,7 @@ impl GlacierApp {
                         );
                         let message =
                             this.tr_args("library:autoEq.couldNotGenerateEQ", &[("error", &error)]);
-                        this.tuning_error = Some(message.to_string());
+                        this.tuning.error = Some(message.to_string());
                         this.show_toast(message, ToastKind::Error, cx);
                     }
                 }
@@ -878,9 +884,9 @@ impl GlacierApp {
             .min_w(px(0.))
             .child(legend_target)
             .child(legend_eq);
-        let peq = self.peq.clone();
-        let curve = self.curve.clone();
-        let band_curves = self.band_curves.clone();
+        let peq = self.document.peq.clone();
+        let curve = self.document.curve.clone();
+        let band_curves = self.document.band_curves.clone();
         let mono_font = cx.theme().mono_font_family.clone();
         let graph_bounds = self.graph_bounds.clone();
         let canvas = canvas(
@@ -934,7 +940,7 @@ impl GlacierApp {
                     .child(self.graph_hover_chip(cx)),
             );
         // Painted after the canvas so the popover sits above the graph.
-        if self.curves_popover_open {
+        if self.curves_popover.open {
             card = card.child(self.render_curves_popup(cx, px(60.), px(16.)));
         }
         card
@@ -981,7 +987,7 @@ impl GlacierApp {
                 .child(
                     Button::new("tuning-add-measurement")
                         .ghost()
-                        .disabled(self.tuning_optimizing)
+                        .disabled(self.tuning.optimizing)
                         .min_h(px(28.))
                         .h(px(28.))
                         .px(px(8.))
@@ -1009,12 +1015,12 @@ impl GlacierApp {
                         ),
                 ),
         );
-        let measurement_field = if !self.tuning_measurements.is_empty() {
+        let measurement_field = if !self.traces.measurements.is_empty() {
             let aria = self.t("library:tuningPanel.measurement");
             measurement_field.child(tuning_select(
-                &self.tuning_measurement_select,
+                &self.tuning.measurement_select,
                 aria,
-                self.tuning_optimizing,
+                self.tuning.optimizing,
             ))
         } else {
             measurement_field.child(
@@ -1048,7 +1054,7 @@ impl GlacierApp {
                     .child(
                         Button::new("tuning-import-target")
                             .ghost()
-                            .disabled(self.tuning_optimizing)
+                            .disabled(self.tuning.optimizing)
                             .min_h(px(28.))
                             .h(px(28.))
                             .px(px(8.))
@@ -1077,9 +1083,9 @@ impl GlacierApp {
                     ),
             )
             .child(tuning_select(
-                &self.tuning_target_select,
+                &self.tuning.target_select,
                 self.t("library:tuningPanel.targetCurve"),
-                self.tuning_optimizing,
+                self.tuning.optimizing,
             ));
 
         let bands_label = self.t("library:tuningPanel.filterBands");
@@ -1111,9 +1117,9 @@ impl GlacierApp {
                             .child(band_limit),
                     ),
             );
-        let step_minus_disabled = self.tuning_bands <= 1 || self.tuning_optimizing;
+        let step_minus_disabled = self.tuning.bands <= 1 || self.tuning.optimizing;
         let step_plus_disabled =
-            self.tuning_bands >= self.active_caps().num_bands.max(1) || self.tuning_optimizing;
+            self.tuning.bands >= self.active_caps().num_bands.max(1) || self.tuning.optimizing;
         let stepper = h_flex()
             .h(px(36.))
             .w(px(112.))
@@ -1148,8 +1154,8 @@ impl GlacierApp {
                     ),
             )
             .child(
-                Input::new(&self.tuning_bands_input)
-                    .disabled(self.tuning_optimizing)
+                Input::new(&self.tuning.bands_input)
+                    .disabled(self.tuning.optimizing)
                     .aria_label(bands_label.clone())
                     .appearance(false)
                     .bordered(false)
@@ -1191,7 +1197,7 @@ impl GlacierApp {
             .gap(px(8.))
             .child(bands_heading.child(stepper));
         let mut bands_section = bands_section;
-        if self.tuning_bands <= 5 {
+        if self.tuning.bands <= 5 {
             bands_section = bands_section.child(
                 div()
                     .text_size(px(TYPE_SMALL))
@@ -1214,7 +1220,7 @@ impl GlacierApp {
             .rounded(px(6.))
             .accessibility_label(advanced_label.clone())
             .on_click(cx.listener(|this, _, _, cx| {
-                this.tuning_advanced_open = !this.tuning_advanced_open;
+                this.tuning.advanced_open = !this.tuning.advanced_open;
                 cx.notify();
             }))
             .child(
@@ -1231,7 +1237,7 @@ impl GlacierApp {
                             .child(advanced_label),
                     )
                     .child(
-                        Icon::new(if self.tuning_advanced_open {
+                        Icon::new(if self.tuning.advanced_open {
                             AssetIcon::ChevronUp
                         } else {
                             AssetIcon::ChevronDown
@@ -1245,7 +1251,7 @@ impl GlacierApp {
             .flex_col()
             .gap(px(8.))
             .child(advanced_button);
-        if self.tuning_advanced_open {
+        if self.tuning.advanced_open {
             let smooth_label = self.t("library:tuningPanel.trebleSmoothing");
             let steps_label = self.t("library:tuningPanel.optimizerSteps");
             let fs_label = self.t("library:tuningPanel.sampleRate");
@@ -1269,9 +1275,9 @@ impl GlacierApp {
                                     .child(smooth_label.clone()),
                             )
                             .child(tuning_select(
-                                &self.tuning_smooth_select,
+                                &self.tuning.smooth_select,
                                 smooth_label,
-                                self.tuning_optimizing,
+                                self.tuning.optimizing,
                             )),
                     )
                     .child(
@@ -1288,9 +1294,9 @@ impl GlacierApp {
                                     .child(steps_label.clone()),
                             )
                             .child(tuning_select(
-                                &self.tuning_steps_select,
+                                &self.tuning.steps_select,
                                 steps_label,
-                                self.tuning_optimizing,
+                                self.tuning.optimizing,
                             ))
                             .child(
                                 div()
@@ -1314,9 +1320,9 @@ impl GlacierApp {
                                     .child(fs_label.clone()),
                             )
                             .child(tuning_select(
-                                &self.tuning_fs_select,
+                                &self.tuning.fs_select,
                                 fs_label,
-                                self.tuning_optimizing,
+                                self.tuning.optimizing,
                             ))
                             .child(
                                 div()
@@ -1331,8 +1337,8 @@ impl GlacierApp {
 
         let can_generate = self.tuning_measurement().is_some()
             && self.tuning_target().is_some()
-            && !self.tuning_optimizing;
-        let generate_label = if self.tuning_optimizing {
+            && !self.tuning.optimizing;
+        let generate_label = if self.tuning.optimizing {
             self.t("library:autoEq.generatingEQ")
         } else {
             self.t("library:tuningPanel.generateEQ")
@@ -1381,7 +1387,7 @@ impl GlacierApp {
             .child(bands_section)
             .child(advanced)
             .child(generate);
-        if let Some(error) = &self.tuning_error {
+        if let Some(error) = &self.tuning.error {
             content = content.child(
                 div()
                     .w_full()
@@ -1396,7 +1402,7 @@ impl GlacierApp {
                     .child(error.clone()),
             );
         }
-        if !self.tuning_warnings.is_empty() {
+        if !self.tuning.warnings.is_empty() {
             let mut warnings_box = v_flex()
                 .w_full()
                 .flex_col()
@@ -1412,7 +1418,7 @@ impl GlacierApp {
                         .text_color(design::text())
                         .child(self.t("library:tuningPanel.reviewBeforeApplying")),
                 );
-            for warning in &self.tuning_warnings {
+            for warning in &self.tuning.warnings {
                 warnings_box = warnings_box.child(
                     div()
                         .text_size(px(TYPE_SMALL))

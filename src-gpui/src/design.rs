@@ -3,30 +3,30 @@
 
 //! Glacier EQ visual tokens shared by the GPUI views.
 //!
-//! The active palette is the static table in `src/themes.rs`, mirrored from
-//! the previous web app's CSS custom properties and the embedded GPUI theme JSON.
-//! All custom-painted surfaces read from this palette so switching the theme
-//! updates both GPUI Kit controls and our own elements.
-
-#![allow(dead_code)]
+//! The active palette comes from `src/palette.rs`, which reads the same
+//! embedded theme JSON as the GPUI Kit controls. All custom-painted surfaces
+//! read from it so switching the theme updates both GPUI Kit controls and our
+//! own elements.
 
 use std::sync::{LazyLock, RwLock};
 
 use gpui_kit::component::scroll::{Scrollable, ScrollableElement as _};
 use gpui_kit::*;
 
-use crate::themes::{self, PaletteDef as Palette, THEMES};
+use crate::palette::{self, Palette};
 
 // Typography scale (base.css).
 pub const TYPE_TITLE: f32 = 22.0;
-pub const TYPE_SUBTITLE: f32 = 18.0;
 pub const TYPE_BODY: f32 = 16.0;
 pub const TYPE_LABEL: f32 = 13.0;
 pub const TYPE_SMALL: f32 = 12.0;
 pub const TYPE_CAPTION: f32 = 11.0;
-pub const TYPE_MICRO: f32 = 10.0;
 
-static ACTIVE_PALETTE: LazyLock<RwLock<Palette>> = LazyLock::new(|| RwLock::new(THEMES[0].palette));
+static ACTIVE_PALETTE: LazyLock<RwLock<Palette>> = LazyLock::new(|| {
+    RwLock::new(
+        palette::palette(palette::DEFAULT_ID).expect("embedded default theme has a palette"),
+    )
+});
 
 pub fn palette() -> Palette {
     *ACTIVE_PALETTE
@@ -57,17 +57,6 @@ pub fn v_scroll(id: &'static str) -> Scrollable<Stateful<Div>> {
     div().id(id).flex().flex_col().overflow_y_scrollbar().id(id)
 }
 
-pub fn current_theme_id() -> &'static str {
-    THEMES
-        .iter()
-        .find(|theme| theme.palette.background == palette().background)
-        .map_or(THEMES[0].id, |theme| theme.id)
-}
-
-pub fn color(hex: u32) -> Hsla {
-    rgb(hex).into()
-}
-
 /// Convert a 0xRRGGBBAA palette entry to an HSLA color.
 pub fn color_rgba(value: u32) -> Hsla {
     rgba(value).into()
@@ -87,10 +76,6 @@ pub fn text() -> Hsla {
 
 pub fn card() -> Hsla {
     color_rgba(palette().card)
-}
-
-pub fn card_foreground() -> Hsla {
-    color_rgba(palette().card_foreground)
 }
 
 pub fn popover() -> Hsla {
@@ -121,10 +106,6 @@ pub fn primary_foreground() -> Hsla {
     color_rgba(palette().primary_foreground)
 }
 
-pub fn primary_hover() -> Hsla {
-    color_rgba(palette().primary_hover)
-}
-
 pub fn ring() -> Hsla {
     color_rgba(palette().ring)
 }
@@ -141,10 +122,6 @@ pub fn border_subtle() -> Hsla {
     color_rgba(palette().line_subtle)
 }
 
-pub fn border_strong() -> Hsla {
-    color_rgba(palette().line_strong)
-}
-
 pub fn input_border() -> Hsla {
     color_rgba(palette().input)
 }
@@ -155,26 +132,6 @@ pub fn field() -> Hsla {
 
 pub fn sidebar() -> Hsla {
     color_rgba(palette().sidebar)
-}
-
-pub fn sidebar_foreground() -> Hsla {
-    color_rgba(palette().sidebar_foreground)
-}
-
-pub fn sidebar_muted() -> Hsla {
-    color_rgba(palette().sidebar_muted_foreground)
-}
-
-pub fn sidebar_border() -> Hsla {
-    color_rgba(palette().sidebar_border)
-}
-
-pub fn sidebar_row_hover() -> Hsla {
-    color_rgba(palette().sidebar_row_hover)
-}
-
-pub fn sidebar_row_selected() -> Hsla {
-    color_rgba(palette().sidebar_row_selected)
 }
 
 pub fn destructive() -> Hsla {
@@ -201,10 +158,6 @@ pub fn cyan() -> Hsla {
     color_rgba(palette().cyan)
 }
 
-pub fn red() -> Hsla {
-    color_rgba(palette().red)
-}
-
 pub fn green() -> Hsla {
     color_rgba(palette().green)
 }
@@ -217,44 +170,12 @@ pub fn yellow() -> Hsla {
     color_rgba(palette().yellow)
 }
 
-pub fn purple() -> Hsla {
-    color_rgba(palette().purple)
-}
-
 pub fn teal() -> Hsla {
     color_rgba(palette().teal)
 }
 
-pub fn bright_cyan() -> Hsla {
-    color_rgba(palette().bright_cyan)
-}
-
-pub fn magenta2() -> Hsla {
-    color_rgba(palette().magenta2)
-}
-
 pub fn bg_dark() -> Hsla {
     color_rgba(palette().bg_dark)
-}
-
-pub fn surface() -> Hsla {
-    color_rgba(palette().surface)
-}
-
-pub fn surface_soft() -> Hsla {
-    color_rgba(palette().surface_soft)
-}
-
-pub fn control() -> Hsla {
-    color_rgba(palette().control)
-}
-
-pub fn control_hover() -> Hsla {
-    color_rgba(palette().control_hover)
-}
-
-pub fn hover_bg() -> Hsla {
-    color_rgba(palette().hover_bg)
 }
 
 pub fn plot_curve() -> Hsla {
@@ -267,10 +188,6 @@ pub fn canvas_grid() -> Hsla {
 
 pub fn canvas_grid_strong() -> Hsla {
     color_rgba(palette().canvas_grid_strong)
-}
-
-pub fn plot_colors_code() -> [u32; 10] {
-    palette().plot_colors
 }
 
 pub fn plot_colors() -> [Hsla; 10] {
@@ -310,9 +227,4 @@ pub fn mono_font_family() -> &'static str {
     {
         "Noto Sans Mono"
     }
-}
-
-#[allow(dead_code)]
-pub fn theme_ids() -> impl Iterator<Item = &'static str> {
-    themes::THEMES.iter().map(|theme| theme.id)
 }

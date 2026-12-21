@@ -8,24 +8,15 @@ use super::simulation_view::{
     MELODY_PRESETS, cayin_auto_off_items, cayin_eq_mode_items, cayin_filter_items,
     dawn_filter_items, dawn_led_items, melody_preset_items,
 };
+use glacier_app::connection::Link;
+use glacier_app::controls::{
+    CAYIN_READABLE_KEYS as CAYIN_READABLE, ControlConfirm, ControlFamily, JA11_KEYS, confirm_rule,
+    ja11_max,
+};
+
 use super::*;
 
-const CAYIN_READABLE: [&str; 10] = [
-    "eq_mode",
-    "volume",
-    "output_mode",
-    "gain",
-    "balance",
-    "filter",
-    "brightness",
-    "auto_off",
-    "theme",
-    "uac",
-];
-
-const JA11_KEYS: [&str; 3] = ["microphone", "uac", "volume"];
-
-fn cayin_sim_value(state: &sim_device::CayinState, key: &str) -> i32 {
+fn cayin_sim_value(state: &sim::CayinState, key: &str) -> i32 {
     match key {
         "eq_mode" => state.eq_mode,
         "volume" => state.volume,
@@ -42,15 +33,10 @@ fn cayin_sim_value(state: &sim_device::CayinState, key: &str) -> i32 {
 }
 
 fn dawn_volume_raw(step: u8) -> u8 {
-    const CODES: [u8; 61] = [
-        255, 200, 180, 170, 160, 150, 140, 130, 122, 116, 110, 106, 102, 98, 94, 90, 88, 86, 84,
-        82, 80, 78, 76, 74, 72, 70, 68, 66, 64, 62, 60, 58, 56, 54, 52, 50, 48, 46, 44, 42, 40, 38,
-        36, 34, 32, 30, 28, 26, 24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2, 0,
-    ];
-    CODES.get(usize::from(step)).copied().unwrap_or(0)
+    glacier_core::device::dawn_pro::volume_code(step).unwrap_or(0)
 }
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn initialize_controls_for_connection(
         &mut self,
         real: bool,
@@ -59,9 +45,9 @@ impl GlacierApp {
     ) {
         self.controls_ui = ControlsUiState::default();
         self.melody_ui = MelodyUiState::default();
-        self.filter_response_hover = None;
-        self.filter_response_open = false;
-        self.filter_response_freq = false;
+        self.device_panel.filter_response_hover = None;
+        self.device_panel.filter_response_open = false;
+        self.device_panel.filter_response_freq = false;
         let Some(device) = self.selected_sim_device().cloned() else {
             return;
         };
@@ -136,7 +122,7 @@ impl GlacierApp {
         reset_work_mode: bool,
         cx: &mut Context<Self>,
     ) {
-        let is_sim = self.selected_real_device_index().is_none();
+        let is_sim = matches!(self.connection_link(), Some(Link::Sim(_)));
         let controls = self
             .selected_sim_device()
             .and_then(|device| device.controls);
@@ -235,7 +221,7 @@ impl GlacierApp {
         {
             return;
         }
-        if self.selected_real_device_index().is_none() {
+        if matches!(self.connection_link(), Some(Link::Sim(_))) {
             let snapshot = device.dawn.clone();
             self.controls_ui.dawn.loading = false;
             self.controls_ui.dawn.working = false;
@@ -249,7 +235,7 @@ impl GlacierApp {
         let Some(identity) = self.selected_real_identity() else {
             return;
         };
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         if self.hardware_busy {
             return;
         }
@@ -267,17 +253,10 @@ impl GlacierApp {
                 this.controls_ui.dawn.loading = false;
                 match result {
                     Ok(snapshot) => {
-                        let state = sim_device::DawnState {
-                            filter: i32::from(snapshot.filter),
-                            high_gain: snapshot.high_gain,
-                            led: i32::from(snapshot.led),
-                            volume_step: i32::from(snapshot.volume_step),
-                            volume_raw: i32::from(snapshot.volume_raw),
-                        };
                         this.controls_ui.dawn.loaded = true;
                         this.controls_ui.dawn.error = None;
-                        this.controls_ui.dawn.volume_draft = Some(state.volume_step);
-                        this.controls_ui.dawn.snapshot = Some(state);
+                        this.controls_ui.dawn.volume_draft = Some(snapshot.volume_step);
+                        this.controls_ui.dawn.snapshot = Some(snapshot);
                     }
                     Err(error) => {
                         let message = this.tr_args(
@@ -356,9 +335,9 @@ impl GlacierApp {
         self.controls_ui.dawn.volume_draft = Some(optimistic.volume_step);
         self.controls_ui.dawn.error = None;
         cx.notify();
-        if self.selected_real_device_index().is_none() {
+        if matches!(self.connection_link(), Some(Link::Sim(_))) {
             if let Some(index) = self.selected_sim_device_index()
-                && let Some(device) = self.sim_devices.get_mut(index)
+                && let Some(device) = self.device_panel.sim_devices.get_mut(index)
             {
                 match device.set_dawn_control(control, value) {
                     Ok(actual) => {
@@ -377,7 +356,7 @@ impl GlacierApp {
         let Some(identity) = self.selected_real_identity() else {
             return;
         };
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         self.controls_ui.dawn.working = true;
         let identity_for_done = identity.clone();
         let control_owned = control.to_string();
@@ -393,15 +372,8 @@ impl GlacierApp {
                 this.controls_ui.dawn.working = false;
                 match result {
                     Ok(snapshot) => {
-                        let state = sim_device::DawnState {
-                            filter: i32::from(snapshot.filter),
-                            high_gain: snapshot.high_gain,
-                            led: i32::from(snapshot.led),
-                            volume_step: i32::from(snapshot.volume_step),
-                            volume_raw: i32::from(snapshot.volume_raw),
-                        };
-                        this.controls_ui.dawn.snapshot = Some(state.clone());
-                        this.controls_ui.dawn.volume_draft = Some(state.volume_step);
+                        this.controls_ui.dawn.volume_draft = Some(snapshot.volume_step);
+                        this.controls_ui.dawn.snapshot = Some(snapshot);
                         this.controls_ui.dawn.error = None;
                     }
                     Err(error) => {
@@ -417,7 +389,7 @@ impl GlacierApp {
                             window,
                             cx,
                         );
-                        if this.connected {
+                        if this.connection.connected {
                             this.refresh_dawn_controls(cx);
                         }
                     }
@@ -496,7 +468,7 @@ impl GlacierApp {
         {
             return;
         }
-        if self.selected_real_device_index().is_none() {
+        if matches!(self.connection_link(), Some(Link::Sim(_))) {
             let mut fields = BTreeMap::new();
             for (key, value) in [
                 ("microphone", device.ja11.microphone),
@@ -521,7 +493,7 @@ impl GlacierApp {
         let Some(identity) = self.selected_real_identity() else {
             return;
         };
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         if self.hardware_busy {
             return;
         }
@@ -643,11 +615,11 @@ impl GlacierApp {
             }
             return;
         }
-        let max = if key == "volume" { 60 } else { 1 };
+        let max = ja11_max(key);
         if !(0..=max).contains(&target) {
             return;
         }
-        if key == "volume" && target > current + 10 {
+        if confirm_rule(ControlFamily::Ja11, key, Some(current), target).is_some() {
             if let Some(window) = window {
                 if let Some(field) = self.controls_ui.ja11.get_mut(key) {
                     field.draft = Some(current);
@@ -690,12 +662,12 @@ impl GlacierApp {
         self.controls_ui.ja11_working = true;
         self.controls_ui.ja11_error = None;
         cx.notify();
-        if self.selected_real_device_index().is_none() {
+        if matches!(self.connection_link(), Some(Link::Sim(_))) {
             let Some(index) = self.selected_sim_device_index() else {
                 self.controls_ui.ja11_working = false;
                 return;
             };
-            let result = self.sim_devices.get_mut(index).map_or_else(
+            let result = self.device_panel.sim_devices.get_mut(index).map_or_else(
                 || Err("Simulated device is no longer available".to_string()),
                 |device| device.set_ja11(key, Some(target)),
             );
@@ -733,7 +705,7 @@ impl GlacierApp {
             self.controls_ui.ja11_working = false;
             return;
         };
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         let key_owned = key.to_string();
         let key_for_done = key.to_string();
         let identity_for_done = identity.clone();
@@ -802,7 +774,7 @@ impl GlacierApp {
                             window,
                             cx,
                         );
-                        if !handled && this.connected {
+                        if !handled && this.connection.connected {
                             let label = this.ja11_control_label(key);
                             let status = this.tr_args(
                                 "device:ja11Controls.verificationFailed",
@@ -859,7 +831,7 @@ impl GlacierApp {
             return;
         }
         let previous_work_mode = self.controls_ui.cayin.get("work_mode").cloned();
-        if self.selected_real_device_index().is_none() {
+        if matches!(self.connection_link(), Some(Link::Sim(_))) {
             let mut fields = BTreeMap::new();
             for key in CAYIN_READABLE {
                 let value = cayin_sim_value(&device.cayin, key);
@@ -884,7 +856,7 @@ impl GlacierApp {
         let Some(identity) = self.selected_real_identity() else {
             return;
         };
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         if self.hardware_busy {
             return;
         }
@@ -1001,8 +973,8 @@ impl GlacierApp {
             self.sync_cayin_ui(window, cx);
             return;
         }
-        let confirmation =
-            if control == "volume" && field.value.is_some_and(|value| target > value + 10) {
+        let confirmation = match confirm_rule(ControlFamily::Cayin, control, field.value, target) {
+            Some(ControlConfirm::VolumeJump) => {
                 let value = field.value.unwrap_or(0).to_string();
                 let target_text = target.to_string();
                 Some((
@@ -1012,19 +984,17 @@ impl GlacierApp {
                         &[("value", &value), ("target", &target_text)],
                     ),
                 ))
-            } else if control == "output_mode" {
-                Some((
-                    "device:cayinControls.outputModeConfirmTitle",
-                    self.t("device:cayinControls.outputModeConfirm"),
-                ))
-            } else if control == "uac" {
-                Some((
-                    "device:cayinControls.uacConfirmTitle",
-                    self.t("device:cayinControls.uacConfirm"),
-                ))
-            } else {
-                None
-            };
+            }
+            Some(ControlConfirm::Always) if control == "output_mode" => Some((
+                "device:cayinControls.outputModeConfirmTitle",
+                self.t("device:cayinControls.outputModeConfirm"),
+            )),
+            Some(ControlConfirm::Always) => Some((
+                "device:cayinControls.uacConfirmTitle",
+                self.t("device:cayinControls.uacConfirm"),
+            )),
+            None => None,
+        };
         if let Some((title_key, message)) = confirmation {
             if let Some(field) = self.controls_ui.cayin.get_mut(control) {
                 field.draft = field.value;
@@ -1070,11 +1040,12 @@ impl GlacierApp {
         self.controls_ui.cayin_working = true;
         self.controls_ui.cayin_error = None;
         cx.notify();
-        if self.selected_real_device_index().is_none() {
+        if matches!(self.connection_link(), Some(Link::Sim(_))) {
             let result = self.selected_sim_device_index().map_or_else(
                 || Err("Simulated device is no longer available".to_string()),
                 |index| {
-                    self.sim_devices
+                    self.device_panel
+                        .sim_devices
                         .get_mut(index)
                         .ok_or_else(|| "Simulated device is no longer available".to_string())
                         .and_then(|device| device.cayin_control(control, Some(target)))
@@ -1139,7 +1110,7 @@ impl GlacierApp {
             self.controls_ui.cayin_working = false;
             return;
         };
-        let generation = self.connection_generation;
+        let generation = self.connection.generation;
         let control_owned = control.to_string();
         let control_for_done = control.to_string();
         let identity_for_done = identity.clone();
@@ -1220,7 +1191,7 @@ impl GlacierApp {
                         }
                     }
                 }
-                if this.connected {
+                if this.connection.connected {
                     this.sync_cayin_ui(window, cx);
                 }
                 cx.notify();

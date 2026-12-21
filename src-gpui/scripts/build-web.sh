@@ -15,7 +15,7 @@ if command -v rustup >/dev/null 2>&1; then
   rustup target add wasm32-unknown-unknown
 fi
 
-lock_version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | grep -m1 version | cut -d'"' -f2)
+lock_version=$(grep -A1 '^name = "wasm-bindgen"$' ../Cargo.lock | grep -m1 version | cut -d'"' -f2)
 bindgen=""
 if command -v wasm-bindgen >/dev/null 2>&1; then
   bindgen=$(command -v wasm-bindgen)
@@ -44,7 +44,7 @@ rm -rf web-dist
 mkdir -p web-dist/assets
 cp web/index.html web/web-hid.js web-dist/
 cp -r web/assets/icons web-dist/assets/icons
-"$bindgen" target/wasm32-unknown-unknown/release/glacier-eq-gpui.wasm \
+"$bindgen" ../target/wasm32-unknown-unknown/release/glacier-eq-gpui.wasm \
   --out-dir web-dist --target web --no-typescript
 
 echo "Built src-gpui/web-dist/ (serve over HTTP; WebHID needs a secure context or localhost)."

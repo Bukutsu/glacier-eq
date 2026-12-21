@@ -5,10 +5,13 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.lerp
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -138,77 +141,35 @@ private fun desktopPalette(t: DesktopTheme): ColorScheme {
     )
 }
 
-private val tokyoNight = DesktopTheme(
-    primaryFill = Color(0xFF5370B5), onPrimaryFill = Color.White,
-    background = Color(0xFF20212B), foreground = Color(0xFFC4C8DA),
-    card = Color(0xFF1E1F27), popover = Color(0xFF262832), muted = Color(0xFF989CAD),
-    border = Color(0xFF30323D), accent = Color(0xFF2C2E3B), sidebar = Color(0xFF1D1E26),
-    errorRed = Color(0xFFFF6467), warning = Color(0xFFFFB900), tertiary = Color(0xFFA6BDCF),
-    dark = true,
-)
-
-private val tokyoNightStorm = DesktopTheme(
-    primaryFill = Color(0xFF5370B5), onPrimaryFill = Color.White,
-    background = Color(0xFF282B35), foreground = Color(0xFFCCD0E0),
-    card = Color(0xFF252832), popover = Color(0xFF2E323E), muted = Color(0xFFA7ACBE),
-    border = Color(0xFF393E4C), accent = Color(0xFF353A48), sidebar = Color(0xFF23262F),
-    errorRed = Color(0xFFFF7070), warning = Color(0xFFFFB900), tertiary = Color(0xFFA6BDCF),
-    dark = true,
-)
-
-private val tokyoNightDay = DesktopTheme(
-    primaryFill = Color(0xFF426CB3), onPrimaryFill = Color.White,
-    background = Color(0xFFDFE1E9), foreground = Color(0xFF343B59),
-    card = Color(0xFFF8F9FB), popover = Color(0xFFF7F8FA), muted = Color(0xFF565F89),
-    border = Color(0xFFD6D7E0), accent = Color(0xFFCCD1E1), sidebar = Color(0xFFD0D4E0),
-    errorRed = Color(0xFFC10007), warning = Color(0xFF993E00), tertiary = Color(0xFF087E9C),
-    dark = false,
-)
-
-private val nord = DesktopTheme(
-    primaryFill = Color(0xFF42576B), onPrimaryFill = Color(0xFFECEFF4),
-    background = Color(0xFF2E3440), foreground = Color(0xFFECEFF4),
-    card = Color(0xFF3B4252), popover = Color(0xFF434C5E), muted = Color(0xFFAEB9D0),
-    border = Color(0xFF4C566A), accent = Color(0xFF434C5E), sidebar = Color(0xFF242933),
-    errorRed = Color(0xFFBF616A), warning = Color(0xFFEBCB8B), tertiary = Color(0xFF88C0D0),
-    dark = true,
-)
-
-private val dracula = DesktopTheme(
-    primaryFill = Color(0xFF574E70), onPrimaryFill = Color(0xFFF8F8F2),
-    background = Color(0xFF191A21), foreground = Color(0xFFF8F8F2),
-    card = Color(0xFF282A36), popover = Color(0xFF343746), muted = Color(0xFF9AA7C8),
-    border = Color(0xFF44475A), accent = Color(0xFF343746), sidebar = Color(0xFF21222C),
-    errorRed = Color(0xFFFF5555), warning = Color(0xFFF1FA8C), tertiary = Color(0xFF8BE9FD),
-    dark = true,
-)
-
-private val gruvboxDark = DesktopTheme(
-    primaryFill = Color(0xFF4D5844), onPrimaryFill = Color(0xFFFBF1C7),
-    background = Color(0xFF282828), foreground = Color(0xFFEBDBB2),
-    card = Color(0xFF3C3836), popover = Color(0xFF32302F), muted = Color(0xFFB8AD96),
-    border = Color(0xFF504945), accent = Color(0xFF32302F), sidebar = Color(0xFF1D2021),
-    errorRed = Color(0xFFFB4934), warning = Color(0xFFFABD2F), tertiary = Color(0xFF8EC07C),
-    dark = true,
-)
-
-private val catppuccinMocha = DesktopTheme(
-    primaryFill = Color(0xFF5E526F), onPrimaryFill = Color(0xFFEAE5F2),
-    background = Color(0xFF1E1E2E), foreground = Color(0xFFCDD6F4),
-    card = Color(0xFF313244), popover = Color(0xFF45475A), muted = Color(0xFFA0A8C0),
-    border = Color(0xFF585B70), accent = Color(0xFF45475A), sidebar = Color(0xFF181825),
-    errorRed = Color(0xFFF38BA8), warning = Color(0xFFF9E2AF), tertiary = Color(0xFF89DCEB),
-    dark = true,
-)
-
-private val catppuccinLatte = DesktopTheme(
-    primaryFill = Color(0xFF665A7A), onPrimaryFill = Color.White,
-    background = Color(0xFFE6E9EF), foreground = Color(0xFF4C4F69),
-    card = Color(0xFFEFF1F5), popover = Color(0xFFEFF1F5), muted = Color(0xFF4E516B),
-    border = Color(0xFFCCD0DA), accent = Color(0xFFC2C6D0), sidebar = Color(0xFFDCE0E8),
-    errorRed = Color(0xFFB91C1C), warning = Color(0xFF854D0E), tertiary = Color(0xFF01567A),
-    dark = false,
-)
+/**
+ * Desktop themes from the shared glacier-themes.json (repo-root data/,
+ * parsed by glacier-app through the bridge). The asset ships with the
+ * shared data directory; token values are never duplicated in Kotlin.
+ */
+private fun loadDesktopThemes(context: android.content.Context): Map<String, DesktopTheme> {
+    val json = context.assets.open("glacier-themes.json").bufferedReader().use { it.readText() }
+    val array = JSONArray(AppStores.core.themeTokens(json))
+    fun color(entry: JSONObject, key: String) =
+        Color(android.graphics.Color.parseColor(entry.getString(key)))
+    return List(array.length()) { array.getJSONObject(it) }.associate { entry ->
+        entry.getString("id") to DesktopTheme(
+            primaryFill = color(entry, "primaryFill"),
+            onPrimaryFill = color(entry, "onPrimaryFill"),
+            background = color(entry, "background"),
+            foreground = color(entry, "foreground"),
+            card = color(entry, "card"),
+            popover = color(entry, "popover"),
+            muted = color(entry, "muted"),
+            border = color(entry, "border"),
+            accent = color(entry, "accent"),
+            sidebar = color(entry, "sidebar"),
+            errorRed = color(entry, "errorRed"),
+            warning = color(entry, "warning"),
+            tertiary = color(entry, "tertiary"),
+            dark = entry.getBoolean("dark"),
+        )
+    }
+}
 
 /**
  * Curve colors for the response graph. Desktop themes keep the design
@@ -349,23 +310,21 @@ internal fun systemScheme(context: android.content.Context, dark: Boolean): Colo
 @Composable
 internal fun glacierScheme(theme: String): ColorScheme {
     val systemDark = isSystemInDarkTheme()
+    val context = LocalContext.current
+    val themes = remember(context) { loadDesktopThemes(context) }
+    fun palette(id: String): DesktopTheme =
+        themes[id] ?: themes.getValue(if (systemDark) "tokyo-night" else "tokyo-night-day")
     return when (theme) {
         "system" -> {
-            val context = LocalContext.current
             if (Build.VERSION.SDK_INT >= 31) {
                 systemScheme(context, systemDark)
-            } else desktopPalette(if (systemDark) tokyoNight else tokyoNightDay)
+            } else {
+                desktopPalette(palette(if (systemDark) "tokyo-night" else "tokyo-night-day"))
+            }
         }
-        "auto" -> desktopPalette(if (systemDark) tokyoNight else tokyoNightDay)
-        "tokyo-night" -> desktopPalette(tokyoNight)
-        "tokyo-night-storm" -> desktopPalette(tokyoNightStorm)
-        "tokyo-night-day" -> desktopPalette(tokyoNightDay)
-        "nord" -> desktopPalette(nord)
-        "dracula" -> desktopPalette(dracula)
-        "gruvbox-dark" -> desktopPalette(gruvboxDark)
-        "catppuccin-mocha" -> desktopPalette(catppuccinMocha)
-        "catppuccin-latte" -> desktopPalette(catppuccinLatte)
-        else -> desktopPalette(if (systemDark) tokyoNight else tokyoNightDay)
+        "auto" -> desktopPalette(palette(if (systemDark) "tokyo-night" else "tokyo-night-day"))
+        "gruvbox-dark" -> desktopPalette(palette("gruvbox"))
+        else -> desktopPalette(palette(theme))
     }
 }
 

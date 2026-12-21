@@ -5,17 +5,19 @@
 
 use super::*;
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn curves_visible_count(&self) -> usize {
         let measurements = self
-            .tuning_measurements
+            .traces
+            .measurements
             .iter()
-            .filter(|trace| self.visible_measurement_ids.contains(&trace.id))
+            .filter(|trace| self.traces.visible_measurement_ids.contains(&trace.id))
             .count();
         let targets = self
+            .traces
             .builtin_targets
             .iter()
-            .filter(|target| self.active_target_ids.contains(&target.id))
+            .filter(|target| self.traces.active_target_ids.contains(&target.id))
             .count();
         measurements + targets
     }
@@ -23,8 +25,8 @@ impl GlacierApp {
     pub(super) fn editor_graph_traces(&self) -> Vec<graph::GraphTrace> {
         let mut traces = Vec::new();
         let palette = design::plot_colors();
-        for target in &self.builtin_targets {
-            if self.active_target_ids.contains(&target.id) {
+        for target in &self.traces.builtin_targets {
+            if self.traces.active_target_ids.contains(&target.id) {
                 traces.push(graph::GraphTrace {
                     points: target.points.clone(),
                     color: design::muted(),
@@ -33,8 +35,12 @@ impl GlacierApp {
                 });
             }
         }
-        for (index, measurement) in self.tuning_measurements.iter().enumerate() {
-            if self.visible_measurement_ids.contains(&measurement.id) {
+        for (index, measurement) in self.traces.measurements.iter().enumerate() {
+            if self
+                .traces
+                .visible_measurement_ids
+                .contains(&measurement.id)
+            {
                 let color = palette[index % palette.len()];
                 traces.push(graph::GraphTrace {
                     points: measurement.points.clone(),
@@ -45,6 +51,7 @@ impl GlacierApp {
                 // Evaluate on the EQ response grid so narrow peaks
                 // between sparse measurement samples are not lost.
                 let applied = self
+                    .document
                     .curve
                     .iter()
                     .map(|&(frequency, eq_db)| {
@@ -69,11 +76,12 @@ impl GlacierApp {
     }
 
     pub(super) fn render_graph_legend(&self) -> AnyElement {
-        let has_targets = !self.active_target_ids.is_empty();
+        let has_targets = !self.traces.active_target_ids.is_empty();
         let has_measurements = self
-            .tuning_measurements
+            .traces
+            .measurements
             .iter()
-            .any(|trace| self.visible_measurement_ids.contains(&trace.id));
+            .any(|trace| self.traces.visible_measurement_ids.contains(&trace.id));
         if !has_targets && !has_measurements {
             return div().into_any_element();
         }
@@ -109,8 +117,8 @@ impl GlacierApp {
                         .child(label),
                 )
         };
-        for target in &self.builtin_targets {
-            if self.active_target_ids.contains(&target.id) {
+        for target in &self.traces.builtin_targets {
+            if self.traces.active_target_ids.contains(&target.id) {
                 legend = legend.child(item(
                     design::muted(),
                     true,
@@ -119,8 +127,12 @@ impl GlacierApp {
                 ));
             }
         }
-        for (index, measurement) in self.tuning_measurements.iter().enumerate() {
-            if !self.visible_measurement_ids.contains(&measurement.id) {
+        for (index, measurement) in self.traces.measurements.iter().enumerate() {
+            if !self
+                .traces
+                .visible_measurement_ids
+                .contains(&measurement.id)
+            {
                 continue;
             }
             let color = palette[index % palette.len()];
@@ -145,12 +157,13 @@ impl GlacierApp {
     }
 
     pub(super) fn toggle_curves_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.curves_popover_open = !self.curves_popover_open;
-        if self.curves_popover_open {
-            self.curves_search_input
+        self.curves_popover.open = !self.curves_popover.open;
+        if self.curves_popover.open {
+            self.curves_popover
+                .search_input
                 .update(cx, |input, cx| input.focus(window, cx));
         } else {
-            self.curves_search_input.update(cx, |input, cx| {
+            self.curves_popover.search_input.update(cx, |input, cx| {
                 input.set_value("", window, cx);
             });
         }
@@ -158,8 +171,8 @@ impl GlacierApp {
     }
 
     fn close_curves_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.curves_popover_open = false;
-        self.curves_search_input.update(cx, |input, cx| {
+        self.curves_popover.open = false;
+        self.curves_popover.search_input.update(cx, |input, cx| {
             input.set_value("", window, cx);
         });
         cx.notify();
@@ -169,14 +182,16 @@ impl GlacierApp {
     /// (measurements first, then targets — the popover's display order).
     pub(super) fn toggle_first_visible_curve(&mut self, cx: &mut Context<Self>) {
         let query = self
-            .curves_search_input
+            .curves_popover
+            .search_input
             .read(cx)
             .value()
             .trim()
             .to_lowercase();
         let matches = |name: &str| query.is_empty() || name.to_lowercase().contains(&query);
         if let Some(trace) = self
-            .tuning_measurements
+            .traces
+            .measurements
             .iter()
             .find(|trace| matches(&trace.name))
         {
@@ -185,6 +200,7 @@ impl GlacierApp {
             return;
         }
         if let Some(target) = self
+            .traces
             .builtin_targets
             .iter()
             .find(|target| matches(&target.name))
@@ -195,10 +211,15 @@ impl GlacierApp {
     }
 
     fn toggle_active_target(&mut self, id: &str, cx: &mut Context<Self>) {
-        if let Some(index) = self.active_target_ids.iter().position(|item| item == id) {
-            self.active_target_ids.remove(index);
+        if let Some(index) = self
+            .traces
+            .active_target_ids
+            .iter()
+            .position(|item| item == id)
+        {
+            self.traces.active_target_ids.remove(index);
         } else {
-            self.active_target_ids.push(id.to_string());
+            self.traces.active_target_ids.push(id.to_string());
         }
         self.invalidate_tuning_request();
         self.persist_traces_or_toast(cx);
@@ -207,13 +228,14 @@ impl GlacierApp {
 
     fn toggle_measurement_visible(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(index) = self
+            .traces
             .visible_measurement_ids
             .iter()
             .position(|item| item == id)
         {
-            self.visible_measurement_ids.remove(index);
+            self.traces.visible_measurement_ids.remove(index);
         } else {
-            self.visible_measurement_ids.push(id.to_string());
+            self.traces.visible_measurement_ids.push(id.to_string());
         }
         self.invalidate_tuning_request();
         self.persist_traces_or_toast(cx);
@@ -221,45 +243,55 @@ impl GlacierApp {
     }
 
     fn remove_measurement_trace(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let was_selected = self.tuning_measurement_id.as_deref() == Some(id);
+        let was_selected = self.tuning.measurement_id.as_deref() == Some(id);
         let reference_id = self
             .tuning_reference_measurement()
             .map(|reference| reference.id.clone());
-        self.tuning_measurements.retain(|trace| trace.id != id);
-        self.visible_measurement_ids.retain(|item| item != id);
-        if self.tuning_reference_measurement_id.as_deref() == Some(id) {
-            self.tuning_reference_measurement_id = None;
-            if !self.tuning_target_id.is_empty() {
-                self.active_target_ids = vec![self.tuning_target_id.clone()];
+        self.traces.measurements.retain(|trace| trace.id != id);
+        self.traces
+            .visible_measurement_ids
+            .retain(|item| item != id);
+        if self.tuning.reference_measurement_id.as_deref() == Some(id) {
+            self.tuning.reference_measurement_id = None;
+            if !self.tuning.target_id.is_empty() {
+                self.traces.active_target_ids = vec![self.tuning.target_id.clone()];
             }
         }
         if was_selected {
             let adoptable =
                 |measurement: &&TraceData| Some(measurement.id.as_str()) != reference_id.as_deref();
-            self.tuning_measurement_id = self
-                .tuning_measurements
+            self.tuning.measurement_id = self
+                .traces
+                .measurements
                 .iter()
                 .filter(|measurement| adoptable(measurement))
-                .find(|measurement| self.visible_measurement_ids.contains(&measurement.id))
+                .find(|measurement| {
+                    self.traces
+                        .visible_measurement_ids
+                        .contains(&measurement.id)
+                })
                 .or_else(|| {
-                    self.tuning_measurements
+                    self.traces
+                        .measurements
                         .iter()
                         .find(|measurement| adoptable(measurement))
                 })
                 .map(|measurement| measurement.id.clone());
         }
-        let items = tuning_view::measurement_select_items(&self.tuning_measurements);
+        let items = tuning_view::measurement_select_items(&self.traces.measurements);
         let selected = self
-            .tuning_measurement_id
+            .tuning
+            .measurement_id
             .as_ref()
             .and_then(|selected_id| {
-                self.tuning_measurements
+                self.traces
+                    .measurements
                     .iter()
                     .position(|measurement| &measurement.id == selected_id)
             })
             .map(|position| items[position].clone())
             .unwrap_or_default();
-        self.tuning_measurement_select.update(cx, |select, cx| {
+        self.tuning.measurement_select.update(cx, |select, cx| {
             select.set_items(items, window, cx);
             if !selected.is_empty() {
                 select.set_selected_value(&selected, window, cx);
@@ -271,24 +303,25 @@ impl GlacierApp {
     }
 
     fn remove_custom_target(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.builtin_targets.retain(|target| target.id != id);
-        self.active_target_ids.retain(|item| item != id);
-        if self.tuning_target_id == id {
+        self.traces.builtin_targets.retain(|target| target.id != id);
+        self.traces.active_target_ids.retain(|item| item != id);
+        if self.tuning.target_id == id {
             // Adopt the first surviving active target, else the first
             // remaining target, so plotted and generated curves agree.
-            self.tuning_target_id = self
+            self.tuning.target_id = self
+                .traces
                 .builtin_targets
                 .iter()
-                .find(|target| self.active_target_ids.contains(&target.id))
-                .or_else(|| self.builtin_targets.first())
+                .find(|target| self.traces.active_target_ids.contains(&target.id))
+                .or_else(|| self.traces.builtin_targets.first())
                 .map(|target| target.id.clone())
                 .unwrap_or_default();
         }
-        if self.active_target_ids.is_empty()
+        if self.traces.active_target_ids.is_empty()
             && self.tuning_reference_measurement().is_none()
-            && !self.tuning_target_id.is_empty()
+            && !self.tuning.target_id.is_empty()
         {
-            self.active_target_ids = vec![self.tuning_target_id.clone()];
+            self.traces.active_target_ids = vec![self.tuning.target_id.clone()];
         }
         self.sync_tuning_target_select(window, cx);
         self.persist_traces_or_toast(cx);
@@ -301,12 +334,37 @@ impl GlacierApp {
         cx: &mut Context<Self>,
         kind: TraceImportKind,
     ) {
-        self.curves_popover_open = false;
-        self.curves_search_input.update(cx, |input, cx| {
+        self.curves_popover.open = false;
+        self.curves_popover.search_input.update(cx, |input, cx| {
             input.set_value("", window, cx);
         });
-        self.trace_modal_kind = Some(kind);
+        self.trace_modal.kind = Some(kind);
         self.prepare_trace_modal(window, cx);
+        let title = match kind {
+            TraceImportKind::General => self.t("library:addTraceModal.addACurve"),
+            TraceImportKind::Measurement => self.t("library:tuningPanel.addMeasurement"),
+        };
+        let weak = cx.entity().downgrade();
+        let weak_for_close = weak.clone();
+        {
+            let app = cx.borrow_mut();
+            window.open_dialog(app, move |dialog, _, cx| {
+                let body = weak
+                    .update(cx, |this, cx| this.render_trace_body(cx))
+                    .unwrap_or_else(|_| div().into_any_element());
+                let weak_close = weak_for_close.clone();
+                dialog
+                    .title(title.clone())
+                    .centered()
+                    .w(px(640.))
+                    .child(body)
+                    .on_close(move |_, _, cx| {
+                        let _ = weak_close.update(cx, |this, cx| {
+                            this.close_trace_modal_for_key(cx);
+                        });
+                    })
+            });
+        }
         cx.notify();
     }
 
@@ -319,18 +377,21 @@ impl GlacierApp {
         let muted = design::muted();
         let foreground = design::text();
         let query = self
-            .curves_search_input
+            .curves_popover
+            .search_input
             .read(cx)
             .value()
             .trim()
             .to_lowercase();
         let measurements: Vec<(usize, &TraceData)> = self
-            .tuning_measurements
+            .traces
+            .measurements
             .iter()
             .enumerate()
             .filter(|(_, trace)| query.is_empty() || trace.name.to_lowercase().contains(&query))
             .collect();
         let targets: Vec<(usize, &TraceData)> = self
+            .traces
             .builtin_targets
             .iter()
             .enumerate()
@@ -372,7 +433,7 @@ impl GlacierApp {
                     .child(format!("{group_title} {}", measurements.len())),
             );
             for (display_index, (_index, trace)) in measurements.iter().enumerate() {
-                let checked = self.visible_measurement_ids.contains(&trace.id);
+                let checked = self.traces.visible_measurement_ids.contains(&trace.id);
                 let label = self.tr_args("editor:curves.measurementName", &[("name", &trace.name)]);
                 let delete_label = self.tr_args("editor:curves.delete", &[("name", &trace.name)]);
                 let color = palette[display_index % palette.len()];
@@ -507,11 +568,11 @@ impl GlacierApp {
                     .child(format!("{group_title} {}", targets.len())),
             );
             for (display_index, (_index, target)) in targets.iter().enumerate() {
-                let checked = self.active_target_ids.contains(&target.id);
+                let checked = self.traces.active_target_ids.contains(&target.id);
                 let label = self.tr_args("editor:curves.targetName", &[("name", &target.name)]);
                 let color = design::muted();
                 let id_for_toggle = target.id.clone();
-                let is_custom = !self.builtin_target_ids.contains(&target.id);
+                let is_custom = !self.traces.builtin_target_ids.contains(&target.id);
                 let id_for_delete = target.id.clone();
                 let checkbox = div()
                     .h(px(16.))
@@ -681,7 +742,7 @@ impl GlacierApp {
                             ),
                         )
                         .child(
-                            Input::new(&self.curves_search_input)
+                            Input::new(&self.curves_popover.search_input)
                                 .aria_label(search_aria)
                                 .appearance(false)
                                 .bordered(false)

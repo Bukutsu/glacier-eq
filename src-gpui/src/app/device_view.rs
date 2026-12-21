@@ -22,7 +22,7 @@ fn signed_range_number(value: f64) -> String {
     }
 }
 
-impl GlacierApp {
+impl GlacierShell {
     pub(super) fn render_device_main(&self, cx: &mut Context<Self>) -> Div {
         let summary = self.render_device_summary(cx);
         let content = design::v_scroll("device-content")
@@ -33,7 +33,7 @@ impl GlacierApp {
             .gap(px(24.))
             .child(summary)
             .child(self.render_device_section_content(cx));
-        let body = if self.connected && self.compact {
+        let body = if self.connection.connected && self.compact {
             v_flex()
                 .flex_1()
                 .min_h(px(0.))
@@ -42,7 +42,7 @@ impl GlacierApp {
                 .gap(px(16.))
                 .child(self.render_device_nav_compact(cx))
                 .child(content)
-        } else if self.connected {
+        } else if self.connection.connected {
             h_flex()
                 .flex_1()
                 .min_h(px(0.))
@@ -92,7 +92,7 @@ impl GlacierApp {
         ];
         let mut nav = h_flex().w_full().flex_none().items_center().gap(px(4.));
         for (index, (section, label, icon)) in sections.into_iter().enumerate() {
-            let active = self.device_section == section;
+            let active = self.device_panel.section == section;
             let color = if active {
                 design::text()
             } else {
@@ -107,7 +107,7 @@ impl GlacierApp {
                     .rounded(px(6.))
                     .accessibility_label(label.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.device_section = section;
+                        this.device_panel.section = section;
                         cx.notify();
                     }))
                     .child(
@@ -154,7 +154,7 @@ impl GlacierApp {
         ];
         let mut nav = v_flex().w(px(184.)).flex_none().gap(px(4.));
         for (index, (section, label, icon)) in sections.into_iter().enumerate() {
-            let active = self.device_section == section;
+            let active = self.device_panel.section == section;
             let color = if active {
                 design::text()
             } else {
@@ -171,7 +171,7 @@ impl GlacierApp {
                     .rounded(px(6.))
                     .accessibility_label(label.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.device_section = section;
+                        this.device_panel.section = section;
                         cx.notify();
                     }))
                     .child(
@@ -201,7 +201,7 @@ impl GlacierApp {
         let muted = design::muted();
         let foreground = design::text();
         let selected = self.selected_sim_device();
-        let connected = self.connected;
+        let connected = self.connection.connected;
         let is_sim_selected = self.is_simulated_selected();
         let title = if connected || is_sim_selected {
             selected
@@ -333,8 +333,8 @@ impl GlacierApp {
                         .px(px(12.))
                         .rounded(px(6.))
                         .accessibility_label(change_label.clone())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.open_device_chooser(cx);
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_device_chooser(window, cx);
                         }))
                         .child(
                             h_flex()
@@ -358,8 +358,8 @@ impl GlacierApp {
                     .px(px(12.))
                     .rounded(px(6.))
                     .accessibility_label(connect_label.clone())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_device_chooser(cx);
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_device_chooser(window, cx);
                     }))
                     .child(
                         h_flex()
@@ -438,8 +438,8 @@ impl GlacierApp {
     }
 
     fn device_section_title(&self) -> SharedString {
-        if self.connected {
-            match self.device_section {
+        if self.connection.connected {
+            match self.device_panel.section {
                 DeviceSection::Overview => self.t("device:deviceView.specifications"),
                 DeviceSection::Controls => self.t("device:deviceView.soundControls"),
                 DeviceSection::Maintenance => self.t("device:deviceView.resetMaintenance"),
@@ -463,13 +463,13 @@ impl GlacierApp {
         if cfg!(debug_assertions) && self.is_simulated_selected() {
             content = content.child(self.render_protocol_preview(cx));
         }
-        let section = if self.connected {
-            self.device_section
+        let section = if self.connection.connected {
+            self.device_panel.section
         } else {
             DeviceSection::Overview
         };
         if section == DeviceSection::Controls
-            && self.connected
+            && self.connection.connected
             && self.is_simulated_selected()
             && matches!(
                 self.selected_sim_device()
@@ -500,25 +500,25 @@ impl GlacierApp {
         let muted = design::muted();
         let foreground = design::text();
         let selected = self.selected_sim_device();
-        let caps = if self.connected {
+        let caps = if self.connection.connected {
             selected
                 .map(|device| device.capabilities.clone())
                 .unwrap_or_else(|| DESKTOP_DAC_CAPS.clone())
         } else {
             DESKTOP_DAC_CAPS.clone()
         };
-        let hardware_eq = if self.connected {
+        let hardware_eq = if self.connection.connected {
             selected.is_none_or(|device| device.hardware_eq)
         } else {
             true
         };
-        let official_spec = if self.connected || self.is_simulated_selected() {
+        let official_spec = if self.connection.connected || self.is_simulated_selected() {
             selected.and_then(|device| device.spec)
         } else {
             None
         };
         let mut rows: Vec<(String, String)> = Vec::new();
-        if self.connected
+        if self.connection.connected
             && let Some(spec) = official_spec
         {
             rows.push((
@@ -570,8 +570,8 @@ impl GlacierApp {
                 ));
             }
         }
-        if self.connected {
-            if let Some(firmware) = &self.firmware_version {
+        if self.connection.connected {
+            if let Some(firmware) = &self.device_panel.firmware_version {
                 rows.push((
                     self.t("device:deviceView.firmware").to_string(),
                     firmware.clone(),
@@ -633,7 +633,7 @@ impl GlacierApp {
                 ),
             );
         }
-        let note_text = if self.connected {
+        let note_text = if self.connection.connected {
             self.t("device:deviceView.connectedSpecsNote")
         } else {
             self.t("device:deviceView.offlineSpecsNote")
@@ -653,7 +653,7 @@ impl GlacierApp {
     }
 
     fn render_device_controls(&self, cx: &mut Context<Self>) -> AnyElement {
-        if !self.connected {
+        if !self.connection.connected {
             return self.render_device_empty_card(
                 AssetIcon::SlidersVertical,
                 self.t("device:deviceView.deviceNotConnected"),
@@ -662,7 +662,7 @@ impl GlacierApp {
                 cx,
             );
         }
-        if self.connected {
+        if self.connection.connected {
             let simulated = self.is_simulated_selected();
             let controls = self
                 .selected_sim_device()
@@ -747,8 +747,8 @@ impl GlacierApp {
                     .px(px(12.))
                     .rounded(px(6.))
                     .accessibility_label(label.clone())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_device_chooser(cx);
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_device_chooser(window, cx);
                     }))
                     .child(
                         h_flex()
@@ -763,7 +763,7 @@ impl GlacierApp {
     }
 
     fn render_device_maintenance(&self, cx: &mut Context<Self>) -> AnyElement {
-        if !self.connected {
+        if !self.connection.connected {
             return self.render_device_empty_card(
                 AssetIcon::Wrench,
                 self.t("device:deviceView.deviceNotConnected"),

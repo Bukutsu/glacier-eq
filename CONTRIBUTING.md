@@ -58,7 +58,7 @@ the DAC, firmware when known, platform, and operation for physical tests.
 Install Rust stable, plus (only for the stacks you touch):
 
 - Web build: the `wasm32-unknown-unknown` Rust target and a `wasm-bindgen`
-  CLI matching `src-gpui/Cargo.lock` (`build-web.sh` tells you the exact
+  CLI matching `Cargo.lock` (`build-web.sh` tells you the exact
   version to install).
 - Android: JDK 17 and the Android SDK/NDK packages pinned in the
   `native-android` job of the release workflow (NDK 26.1.10909125,
@@ -90,6 +90,9 @@ cargo test --locked --manifest-path src-gpui/Cargo.toml
 cargo clippy --all-targets --locked --manifest-path src-gpui/Cargo.toml -- -D warnings
 bash src-gpui/scripts/build-web.sh
 ```
+
+Agents driving the desktop UI should use `src-gpui/scripts/agent-drive.sh`
+(`--help` prints the protocol) so the app never takes the user's focus.
 
 Android:
 

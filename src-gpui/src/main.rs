@@ -6,40 +6,51 @@
 //! Scope: desktop GPUI app (Linux/Windows); web and Android are separate apps.
 
 mod app;
-mod clock;
-mod dac_filter;
 mod design;
-mod device_flow;
+
 mod diagnostics;
 mod draft;
-mod eq;
-mod fsutil;
 mod graph;
 mod hardware;
 #[cfg(test)]
 mod headless_tests;
-#[cfg(target_os = "linux")]
-mod hid_helper;
 mod i18n;
-mod platform_fs;
 // Reads the previous desktop build's webview SQLite localStorage: desktop only.
 #[cfg(not(target_family = "wasm"))]
 mod legacy_import;
 mod online_db;
+mod palette;
 mod settings;
-mod sim_device;
-mod textfile;
 mod theme;
-mod themes;
 mod traces_persist;
 mod updater;
-#[cfg(target_family = "wasm")]
-mod web_storage;
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
 const APP_ID: &str = "com.bukutsu.glaciereq";
+
+/// How the app window behaves in agent-driven runs.
+///
+/// Set `GLACIER_AGENT_WINDOW` to `hidden` (never shown), `inactive` (shown
+/// without taking focus) or `normal`. Driver runs default to `inactive` so an
+/// agent never steals the user's focus. See `src-gpui/scripts/agent-drive.sh --help`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AgentWindow {
+    Normal,
+    Inactive,
+    Hidden,
+}
+
+fn agent_window() -> AgentWindow {
+    match std::env::var("GLACIER_AGENT_WINDOW").as_deref() {
+        Ok("hidden") => AgentWindow::Hidden,
+        Ok("inactive") => AgentWindow::Inactive,
+        Ok("normal") => AgentWindow::Normal,
+        _ if std::env::var_os("GPUI_KIT_DRIVER").is_some() => AgentWindow::Inactive,
+        _ => AgentWindow::Normal,
+    }
+}
 
 fn main() {
     // Privileged helper mode: same binary, no UI, no diagnostics file log.
@@ -47,7 +58,7 @@ fn main() {
     // as root.
     #[cfg(target_os = "linux")]
     if std::env::args().nth(1).as_deref() == Some("--hid-helper") {
-        crate::hid_helper::run_helper();
+        glacier_platform::hid_elevated::run_helper();
     }
     #[cfg(target_family = "wasm")]
     gpui_kit::platform::web_init();
@@ -122,9 +133,10 @@ fn main() {
                 ))])
                 .expect("font registration");
             theme::load_theme_registry(cx);
-            let settings = settings::AppSettings::load();
+            let settings = settings::load();
 
-            let options = WindowOptions {
+            let agent_window = agent_window();
+            let mut options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(None, size(px(1340.), px(800.)), cx)),
                 window_min_size: Some(size(px(720.), px(500.))),
                 app_id: Some(APP_ID.into()),
@@ -132,14 +144,22 @@ fn main() {
                 window_decorations: Some(WindowDecorations::Client),
                 ..TitleBar::window_options()
             };
+            if agent_window != AgentWindow::Normal {
+                options.focus = false;
+            }
+            if agent_window == AgentWindow::Hidden {
+                options.show = false;
+            }
 
             gpui_kit::open_window(options, cx, move |window, cx| {
                 window.set_window_title("Glacier EQ");
                 theme::apply(&settings.theme, window.appearance(), cx);
-                cx.new(|cx| app::GlacierApp::new(window, settings, cx))
+                cx.new(|cx| app::GlacierShell::new(window, settings, cx))
             })
             .detach_and_log_err(cx);
 
-            cx.activate(true);
+            if agent_window == AgentWindow::Normal {
+                cx.activate(true);
+            }
         });
 }
