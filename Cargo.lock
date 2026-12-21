@@ -2216,7 +2216,6 @@ dependencies = [
  "glacier-core",
  "glacier-platform",
  "gpui-kit",
- "hidapi",
  "js-sys",
  "libc",
  "log",

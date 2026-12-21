@@ -27,7 +27,6 @@ wasm-bindgen-futures = "0.4"
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 fs2 = "0.4"
-hidapi = { version = "2.6.3", features = ["linux-native"], default-features = false }
 minisign-verify = "0.2"
 ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }

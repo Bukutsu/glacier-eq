@@ -5,15 +5,35 @@
 //! core device session runs on.
 
 use std::ffi::CString;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use glacier_core::device::DeviceIdentity;
-use glacier_core::device::dawn_pro::{DawnProIo, INPUT_LEN, OUTPUT_LEN};
+use glacier_core::device::dawn_pro::{DawnPro, DawnProIo, INPUT_LEN, OUTPUT_LEN};
 use glacier_core::device::profile::SupportedDeviceInfo;
 use glacier_core::device::session::{
-    BlockingDeviceIo as BlockingDeviceIoTrait, HID_READ_BUFFER_BYTES,
+    BlockingDeviceIo as BlockingDeviceIoTrait, BlockingIo, DeviceCommand, DeviceOutcome,
+    HID_READ_BUFFER_BYTES,
 };
-use glacier_core::device::{DeviceProfile, get_supported_device_with_name};
+use glacier_core::device::{
+    Controls, DeviceProfile, DeviceSession, get_supported_device_with_name,
+};
+
+static NONCE: AtomicU8 = AtomicU8::new(0);
+static HID_LOCK: Mutex<()> = Mutex::new(());
+
+/// Caller-owned notifications for one native device operation. The platform
+/// layer owns the transport; the frontend decides what progress and an
+/// elevated-helper spawn mean (a progress bar, stderr lines, diagnostics).
+pub type ProgressHook<'a> = dyn Fn(&str, f32) + Send + Sync + 'a;
+pub type SpawnHook<'a> = dyn Fn() + Send + Sync + 'a;
+
+#[derive(Default)]
+pub struct Hooks<'a> {
+    pub progress: Option<&'a ProgressHook<'a>>,
+    pub on_elevated_spawn: Option<&'a SpawnHook<'a>>,
+}
 
 pub struct HidDawnIo<'a> {
     pub device: &'a hidapi::HidDevice,
@@ -205,4 +225,280 @@ pub fn scan() -> Result<Vec<FoundDevice>, String> {
     }
     devices.sort_by(|a, b| a.profile_name.cmp(&b.profile_name));
     Ok(devices)
+}
+/// Blocking I/O over the opt-in elevated helper (Linux only). Mirrors
+/// HidBlockingIo semantics so the same session code runs over either
+/// transport.
+#[cfg(target_os = "linux")]
+struct ElevatedBlockingIo<'a> {
+    transport: &'a mut crate::hid_elevated::ElevatedTransport,
+    path: &'a str,
+}
+
+#[cfg(target_os = "linux")]
+impl BlockingDeviceIoTrait for ElevatedBlockingIo<'_> {
+    fn write(&mut self, data: &[u8]) -> Result<(), String> {
+        self.transport.write(self.path, data)
+    }
+
+    fn read(&mut self, timeout_ms: i32) -> Result<Vec<u8>, String> {
+        self.transport.read(self.path, timeout_ms)
+    }
+
+    fn reads_include_report_id(&self) -> bool {
+        true
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct ElevatedDawnIo<'a> {
+    transport: &'a mut crate::hid_elevated::ElevatedTransport,
+    path: &'a str,
+}
+
+#[cfg(target_os = "linux")]
+impl DawnProIo for ElevatedDawnIo<'_> {
+    fn write(&mut self, report: &[u8; OUTPUT_LEN]) -> Result<(), String> {
+        self.transport.write(self.path, report)
+    }
+
+    fn get_input_report(&mut self, report: &mut [u8; INPUT_LEN]) -> Result<usize, String> {
+        let bytes = self.transport.dawn_pro_input_report(self.path)?;
+        if bytes.len() > report.len() {
+            return Err(format!(
+                "Oversized Dawn Pro reply: expected at most {} bytes, got {}",
+                report.len(),
+                bytes.len()
+            ));
+        }
+        report[..bytes.len()].copy_from_slice(&bytes);
+        Ok(bytes.len())
+    }
+}
+
+#[cfg(target_os = "linux")]
+static ELEVATED_TRANSPORT: Mutex<Option<crate::hid_elevated::ElevatedTransport>> = Mutex::new(None);
+
+/// Run one operation over the cached elevated transport: clear stale
+/// per-operation state, open exactly the selected DAC, run, then close.
+/// The caller holds HID_LOCK, so transport use stays serialized; the
+/// elevated lock is only ever taken inside it.
+#[cfg(target_os = "linux")]
+fn with_elevated_transport<T>(
+    identity: &DeviceIdentity,
+    direct_error: &str,
+    hooks: &Hooks<'_>,
+    operation: impl FnOnce(&mut crate::hid_elevated::ElevatedTransport) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut slot = ELEVATED_TRANSPORT.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.as_ref().is_some_and(|t| t.is_dead()) {
+        *slot = None;
+    }
+    if slot.is_none() {
+        match crate::hid_elevated::ElevatedTransport::spawn() {
+            Ok(transport) => {
+                if let Some(notice) = hooks.on_elevated_spawn {
+                    notice();
+                }
+                *slot = Some(transport);
+            }
+            Err(error) => {
+                return Err(format!(
+                    "{direct_error}; elevated HID helper unavailable: {error}"
+                ));
+            }
+        }
+    }
+    let transport = slot.as_mut().expect("transport ensured above");
+    let _ = transport.close(&identity.path);
+    if let Err(error) = transport.open(&identity.path) {
+        return Err(format!(
+            "{direct_error}; elevated HID helper could not open the device: {error}"
+        ));
+    }
+    let result = operation(transport);
+    let closed = transport.close(&identity.path);
+    if transport.is_dead() {
+        *slot = None;
+    }
+    match (result, closed) {
+        (Err(error), _) => Err(error),
+        (Ok(value), Ok(())) => Ok(value),
+        (Ok(_), Err(error)) => Err(format!("elevated HID helper close failed: {error}")),
+    }
+}
+
+fn run_blocking_session<T>(
+    io: &mut dyn BlockingDeviceIoTrait,
+    profile: &'static DeviceProfile,
+    hooks: &Hooks<'_>,
+    operation: impl FnOnce(
+        &mut DeviceSession<'_, BlockingIo<'_>>,
+        &'static DeviceProfile,
+    ) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut progress_cb = |message: &str, percentage: f32| {
+        if let Some(progress) = hooks.progress {
+            progress(message, percentage);
+        }
+    };
+    let seed = NONCE.load(Ordering::Relaxed);
+    let mut session = DeviceSession::with_progress_and_nonce(io, profile, &mut progress_cb, seed);
+    let result = operation(&mut session, profile);
+    NONCE.store(session.filter_nonce(), Ordering::Relaxed);
+    result
+}
+
+/// Open the selected DAC, run one session operation over the blocking
+/// transport (direct hidapi, or the elevated helper on Linux when direct
+/// access is denied), and close it. Operations are serialized process-wide
+/// so overlapping requests cannot interleave report writes on one DAC.
+pub fn with_session<T>(
+    identity: &DeviceIdentity,
+    hooks: &Hooks<'_>,
+    operation: impl FnOnce(
+        &mut DeviceSession<'_, BlockingIo<'_>>,
+        &'static DeviceProfile,
+    ) -> Result<T, String>,
+) -> Result<T, String> {
+    let _guard = HID_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    match open_device(identity) {
+        Ok((hid, profile)) => {
+            let mut io = HidBlockingIo {
+                device: &hid,
+                protocol: profile.protocol,
+            };
+            run_blocking_session(&mut io, profile, hooks, operation)
+        }
+        Err(error) => {
+            #[cfg(target_os = "linux")]
+            if crate::hid_elevated::enabled() && is_permission_error(&error) {
+                let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
+                let profile = matched_profile(&api, identity)?;
+                return with_elevated_transport(identity, &error, hooks, |transport| {
+                    let mut io = ElevatedBlockingIo {
+                        transport,
+                        path: &identity.path,
+                    };
+                    run_blocking_session(&mut io, profile, hooks, operation)
+                });
+            }
+            Err(error)
+        }
+    }
+}
+
+/// Run one typed device command over the native transport. This is the same
+/// command/outcome surface the wasm transport drives, so frontends share one
+/// operation vocabulary and only the byte transport differs.
+pub fn execute(
+    identity: &DeviceIdentity,
+    hooks: &Hooks<'_>,
+    command: DeviceCommand,
+) -> Result<DeviceOutcome, String> {
+    with_session(identity, hooks, |session, _profile| {
+        glacier_core::device::block_on(session.execute(command))
+    })
+}
+
+/// Check that the selected DAC can be opened (directly, or through the
+/// elevated helper on Linux).
+pub fn probe(identity: &DeviceIdentity, hooks: &Hooks<'_>) -> Result<(), String> {
+    let _guard = HID_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    match open_device(identity) {
+        Ok(_) => Ok(()),
+        Err(error) => {
+            #[cfg(target_os = "linux")]
+            if crate::hid_elevated::enabled() && is_permission_error(&error) {
+                return with_elevated_transport(identity, &error, hooks, |_| Ok(()));
+            }
+            Err(error)
+        }
+    }
+}
+
+/// Original Dawn Pro utility state, as reported by the device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DawnStatus {
+    pub filter: u8,
+    pub high_gain: bool,
+    pub led: u8,
+    pub volume_step: u8,
+    pub volume_raw: u8,
+}
+
+fn read_dawn_status(dawn: &mut DawnPro<'_>) -> Result<DawnStatus, String> {
+    let settings = dawn.settings()?;
+    let volume = dawn.volume()?;
+    Ok(DawnStatus {
+        filter: settings.filter,
+        high_gain: settings.high_gain,
+        led: settings.led,
+        volume_step: volume.step,
+        volume_raw: volume.raw,
+    })
+}
+
+fn with_dawn<T>(
+    identity: &DeviceIdentity,
+    hooks: &Hooks<'_>,
+    operation: impl FnOnce(&mut DawnPro<'_>) -> Result<T, String>,
+) -> Result<T, String> {
+    let _guard = HID_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    match open_device(identity) {
+        Ok((hid, profile)) => {
+            if profile.controls != Some(Controls::DawnPro) {
+                return Err("These controls require the original Dawn Pro (2FC6:F06A)".to_string());
+            }
+            let mut io = HidDawnIo { device: &hid };
+            operation(&mut DawnPro::new(&mut io))
+        }
+        Err(error) => {
+            #[cfg(target_os = "linux")]
+            if crate::hid_elevated::enabled() && is_permission_error(&error) {
+                let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
+                let profile = matched_profile(&api, identity)?;
+                if profile.controls != Some(Controls::DawnPro) {
+                    return Err(
+                        "These controls require the original Dawn Pro (2FC6:F06A)".to_string()
+                    );
+                }
+                return with_elevated_transport(identity, &error, hooks, |transport| {
+                    let mut io = ElevatedDawnIo {
+                        transport,
+                        path: &identity.path,
+                    };
+                    operation(&mut DawnPro::new(&mut io))
+                });
+            }
+            Err(error)
+        }
+    }
+}
+
+pub fn dawn_status(identity: &DeviceIdentity, hooks: &Hooks<'_>) -> Result<DawnStatus, String> {
+    with_dawn(identity, hooks, read_dawn_status)
+}
+
+pub fn dawn_set(
+    identity: &DeviceIdentity,
+    hooks: &Hooks<'_>,
+    control: &str,
+    value: u8,
+) -> Result<DawnStatus, String> {
+    with_dawn(identity, hooks, |dawn| {
+        match control {
+            "filter" => dawn.set_filter(value)?,
+            "gain" => {
+                if value > 1 {
+                    return Err("Dawn Pro gain must be 0 or 1".into());
+                }
+                dawn.set_gain(value == 1)?;
+            }
+            "volume" => dawn.set_volume(value)?,
+            "led" => dawn.set_led(value)?,
+            _ => return Err("Unknown Dawn Pro control".into()),
+        }
+        read_dawn_status(dawn)
+    })
 }

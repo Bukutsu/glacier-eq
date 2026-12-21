@@ -1,42 +1,36 @@
 // Copyright (c) 2026 Bukutsu
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Native HID transport and hardware operations shared with the desktop app.
-//! Uses hidapi directly and glacier-core's blocking device session. Every
-//! operation takes one process-wide lock so overlapping UI requests cannot
-//! interleave report writes on the same DAC.
+//! Device operations shared by every build: one typed command/outcome
+//! surface over the native glacier-platform::hid transport or the browser
+//! WebHID transport at the bottom of this file. Frontends only translate
+//! outcomes into their own snapshot types.
 
-use std::sync::Mutex;
+use std::sync::Arc;
+#[cfg(target_family = "wasm")]
 use std::sync::atomic::{AtomicU8, Ordering};
+#[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
-use glacier_core::device::dawn_pro::{DawnPro, DawnProIo, INPUT_LEN, OUTPUT_LEN};
+use glacier_app::sim::SimDevice;
 use glacier_core::device::families::cayin::Ru3Control;
-#[cfg(target_family = "wasm")]
-use glacier_core::device::get_supported_device_with_name;
-#[cfg(target_family = "wasm")]
-use glacier_core::device::profile::SupportedDeviceInfo;
-use glacier_core::device::session::BlockingIo;
-use glacier_core::device::{
-    BlockingDeviceIo as BlockingDeviceIoTrait, Controls, DeviceProfile, DeviceSession,
-};
+use glacier_core::device::session::{DeviceCommand, DeviceOutcome};
+use glacier_core::device::{Controls, get_supported_device_with_name};
 use glacier_core::eq::PEQData;
 
 #[cfg(target_family = "wasm")]
-use glacier_core::device::session::{DeviceCommand, DeviceOutcome};
+use glacier_core::device::DeviceProfile;
+#[cfg(target_family = "wasm")]
+use glacier_core::device::DeviceSession;
+#[cfg(target_family = "wasm")]
+use glacier_core::device::profile::SupportedDeviceInfo;
 #[cfg(target_family = "wasm")]
 use wasm_bindgen::JsCast as _;
 
-use glacier_app::sim::SimDevice;
-#[cfg(not(target_family = "wasm"))]
-use glacier_platform::hid::{
-    HidBlockingIo, HidDawnIo, is_permission_error, matched_profile, open_device,
-};
-
-static NONCE: AtomicU8 = AtomicU8::new(0);
-static HID_LOCK: Mutex<()> = Mutex::new(());
-
+pub use glacier_app::progress::OpProgress;
 pub use glacier_core::device::DeviceIdentity;
+#[cfg(target_family = "wasm")]
+static NONCE: AtomicU8 = AtomicU8::new(0);
 
 pub struct UtilitySnapshot {
     pub supported: bool,
@@ -56,107 +50,51 @@ pub struct PushOutcome {
 pub type Ja11ReadResults = Vec<(String, Result<u8, String>)>;
 pub type CayinReadResults = Vec<(String, Result<i16, String>)>;
 
-/// Blocking I/O over the opt-in elevated helper (Linux only). Mirrors
-/// HidBlockingIo semantics so the same session code runs over either
-/// transport.
-#[cfg(target_os = "linux")]
-struct ElevatedBlockingIo<'a> {
-    transport: &'a mut glacier_platform::hid_elevated::ElevatedTransport,
-    path: &'a str,
-}
-
-#[cfg(target_os = "linux")]
-impl BlockingDeviceIoTrait for ElevatedBlockingIo<'_> {
-    fn write(&mut self, data: &[u8]) -> Result<(), String> {
-        self.transport.write(self.path, data)
-    }
-
-    fn read(&mut self, timeout_ms: i32) -> Result<Vec<u8>, String> {
-        self.transport.read(self.path, timeout_ms)
-    }
-
-    fn reads_include_report_id(&self) -> bool {
-        true
+#[cfg(not(target_family = "wasm"))]
+fn elevated_notice() -> impl Fn() {
+    || {
+        crate::diagnostics::record(
+            crate::diagnostics::Level::Info,
+            "device",
+            "Using the opt-in elevated HID helper because direct USB access was denied; installing the udev rule avoids elevation.".to_string(),
+        )
     }
 }
 
-#[cfg(target_os = "linux")]
-struct ElevatedDawnIo<'a> {
-    transport: &'a mut glacier_platform::hid_elevated::ElevatedTransport,
-    path: &'a str,
-}
-
-#[cfg(target_os = "linux")]
-impl DawnProIo for ElevatedDawnIo<'_> {
-    fn write(&mut self, report: &[u8; OUTPUT_LEN]) -> Result<(), String> {
-        self.transport.write(self.path, report)
-    }
-
-    fn get_input_report(&mut self, report: &mut [u8; INPUT_LEN]) -> Result<usize, String> {
-        let bytes = self.transport.dawn_pro_input_report(self.path)?;
-        if bytes.len() > report.len() {
-            return Err(format!(
-                "Oversized Dawn Pro reply: expected at most {} bytes, got {}",
-                report.len(),
-                bytes.len()
-            ));
-        }
-        report[..bytes.len()].copy_from_slice(&bytes);
-        Ok(bytes.len())
-    }
-}
-
-#[cfg(target_os = "linux")]
-static ELEVATED_TRANSPORT: Mutex<Option<glacier_platform::hid_elevated::ElevatedTransport>> =
-    Mutex::new(None);
-
-/// Run one operation over the cached elevated transport: clear stale
-/// per-operation state, open exactly the selected DAC, run, then close.
-/// The caller holds HID_LOCK, so transport use stays serialized; the
-/// elevated lock is only ever taken inside it.
-#[cfg(target_os = "linux")]
-fn with_elevated_transport<T>(
+/// Run one typed command over whichever transport this build has: the
+/// native HID transport (glacier-platform) or WebHID in the browser.
+async fn execute(
     identity: &DeviceIdentity,
-    direct_error: &str,
-    operation: impl FnOnce(&mut glacier_platform::hid_elevated::ElevatedTransport) -> Result<T, String>,
-) -> Result<T, String> {
-    let mut slot = ELEVATED_TRANSPORT.lock().unwrap_or_else(|e| e.into_inner());
-    if slot.as_ref().is_some_and(|t| t.is_dead()) {
-        *slot = None;
+    progress: Option<Arc<OpProgress>>,
+    command: DeviceCommand,
+) -> Result<DeviceOutcome, String> {
+    #[cfg(target_family = "wasm")]
+    {
+        web_execute(identity, progress, command).await
     }
-    if slot.is_none() {
-        match glacier_platform::hid_elevated::ElevatedTransport::spawn() {
-            Ok(transport) => {
-                crate::diagnostics::record(
-                    crate::diagnostics::Level::Info,
-                    "device",
-                    "Using the opt-in elevated HID helper because direct USB access was denied; installing the udev rule avoids elevation.".to_string(),
-                );
-                *slot = Some(transport);
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let progress_cb = |message: &str, percentage: f32| {
+            if let Some(shared) = &progress {
+                shared.set(message, percentage);
             }
-            Err(error) => {
-                return Err(format!(
-                    "{direct_error}; elevated HID helper unavailable: {error}"
-                ));
-            }
-        }
+        };
+        let notice = elevated_notice();
+        let hooks = glacier_platform::hid::Hooks {
+            progress: Some(&progress_cb),
+            on_elevated_spawn: Some(&notice),
+        };
+        glacier_platform::hid::execute(identity, &hooks, command)
     }
-    let transport = slot.as_mut().expect("transport ensured above");
-    let _ = transport.close(&identity.path);
-    if let Err(error) = transport.open(&identity.path) {
-        return Err(format!(
-            "{direct_error}; elevated HID helper could not open the device: {error}"
-        ));
-    }
-    let result = operation(transport);
-    let closed = transport.close(&identity.path);
-    if transport.is_dead() {
-        *slot = None;
-    }
-    match (result, closed) {
-        (Err(error), _) => Err(error),
-        (Ok(value), Ok(())) => Ok(value),
-        (Ok(_), Err(error)) => Err(format!("elevated HID helper close failed: {error}")),
+}
+
+async fn sleep_ms(identity: &DeviceIdentity, ms: u64) {
+    #[cfg(target_family = "wasm")]
+    web_sleep(identity, ms).await;
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let _ = identity;
+        std::thread::sleep(Duration::from_millis(ms));
     }
 }
 
@@ -184,218 +122,16 @@ pub async fn probe(identity: &DeviceIdentity) -> Result<(), String> {
         wasm_bindgen_futures::JsFuture::from(pending)
             .await
             .map_err(js_error)?;
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(target_family = "wasm"))]
     {
-        let _guard = HID_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        match open_device(identity) {
-            Ok(_) => Ok(()),
-            Err(error) => {
-                #[cfg(target_os = "linux")]
-                if glacier_platform::hid_elevated::enabled() && is_permission_error(&error) {
-                    return with_elevated_transport(identity, &error, |_| Ok(()));
-                }
-                Err(error)
-            }
-        }
-    }
-}
-
-pub use glacier_app::progress::OpProgress;
-
-fn with_session<T>(
-    identity: &DeviceIdentity,
-    operation: impl FnOnce(
-        &mut DeviceSession<'_, BlockingIo<'_>>,
-        &'static DeviceProfile,
-    ) -> Result<T, String>,
-) -> Result<T, String> {
-    with_session_progress(identity, None, operation)
-}
-
-fn with_session_progress<T>(
-    identity: &DeviceIdentity,
-    progress: Option<std::sync::Arc<OpProgress>>,
-    operation: impl FnOnce(
-        &mut DeviceSession<'_, BlockingIo<'_>>,
-        &'static DeviceProfile,
-    ) -> Result<T, String>,
-) -> Result<T, String> {
-    let _guard = HID_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    match open_device(identity) {
-        Ok((hid, profile)) => {
-            let mut io = HidBlockingIo {
-                device: &hid,
-                protocol: profile.protocol,
-            };
-            run_blocking_session(&mut io, profile, progress, operation)
-        }
-        Err(error) => {
-            #[cfg(target_os = "linux")]
-            if glacier_platform::hid_elevated::enabled() && is_permission_error(&error) {
-                let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
-                let profile = matched_profile(&api, identity)?;
-                return with_elevated_transport(identity, &error, |transport| {
-                    let mut io = ElevatedBlockingIo {
-                        transport,
-                        path: &identity.path,
-                    };
-                    run_blocking_session(&mut io, profile, progress, operation)
-                });
-            }
-            Err(error)
-        }
-    }
-}
-
-fn run_blocking_session<T>(
-    io: &mut dyn BlockingDeviceIoTrait,
-    profile: &'static DeviceProfile,
-    progress: Option<std::sync::Arc<OpProgress>>,
-    operation: impl FnOnce(
-        &mut DeviceSession<'_, BlockingIo<'_>>,
-        &'static DeviceProfile,
-    ) -> Result<T, String>,
-) -> Result<T, String> {
-    let mut progress_cb = move |message: &str, percentage: f32| {
-        if let Some(shared) = &progress {
-            shared.set(message, percentage);
-        }
-    };
-    let seed = NONCE.load(Ordering::Relaxed);
-    let mut session = DeviceSession::with_progress_and_nonce(io, profile, &mut progress_cb, seed);
-    let result = operation(&mut session, profile);
-    NONCE.store(session.filter_nonce(), Ordering::Relaxed);
-    result
-}
-
-pub async fn read_eq(
-    identity: &DeviceIdentity,
-    progress: Option<std::sync::Arc<OpProgress>>,
-) -> Result<(PEQData, Vec<String>), String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return match web_execute(identity, progress, DeviceCommand::Pull).await? {
-            outcome => expect_read(outcome),
+        let notice = elevated_notice();
+        let hooks = glacier_platform::hid::Hooks {
+            progress: None,
+            on_elevated_spawn: Some(&notice),
         };
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session_progress(identity, progress, |session, _profile| {
-            glacier_core::device::block_on(session.read_eq())
-        })
-    }
-}
-
-pub async fn persistent_push(
-    identity: &DeviceIdentity,
-    peq: PEQData,
-    skip_verification: bool,
-    melody_slot: Option<u8>,
-    fiio_slot: Option<u8>,
-    progress: Option<std::sync::Arc<OpProgress>>,
-) -> Result<PushOutcome, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return expect_write(
-            web_execute(
-                identity,
-                progress,
-                DeviceCommand::Push {
-                    peq,
-                    skip_verification,
-                    melody_slot,
-                    fiio_slot,
-                },
-            )
-            .await?,
-        );
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session_progress(identity, progress, |session, profile| {
-            if let Some(slot) = fiio_slot {
-                session.set_fiio_write_slot(slot)?;
-            } else if let Some(slot) = melody_slot {
-                session.set_melody_write_slot(slot)?;
-            } else {
-                let _ = profile;
-            }
-            let (committed, warnings) = if skip_verification {
-                glacier_core::device::block_on(session.unverified_push(peq))?
-            } else {
-                glacier_core::device::block_on(session.persistent_push(peq))?
-            };
-            Ok(PushOutcome {
-                committed,
-                warnings,
-                restarts: session.save_restarts_device(),
-            })
-        })
-    }
-}
-
-/// Volatile apply with backup/rollback: writes the DAC's RAM only (no
-/// flash commit), restoring the previous state if the write fails.
-pub async fn apply_ram(
-    identity: &DeviceIdentity,
-    peq: PEQData,
-) -> Result<(PEQData, Vec<String>), String> {
-    #[cfg(target_family = "wasm")]
-    {
-        let outcome =
-            expect_write(web_execute(identity, None, DeviceCommand::Apply { peq }).await?)?;
-        return Ok((outcome.committed, outcome.warnings));
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            glacier_core::device::block_on(session.apply_ram(peq))
-        })
-    }
-}
-
-pub async fn live_apply(
-    identity: &DeviceIdentity,
-    peq: PEQData,
-    melody_slot: Option<u8>,
-) -> Result<(PEQData, Vec<String>), String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return match web_execute(
-            identity,
-            None,
-            DeviceCommand::LiveApply { peq, melody_slot },
-        )
-        .await?
-        {
-            DeviceOutcome::Write(write) => Ok((write.committed, write.warnings)),
-            _ => Err("Unexpected outcome from live apply".into()),
-        };
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            session.set_live_melody_slot(melody_slot)?;
-            glacier_core::device::block_on(session.live_apply(peq))
-        })
-    }
-}
-
-pub async fn firmware_version(identity: &DeviceIdentity) -> Result<Option<String>, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return match web_execute(identity, None, DeviceCommand::Firmware).await? {
-            DeviceOutcome::Firmware(version) => Ok(version),
-            _ => Err("Unexpected outcome from firmware read".into()),
-        };
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            glacier_core::device::block_on(session.firmware_version())
-        })
+        glacier_platform::hid::probe(identity, &hooks)
     }
 }
 
@@ -410,109 +146,169 @@ fn to_snapshot(state: glacier_core::device::DacUtilityState) -> UtilitySnapshot 
     }
 }
 
+fn into_read(outcome: DeviceOutcome) -> Result<(PEQData, Vec<String>), String> {
+    match outcome {
+        DeviceOutcome::Read(read) => Ok((read.peq, read.warnings)),
+        _ => Err("Unexpected outcome from device read".into()),
+    }
+}
+
+fn into_write(outcome: DeviceOutcome) -> Result<PushOutcome, String> {
+    match outcome {
+        DeviceOutcome::Write(write) => Ok(PushOutcome {
+            committed: write.committed,
+            warnings: write.warnings,
+            restarts: write.restarts,
+        }),
+        _ => Err("Unexpected outcome from device write".into()),
+    }
+}
+
+fn into_utility(outcome: DeviceOutcome) -> Result<UtilitySnapshot, String> {
+    match outcome {
+        DeviceOutcome::Utility(state) => Ok(to_snapshot(state)),
+        _ => Err("Unexpected outcome from device control".into()),
+    }
+}
+
+fn into_control(outcome: DeviceOutcome) -> Result<Option<u8>, String> {
+    match outcome {
+        DeviceOutcome::Control(value) => Ok(value),
+        _ => Err("Unexpected outcome from device control".into()),
+    }
+}
+
+fn into_setting(outcome: DeviceOutcome) -> Result<Option<i16>, String> {
+    match outcome {
+        DeviceOutcome::Setting(value) => Ok(value),
+        _ => Err("Unexpected outcome from device setting".into()),
+    }
+}
+
+fn into_name(outcome: DeviceOutcome, what: &str) -> Result<String, String> {
+    match outcome {
+        DeviceOutcome::Name(name) => Ok(name),
+        _ => Err(format!("Unexpected outcome from {what}")),
+    }
+}
+
+fn into_firmware(outcome: DeviceOutcome) -> Result<Option<String>, String> {
+    match outcome {
+        DeviceOutcome::Firmware(version) => Ok(version),
+        _ => Err("Unexpected outcome from firmware read".into()),
+    }
+}
+
+fn into_restarts(outcome: DeviceOutcome) -> Result<bool, String> {
+    match outcome {
+        DeviceOutcome::Restarts(restarts) => Ok(restarts),
+        _ => Err("Unexpected outcome from EQ reset".into()),
+    }
+}
+
+pub async fn read_eq(
+    identity: &DeviceIdentity,
+    progress: Option<Arc<OpProgress>>,
+) -> Result<(PEQData, Vec<String>), String> {
+    into_read(execute(identity, progress, DeviceCommand::Pull).await?)
+}
+
+pub async fn persistent_push(
+    identity: &DeviceIdentity,
+    peq: PEQData,
+    skip_verification: bool,
+    melody_slot: Option<u8>,
+    fiio_slot: Option<u8>,
+    progress: Option<Arc<OpProgress>>,
+) -> Result<PushOutcome, String> {
+    into_write(
+        execute(
+            identity,
+            progress,
+            DeviceCommand::Push {
+                peq,
+                skip_verification,
+                melody_slot,
+                fiio_slot,
+            },
+        )
+        .await?,
+    )
+}
+
+/// Volatile apply with backup/rollback: writes the DAC's RAM only (no
+/// flash commit), restoring the previous state if the write fails.
+pub async fn apply_ram(
+    identity: &DeviceIdentity,
+    peq: PEQData,
+) -> Result<(PEQData, Vec<String>), String> {
+    let outcome = into_write(execute(identity, None, DeviceCommand::Apply { peq }).await?)?;
+    Ok((outcome.committed, outcome.warnings))
+}
+
+pub async fn live_apply(
+    identity: &DeviceIdentity,
+    peq: PEQData,
+    melody_slot: Option<u8>,
+) -> Result<(PEQData, Vec<String>), String> {
+    let outcome = into_write(
+        execute(
+            identity,
+            None,
+            DeviceCommand::LiveApply { peq, melody_slot },
+        )
+        .await?,
+    )?;
+    Ok((outcome.committed, outcome.warnings))
+}
+
+pub async fn firmware_version(identity: &DeviceIdentity) -> Result<Option<String>, String> {
+    into_firmware(execute(identity, None, DeviceCommand::Firmware).await?)
+}
+
 pub async fn utility_status(identity: &DeviceIdentity) -> Result<UtilitySnapshot, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return expect_utility(web_execute(identity, None, DeviceCommand::UtilityStatus).await?);
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            glacier_core::device::block_on(session.utility_status()).map(to_snapshot)
-        })
-    }
+    into_utility(execute(identity, None, DeviceCommand::UtilityStatus).await?)
 }
 
 pub async fn set_filter_mode(
     identity: &DeviceIdentity,
     mode: &str,
 ) -> Result<UtilitySnapshot, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return expect_utility(
-            web_execute(
-                identity,
-                None,
-                DeviceCommand::FilterMode {
-                    mode: mode.to_string(),
-                },
-            )
-            .await?,
-        );
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            glacier_core::device::block_on(session.set_filter_mode(mode)).map(to_snapshot)
-        })
-    }
+    into_utility(
+        execute(
+            identity,
+            None,
+            DeviceCommand::FilterMode {
+                mode: mode.to_string(),
+            },
+        )
+        .await?,
+    )
 }
 
 pub async fn set_amp_mode(
     identity: &DeviceIdentity,
     class_ab: bool,
 ) -> Result<UtilitySnapshot, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return expect_utility(
-            web_execute(identity, None, DeviceCommand::AmpMode { class_ab }).await?,
-        );
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            glacier_core::device::block_on(session.set_amp_mode(class_ab)).map(to_snapshot)
-        })
-    }
+    into_utility(execute(identity, None, DeviceCommand::AmpMode { class_ab }).await?)
 }
 
 pub async fn set_gain_mode(
     identity: &DeviceIdentity,
     high: bool,
 ) -> Result<UtilitySnapshot, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return expect_utility(
-            web_execute(identity, None, DeviceCommand::GainMode { high }).await?,
-        );
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            glacier_core::device::block_on(session.set_gain_mode(high)).map(to_snapshot)
-        })
-    }
+    into_utility(execute(identity, None, DeviceCommand::GainMode { high }).await?)
 }
 
 pub async fn set_mic_volume(identity: &DeviceIdentity, db: i8) -> Result<UtilitySnapshot, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return expect_utility(web_execute(identity, None, DeviceCommand::MicVolume { db }).await?);
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            glacier_core::device::block_on(session.set_mic_volume(db)).map(to_snapshot)
-        })
-    }
+    into_utility(execute(identity, None, DeviceCommand::MicVolume { db }).await?)
 }
 
 pub async fn set_balance(
     identity: &DeviceIdentity,
     balance: i8,
 ) -> Result<UtilitySnapshot, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return expect_utility(
-            web_execute(identity, None, DeviceCommand::Balance { balance }).await?,
-        );
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            glacier_core::device::block_on(session.set_balance(balance)).map(to_snapshot)
-        })
-    }
+    into_utility(execute(identity, None, DeviceCommand::Balance { balance }).await?)
 }
 
 pub async fn reset_eq(
@@ -520,9 +316,8 @@ pub async fn reset_eq(
     melody_slot: Option<u8>,
     fiio_slot: Option<u8>,
 ) -> Result<bool, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return match web_execute(
+    into_restarts(
+        execute(
             identity,
             None,
             DeviceCommand::ResetEq {
@@ -530,82 +325,41 @@ pub async fn reset_eq(
                 fiio_slot,
             },
         )
-        .await?
-        {
-            DeviceOutcome::Restarts(restarts) => Ok(restarts),
-            _ => Err("Unexpected outcome from EQ reset".into()),
-        };
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            if let Some(slot) = fiio_slot {
-                session.set_fiio_write_slot(slot)?;
-            } else if let Some(slot) = melody_slot {
-                session.set_melody_write_slot(slot)?;
-            }
-            glacier_core::device::block_on(session.reset_eq())
-        })
-    }
+        .await?,
+    )
 }
 
 pub async fn reset_controls(identity: &DeviceIdentity) -> Result<UtilitySnapshot, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        if web_profile(identity)?.controls == Some(Controls::Cayin) {
-            web_execute(identity, None, DeviceCommand::CayinReset { factory: false }).await?;
-            return expect_utility(
-                web_execute(identity, None, DeviceCommand::UtilityStatus).await?,
-            );
-        }
-        return expect_utility(web_execute(identity, None, DeviceCommand::ResetControls).await?);
+    let cayin = get_supported_device_with_name(
+        identity.vendor_id,
+        identity.product_id,
+        Some(&identity.profile_name),
+    )
+    .is_some_and(|profile| profile.controls == Some(Controls::Cayin));
+    if cayin {
+        // Cayin has no reset-controls command; its reset is utility-scoped,
+        // so reset first and then read the utility state back.
+        execute(identity, None, DeviceCommand::CayinReset { factory: false }).await?;
+        return into_utility(execute(identity, None, DeviceCommand::UtilityStatus).await?);
     }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, profile| {
-            if profile.controls == Some(Controls::Cayin) {
-                glacier_core::device::block_on(session.cayin_reset_controls())?;
-                return glacier_core::device::block_on(session.utility_status()).map(to_snapshot);
-            }
-            glacier_core::device::block_on(session.reset_controls()).map(to_snapshot)
-        })
-    }
+    into_utility(execute(identity, None, DeviceCommand::ResetControls).await?)
 }
 
 pub async fn factory_reset(identity: &DeviceIdentity) -> Result<(), String> {
-    #[cfg(target_family = "wasm")]
-    {
-        web_execute(identity, None, DeviceCommand::FactoryReset).await?;
-        return Ok(());
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            glacier_core::device::block_on(session.factory_reset())
-        })
-    }
+    execute(identity, None, DeviceCommand::FactoryReset).await?;
+    Ok(())
 }
 
 pub async fn melody_name(identity: &DeviceIdentity, slot: u8) -> Result<String, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return match web_execute(
+    into_name(
+        execute(
             identity,
             None,
             DeviceCommand::MelodyName { slot, name: None },
         )
-        .await?
-        {
-            DeviceOutcome::Name(name) => Ok(name),
-            _ => Err("Unexpected outcome from Melody name read".into()),
-        };
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            glacier_core::device::block_on(session.melody_name(slot))
-        })
-    }
+        .await?,
+        "Melody name read",
+    )
 }
 
 pub async fn set_melody_name(
@@ -613,9 +367,8 @@ pub async fn set_melody_name(
     slot: u8,
     name: &str,
 ) -> Result<String, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return match web_execute(
+    into_name(
+        execute(
             identity,
             None,
             DeviceCommand::MelodyName {
@@ -623,47 +376,23 @@ pub async fn set_melody_name(
                 name: Some(name.to_string()),
             },
         )
-        .await?
-        {
-            DeviceOutcome::Name(name) => Ok(name),
-            _ => Err("Unexpected outcome from Melody name write".into()),
-        };
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            glacier_core::device::block_on(session.set_melody_name(slot, name))
-        })
-    }
+        .await?,
+        "Melody name write",
+    )
 }
 
 pub async fn melody_preset(
     identity: &DeviceIdentity,
     preset: Option<u8>,
 ) -> Result<Option<u8>, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return expect_control(
-            web_execute(
-                identity,
-                None,
-                DeviceCommand::MelodyControl { value: preset },
-            )
-            .await?,
-        );
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, profile| {
-            if let Some(preset) = preset {
-                glacier_core::device::block_on(session.set_melody_preset(preset)).map(Some)
-            } else {
-                let _ = profile;
-                session.require_melody()?;
-                Ok(None)
-            }
-        })
-    }
+    into_control(
+        execute(
+            identity,
+            None,
+            DeviceCommand::MelodyControl { value: preset },
+        )
+        .await?,
+    )
 }
 
 pub async fn select_user_bank_and_read(
@@ -671,92 +400,49 @@ pub async fn select_user_bank_and_read(
     slot: u8,
     is_melody: bool,
 ) -> Result<(PEQData, Vec<String>), String> {
-    #[cfg(target_family = "wasm")]
-    {
-        if is_melody {
-            web_execute(
-                identity,
-                None,
-                DeviceCommand::MelodyControl { value: Some(slot) },
-            )
-            .await?;
-        } else {
-            web_execute(identity, None, DeviceCommand::UserEqBank { slot }).await?;
-        }
-        return expect_read(web_execute(identity, None, DeviceCommand::Pull).await?);
+    if is_melody {
+        execute(
+            identity,
+            None,
+            DeviceCommand::MelodyControl { value: Some(slot) },
+        )
+        .await?;
+    } else {
+        execute(identity, None, DeviceCommand::UserEqBank { slot }).await?;
     }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            glacier_core::device::block_on(async {
-                if is_melody {
-                    session.set_melody_preset(slot).await?;
-                } else {
-                    session.set_user_eq_bank(slot).await?;
-                }
-                session.read_eq().await
-            })
-        })
-    }
+    into_read(execute(identity, None, DeviceCommand::Pull).await?)
 }
 
 pub async fn ja11_read_all(identity: &DeviceIdentity) -> Result<Ja11ReadResults, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        let mut results = Vec::new();
-        for key in ["microphone", "uac", "volume"] {
-            let mut last_error = String::from("JA11 read timeout");
-            let mut outcome = None;
-            for attempt in 0..3 {
-                if attempt > 0 {
-                    web_sleep(identity, 400).await;
-                }
-                match web_execute(
-                    identity,
-                    None,
-                    DeviceCommand::Ja11Control {
-                        control: key.to_string(),
-                        value: None,
-                    },
-                )
-                .await
-                {
-                    Ok(DeviceOutcome::Control(Some(value))) => {
-                        outcome = Some(Ok(value));
-                        break;
-                    }
-                    Ok(_) => last_error = "JA11 read returned no value".into(),
-                    Err(error) => last_error = error,
-                }
+    let mut results = Vec::new();
+    for key in ["microphone", "uac", "volume"] {
+        let mut last_error = String::from("JA11 read timeout");
+        let mut outcome = None;
+        for attempt in 0..3 {
+            if attempt > 0 {
+                sleep_ms(identity, 400).await;
             }
-            results.push((key.to_string(), outcome.unwrap_or(Err(last_error))));
+            match execute(
+                identity,
+                None,
+                DeviceCommand::Ja11Control {
+                    control: key.to_string(),
+                    value: None,
+                },
+            )
+            .await
+            {
+                Ok(DeviceOutcome::Control(Some(value))) => {
+                    outcome = Some(Ok(value));
+                    break;
+                }
+                Ok(_) => last_error = "JA11 read returned no value".into(),
+                Err(error) => last_error = error,
+            }
         }
-        return Ok(results);
+        results.push((key.to_string(), outcome.unwrap_or(Err(last_error))));
     }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            let mut results = Vec::new();
-            for key in ["microphone", "uac", "volume"] {
-                let mut last_error = String::from("JA11 read timeout");
-                let mut outcome = None;
-                for attempt in 0..3 {
-                    if attempt > 0 {
-                        std::thread::sleep(Duration::from_millis(400));
-                    }
-                    match glacier_core::device::block_on(session.ja11_control(key)) {
-                        Ok(value) => {
-                            outcome = Some(Ok(value));
-                            break;
-                        }
-                        Err(error) => last_error = error,
-                    }
-                }
-                results.push((key.to_string(), outcome.unwrap_or(Err(last_error))));
-            }
-            Ok(results)
-        })
-    }
+    Ok(results)
 }
 
 pub async fn ja11_control(
@@ -764,31 +450,17 @@ pub async fn ja11_control(
     control: &str,
     value: Option<u8>,
 ) -> Result<Option<u8>, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return expect_control(
-            web_execute(
-                identity,
-                None,
-                DeviceCommand::Ja11Control {
-                    control: control.to_string(),
-                    value,
-                },
-            )
-            .await?,
-        );
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            glacier_core::device::block_on(async {
-                match value {
-                    Some(value) => session.set_ja11_control(control, value).await,
-                    None => session.ja11_control(control).await.map(Some),
-                }
-            })
-        })
-    }
+    into_control(
+        execute(
+            identity,
+            None,
+            DeviceCommand::Ja11Control {
+                control: control.to_string(),
+                value,
+            },
+        )
+        .await?,
+    )
 }
 
 fn parse_cayin_control(control: &str) -> Result<Ru3Control, String> {
@@ -808,63 +480,40 @@ fn parse_cayin_control(control: &str) -> Result<Ru3Control, String> {
     }
 }
 
+const CAYIN_READABLE: &[(&str, Ru3Control)] = &[
+    ("eq_mode", Ru3Control::EqMode),
+    ("volume", Ru3Control::Volume),
+    ("output_mode", Ru3Control::OutputMode),
+    ("gain", Ru3Control::Gain),
+    ("balance", Ru3Control::Balance),
+    ("filter", Ru3Control::Filter),
+    ("brightness", Ru3Control::Brightness),
+    ("auto_off", Ru3Control::AutoOff),
+    ("theme", Ru3Control::Theme),
+    ("uac", Ru3Control::Uac),
+];
+
 pub async fn cayin_read_all(identity: &DeviceIdentity) -> Result<CayinReadResults, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        let mut results = Vec::new();
-        for (key, control) in [
-            ("eq_mode", Ru3Control::EqMode),
-            ("volume", Ru3Control::Volume),
-            ("output_mode", Ru3Control::OutputMode),
-            ("gain", Ru3Control::Gain),
-            ("balance", Ru3Control::Balance),
-            ("filter", Ru3Control::Filter),
-            ("brightness", Ru3Control::Brightness),
-            ("auto_off", Ru3Control::AutoOff),
-            ("theme", Ru3Control::Theme),
-            ("uac", Ru3Control::Uac),
-        ] {
-            let result = match web_execute(
-                identity,
-                None,
-                DeviceCommand::CayinControl {
-                    control,
-                    value: None,
-                },
-            )
-            .await
-            {
-                Ok(DeviceOutcome::Setting(Some(value))) => Ok(value),
-                Ok(DeviceOutcome::Setting(None)) => Err("Cayin read returned no value".into()),
-                Ok(_) => Err("Unexpected outcome from Cayin read".into()),
-                Err(error) => Err(error),
-            };
-            results.push((key.to_string(), result));
-        }
-        return Ok(results);
+    let mut results = Vec::new();
+    for (key, control) in CAYIN_READABLE {
+        let result = match execute(
+            identity,
+            None,
+            DeviceCommand::CayinControl {
+                control: *control,
+                value: None,
+            },
+        )
+        .await
+        {
+            Ok(DeviceOutcome::Setting(Some(value))) => Ok(value),
+            Ok(DeviceOutcome::Setting(None)) => Err("Cayin read returned no value".into()),
+            Ok(_) => Err("Unexpected outcome from Cayin read".into()),
+            Err(error) => Err(error),
+        };
+        results.push((key.to_string(), result));
     }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_session(identity, |session, _profile| {
-            let mut results = Vec::new();
-            for (key, control) in [
-                ("eq_mode", Ru3Control::EqMode),
-                ("volume", Ru3Control::Volume),
-                ("output_mode", Ru3Control::OutputMode),
-                ("gain", Ru3Control::Gain),
-                ("balance", Ru3Control::Balance),
-                ("filter", Ru3Control::Filter),
-                ("brightness", Ru3Control::Brightness),
-                ("auto_off", Ru3Control::AutoOff),
-                ("theme", Ru3Control::Theme),
-                ("uac", Ru3Control::Uac),
-            ] {
-                let result = glacier_core::device::block_on(session.cayin_control(control));
-                results.push((key.to_string(), result));
-            }
-            Ok(results)
-        })
-    }
+    Ok(results)
 }
 
 pub async fn cayin_control(
@@ -872,119 +521,67 @@ pub async fn cayin_control(
     control: &str,
     value: Option<i16>,
 ) -> Result<Option<i16>, String> {
+    into_setting(
+        execute(
+            identity,
+            None,
+            DeviceCommand::CayinControl {
+                control: parse_cayin_control(control)?,
+                value,
+            },
+        )
+        .await?,
+    )
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn to_app_dawn(status: glacier_platform::hid::DawnStatus) -> glacier_app::dawn::DawnState {
+    glacier_app::dawn::DawnState {
+        filter: i32::from(status.filter),
+        high_gain: status.high_gain,
+        led: i32::from(status.led),
+        volume_step: i32::from(status.volume_step),
+        volume_raw: i32::from(status.volume_raw),
+    }
+}
+
+pub async fn dawn_state(
+    _identity: &DeviceIdentity,
+) -> Result<glacier_app::dawn::DawnState, String> {
     #[cfg(target_family = "wasm")]
     {
-        return expect_setting(
-            web_execute(
-                identity,
-                None,
-                DeviceCommand::CayinControl {
-                    control: parse_cayin_control(control)?,
-                    value,
-                },
-            )
-            .await?,
-        );
+        Err(dawn_unsupported())
     }
     #[cfg(not(target_family = "wasm"))]
     {
-        let control = parse_cayin_control(control)?;
-        with_session(identity, |session, _profile| {
-            glacier_core::device::block_on(async {
-                match value {
-                    Some(value) => session.set_cayin_control(control, value).await,
-                    None => session.cayin_control(control).await.map(Some),
-                }
-            })
-        })
-    }
-}
-
-fn read_dawn_state(dawn: &mut DawnPro<'_>) -> Result<glacier_app::dawn::DawnState, String> {
-    let settings = dawn.settings()?;
-    let volume = dawn.volume()?;
-    Ok(glacier_app::dawn::DawnState {
-        filter: i32::from(settings.filter),
-        high_gain: settings.high_gain,
-        led: i32::from(settings.led),
-        volume_step: i32::from(volume.step),
-        volume_raw: i32::from(volume.raw),
-    })
-}
-
-fn with_dawn<T>(
-    identity: &DeviceIdentity,
-    operation: impl FnOnce(&mut DawnPro<'_>) -> Result<T, String>,
-) -> Result<T, String> {
-    let _guard = HID_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    match open_device(identity) {
-        Ok((hid, profile)) => {
-            if profile.controls != Some(Controls::DawnPro) {
-                return Err("These controls require the original Dawn Pro (2FC6:F06A)".to_string());
-            }
-            let mut io = HidDawnIo { device: &hid };
-            operation(&mut DawnPro::new(&mut io))
-        }
-        Err(error) => {
-            #[cfg(target_os = "linux")]
-            if glacier_platform::hid_elevated::enabled() && is_permission_error(&error) {
-                let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
-                let profile = matched_profile(&api, identity)?;
-                if profile.controls != Some(Controls::DawnPro) {
-                    return Err(
-                        "These controls require the original Dawn Pro (2FC6:F06A)".to_string()
-                    );
-                }
-                return with_elevated_transport(identity, &error, |transport| {
-                    let mut io = ElevatedDawnIo {
-                        transport,
-                        path: &identity.path,
-                    };
-                    operation(&mut DawnPro::new(&mut io))
-                });
-            }
-            Err(error)
-        }
-    }
-}
-
-pub async fn dawn_state(identity: &DeviceIdentity) -> Result<glacier_app::dawn::DawnState, String> {
-    #[cfg(target_family = "wasm")]
-    {
-        return Err(dawn_unsupported());
-    }
-    #[cfg(not(target_family = "wasm"))]
-    {
-        with_dawn(identity, read_dawn_state)
+        let notice = elevated_notice();
+        let hooks = glacier_platform::hid::Hooks {
+            progress: None,
+            on_elevated_spawn: Some(&notice),
+        };
+        let status = glacier_platform::hid::dawn_status(_identity, &hooks)?;
+        Ok(to_app_dawn(status))
     }
 }
 
 pub async fn set_dawn_control(
-    identity: &DeviceIdentity,
-    control: &str,
-    value: u8,
+    _identity: &DeviceIdentity,
+    _control: &str,
+    _value: u8,
 ) -> Result<glacier_app::dawn::DawnState, String> {
     #[cfg(target_family = "wasm")]
     {
-        return Err(dawn_unsupported());
+        Err(dawn_unsupported())
     }
     #[cfg(not(target_family = "wasm"))]
     {
-        with_dawn(identity, |dawn| {
-            match control {
-                "filter" => dawn.set_filter(value)?,
-                "gain" => {
-                    if value > 1 {
-                        return Err("Dawn Pro gain must be 0 or 1".into());
-                    }
-                    dawn.set_gain(value == 1)?;
-                }
-                "volume" => dawn.set_volume(value)?,
-                "led" => dawn.set_led(value)?,
-                _ => return Err("Unknown Dawn Pro control".into()),
-            }
-            read_dawn_state(dawn)
-        })
+        let notice = elevated_notice();
+        let hooks = glacier_platform::hid::Hooks {
+            progress: None,
+            on_elevated_spawn: Some(&notice),
+        };
+        let status = glacier_platform::hid::dawn_set(_identity, &hooks, _control, _value)?;
+        Ok(to_app_dawn(status))
     }
 }
 
@@ -1135,112 +732,9 @@ async fn web_sleep(identity: &DeviceIdentity, ms: u64) {
 }
 
 #[cfg(target_family = "wasm")]
-fn expect_read(outcome: DeviceOutcome) -> Result<(PEQData, Vec<String>), String> {
-    match outcome {
-        DeviceOutcome::Read(read) => Ok((read.peq, read.warnings)),
-        _ => Err("Unexpected outcome from device read".into()),
-    }
-}
-
-#[cfg(target_family = "wasm")]
-fn expect_write(outcome: DeviceOutcome) -> Result<PushOutcome, String> {
-    match outcome {
-        DeviceOutcome::Write(write) => Ok(PushOutcome {
-            committed: write.committed,
-            warnings: write.warnings,
-            restarts: write.restarts,
-        }),
-        _ => Err("Unexpected outcome from device write".into()),
-    }
-}
-
-#[cfg(target_family = "wasm")]
-fn expect_utility(outcome: DeviceOutcome) -> Result<UtilitySnapshot, String> {
-    match outcome {
-        DeviceOutcome::Utility(state) => Ok(to_snapshot(state)),
-        _ => Err("Unexpected outcome from device control".into()),
-    }
-}
-
-#[cfg(target_family = "wasm")]
-fn expect_control(outcome: DeviceOutcome) -> Result<Option<u8>, String> {
-    match outcome {
-        DeviceOutcome::Control(value) => Ok(value),
-        _ => Err("Unexpected outcome from device control".into()),
-    }
-}
-
-#[cfg(target_family = "wasm")]
-fn expect_setting(outcome: DeviceOutcome) -> Result<Option<i16>, String> {
-    match outcome {
-        DeviceOutcome::Setting(value) => Ok(value),
-        _ => Err("Unexpected outcome from device setting".into()),
-    }
-}
-
-#[cfg(target_family = "wasm")]
 fn dawn_unsupported() -> String {
     "Original Dawn Pro controls require the desktop app; WebHID cannot request its input GET_REPORT."
         .to_string()
-}
-
-// ─── Web (wasm) transport stubs ───────────────────────────────────────────────
-// The desktop build talks to DACs through hidapi. The browser has no such API,
-// so a web build would implement these with WebHID instead; until it does,
-// every transport call fails loudly instead of pretending to work.
-#[cfg(target_family = "wasm")]
-pub struct WasmHidDevice;
-
-#[cfg(target_family = "wasm")]
-fn web_hid_unsupported() -> String {
-    "WebHID transport is not implemented in this build".to_string()
-}
-
-#[cfg(target_family = "wasm")]
-struct HidDawnIo<'a> {
-    #[allow(dead_code)]
-    device: &'a WasmHidDevice,
-}
-
-#[cfg(target_family = "wasm")]
-impl DawnProIo for HidDawnIo<'_> {
-    fn write(&mut self, _report: &[u8; OUTPUT_LEN]) -> Result<(), String> {
-        Err(web_hid_unsupported())
-    }
-
-    fn get_input_report(&mut self, _report: &mut [u8; INPUT_LEN]) -> Result<usize, String> {
-        Err(web_hid_unsupported())
-    }
-}
-
-#[cfg(target_family = "wasm")]
-struct HidBlockingIo<'a> {
-    #[allow(dead_code)]
-    device: &'a WasmHidDevice,
-    #[allow(dead_code)]
-    protocol: &'static glacier_core::device::Protocol,
-}
-
-#[cfg(target_family = "wasm")]
-impl BlockingDeviceIoTrait for HidBlockingIo<'_> {
-    fn write(&mut self, _data: &[u8]) -> Result<(), String> {
-        Err(web_hid_unsupported())
-    }
-
-    fn read(&mut self, _timeout_ms: i32) -> Result<Vec<u8>, String> {
-        Err(web_hid_unsupported())
-    }
-
-    fn reads_include_report_id(&self) -> bool {
-        true
-    }
-}
-
-#[cfg(target_family = "wasm")]
-fn open_device(
-    _identity: &DeviceIdentity,
-) -> Result<(WasmHidDevice, &'static DeviceProfile), String> {
-    Err(web_hid_unsupported())
 }
 
 #[cfg(target_family = "wasm")]
