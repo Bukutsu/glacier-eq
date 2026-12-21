@@ -11,5 +11,7 @@
 pub mod clock;
 pub mod dirs;
 pub mod files;
+#[cfg(target_os = "linux")]
+pub mod hid_elevated;
 pub mod profiles;
 pub mod storage;

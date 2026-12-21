@@ -14,8 +14,6 @@ mod graph;
 mod hardware;
 #[cfg(test)]
 mod headless_tests;
-#[cfg(target_os = "linux")]
-mod hid_helper;
 mod i18n;
 // Reads the previous desktop build's webview SQLite localStorage: desktop only.
 #[cfg(not(target_family = "wasm"))]
@@ -60,7 +58,7 @@ fn main() {
     // as root.
     #[cfg(target_os = "linux")]
     if std::env::args().nth(1).as_deref() == Some("--hid-helper") {
-        crate::hid_helper::run_helper();
+        glacier_platform::hid_elevated::run_helper();
     }
     #[cfg(target_family = "wasm")]
     gpui_kit::platform::web_init();

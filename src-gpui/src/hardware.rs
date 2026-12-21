@@ -153,7 +153,7 @@ impl BlockingDeviceIoTrait for HidBlockingIo<'_> {
 /// transport.
 #[cfg(target_os = "linux")]
 struct ElevatedBlockingIo<'a> {
-    transport: &'a mut crate::hid_helper::ElevatedTransport,
+    transport: &'a mut glacier_platform::hid_elevated::ElevatedTransport,
     path: &'a str,
 }
 
@@ -174,7 +174,7 @@ impl BlockingDeviceIoTrait for ElevatedBlockingIo<'_> {
 
 #[cfg(target_os = "linux")]
 struct ElevatedDawnIo<'a> {
-    transport: &'a mut crate::hid_helper::ElevatedTransport,
+    transport: &'a mut glacier_platform::hid_elevated::ElevatedTransport,
     path: &'a str,
 }
 
@@ -199,7 +199,8 @@ impl DawnProIo for ElevatedDawnIo<'_> {
 }
 
 #[cfg(target_os = "linux")]
-static ELEVATED_TRANSPORT: Mutex<Option<crate::hid_helper::ElevatedTransport>> = Mutex::new(None);
+static ELEVATED_TRANSPORT: Mutex<Option<glacier_platform::hid_elevated::ElevatedTransport>> =
+    Mutex::new(None);
 
 /// Run one operation over the cached elevated transport: clear stale
 /// per-operation state, open exactly the selected DAC, run, then close.
@@ -209,14 +210,14 @@ static ELEVATED_TRANSPORT: Mutex<Option<crate::hid_helper::ElevatedTransport>> =
 fn with_elevated_transport<T>(
     identity: &DeviceIdentity,
     direct_error: &str,
-    operation: impl FnOnce(&mut crate::hid_helper::ElevatedTransport) -> Result<T, String>,
+    operation: impl FnOnce(&mut glacier_platform::hid_elevated::ElevatedTransport) -> Result<T, String>,
 ) -> Result<T, String> {
     let mut slot = ELEVATED_TRANSPORT.lock().unwrap_or_else(|e| e.into_inner());
     if slot.as_ref().is_some_and(|t| t.is_dead()) {
         *slot = None;
     }
     if slot.is_none() {
-        match crate::hid_helper::ElevatedTransport::spawn() {
+        match glacier_platform::hid_elevated::ElevatedTransport::spawn() {
             Ok(transport) => {
                 crate::diagnostics::record(
                     crate::diagnostics::Level::Info,
@@ -315,7 +316,7 @@ fn open_device(
     }
     let message = last_error.unwrap_or_else(|| format!("Failed to open device: {}", identity.path));
     #[cfg(target_os = "linux")]
-    let message = if is_permission_error(&message) && !crate::hid_helper::enabled() {
+    let message = if is_permission_error(&message) && !glacier_platform::hid_elevated::enabled() {
         format!(
             "{message}; set GLACIER_EQ_ELEVATED_HID=1 to use the opt-in elevated HID helper, or install the udev rule in Settings"
         )
@@ -375,7 +376,7 @@ pub async fn probe(identity: &DeviceIdentity) -> Result<(), String> {
             Ok(_) => Ok(()),
             Err(error) => {
                 #[cfg(target_os = "linux")]
-                if crate::hid_helper::enabled() && is_permission_error(&error) {
+                if glacier_platform::hid_elevated::enabled() && is_permission_error(&error) {
                     return with_elevated_transport(identity, &error, |_| Ok(()));
                 }
                 Err(error)
@@ -448,7 +449,7 @@ fn with_session_progress<T>(
         }
         Err(error) => {
             #[cfg(target_os = "linux")]
-            if crate::hid_helper::enabled() && is_permission_error(&error) {
+            if glacier_platform::hid_elevated::enabled() && is_permission_error(&error) {
                 let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
                 let profile = matched_profile(&api, identity)?;
                 return with_elevated_transport(identity, &error, |transport| {
@@ -1142,7 +1143,7 @@ fn with_dawn<T>(
         }
         Err(error) => {
             #[cfg(target_os = "linux")]
-            if crate::hid_helper::enabled() && is_permission_error(&error) {
+            if glacier_platform::hid_elevated::enabled() && is_permission_error(&error) {
                 let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
                 let profile = matched_profile(&api, identity)?;
                 if profile.controls != Some(Controls::DawnPro) {
