@@ -6,8 +6,9 @@
 
 use std::ffi::CString;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use glacier_core::device::DeviceIdentity;
 use glacier_core::device::dawn_pro::{DawnPro, DawnProIo, INPUT_LEN, OUTPUT_LEN};
@@ -94,6 +95,7 @@ impl BlockingDeviceIoTrait for HidBlockingIo<'_> {
         }
         #[cfg(not(target_os = "windows"))]
         let _ = self.protocol;
+        trace("TX", data);
         let written = self.device.write(data).map_err(|error| error.to_string())?;
         if written < data.len() {
             return Err(format!(
@@ -110,12 +112,32 @@ impl BlockingDeviceIoTrait for HidBlockingIo<'_> {
             .device
             .read_timeout(&mut buffer, timeout_ms)
             .map_err(|error| error.to_string())?;
+        if length > 0 {
+            trace("RX", &buffer[..length]);
+        }
         Ok(buffer[..length].to_vec())
     }
 
     fn reads_include_report_id(&self) -> bool {
         true
     }
+}
+
+fn trace(direction: &str, data: &[u8]) {
+    static START: OnceLock<Instant> = OnceLock::new();
+    if std::env::var_os("GLACIER_TRACE").is_none() {
+        return;
+    }
+    let ms = START.get_or_init(Instant::now).elapsed().as_millis();
+    let end = data
+        .iter()
+        .rposition(|byte| *byte != 0)
+        .map_or(0, |i| i + 1);
+    let hex: Vec<String> = data[..end.max(3.min(data.len()))]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    eprintln!("{ms:>6} {direction} {}", hex.join(" "));
 }
 
 pub fn is_permission_error(message: &str) -> bool {

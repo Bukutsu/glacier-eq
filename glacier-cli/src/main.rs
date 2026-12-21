@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use glacier_core::autoeq::{autoeq_token, parse_autoeq_text, parse_curve_text, peq_to_autoeq};
+#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
+use glacier_core::device::session::{DeviceCommand, DeviceOutcome};
+#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
+use glacier_core::device::DeviceIdentity;
 use glacier_core::device::{
     capabilities::DESKTOP_DAC_CAPS, get_supported_device, normalize_peq_for_profile,
-    HID_READ_BUFFER_BYTES,
 };
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-use glacier_core::device::{BlockingDeviceIo as DeviceIo, DeviceSession};
 use glacier_core::eq::iir_math::accumulate_response_values;
 use glacier_core::{PEQData, SUPPORTED_DEVICES};
 use std::io::Read;
@@ -777,91 +778,26 @@ fn ensure_complete_hid_write(expected: usize, actual: usize) -> Result<(), Strin
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-struct HidIo<'a>(
-    &'a hidapi::HidDevice,
-    &'static glacier_core::device::Protocol,
-);
-
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-impl DeviceIo for HidIo<'_> {
-    fn write(&mut self, data: &[u8]) -> Result<(), String> {
-        #[cfg(target_os = "windows")]
-        if self.1.quirks().set_report_writes {
-            return self
-                .0
-                .send_output_report(data)
-                .map_err(|error| error.to_string());
-        }
-        #[cfg(not(target_os = "windows"))]
-        let _ = self.1;
-        trace("TX", data);
-        let written = self.0.write(data).map_err(|error| error.to_string())?;
-        ensure_complete_hid_write(data.len(), written)
-    }
-
-    fn read(&mut self, timeout_ms: i32) -> Result<Vec<u8>, String> {
-        let mut data = [0; HID_READ_BUFFER_BYTES];
-        let length = self
-            .0
-            .read_timeout(&mut data, timeout_ms)
-            .map_err(|error| error.to_string())?;
-        if length > 0 {
-            trace("RX", &data[..length]);
-        }
-        Ok(data[..length].to_vec())
-    }
-
-    fn reads_include_report_id(&self) -> bool {
-        true
-    }
-}
-
-fn trace(direction: &str, data: &[u8]) {
-    use std::sync::OnceLock;
-    use std::time::Instant;
-    static START: OnceLock<Instant> = OnceLock::new();
-    if std::env::var_os("GLACIER_TRACE").is_none() {
-        return;
-    }
-    let ms = START.get_or_init(Instant::now).elapsed().as_millis();
-    let end = data
-        .iter()
-        .rposition(|byte| *byte != 0)
-        .map_or(0, |i| i + 1);
-    let hex: Vec<String> = data[..end.max(3.min(data.len()))]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    eprintln!("{ms:>6} {direction} {}", hex.join(" "));
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 struct FoundDevice {
     path: std::ffi::CString,
     display_path: String,
     vendor: u16,
     product: u16,
-    name: &'static str,
+    name: String,
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-fn found_devices(api: &hidapi::HidApi) -> Vec<FoundDevice> {
-    api.device_list()
-        .filter_map(|device| {
-            let profile = glacier_core::device::get_supported_device_with_name(
-                device.vendor_id(),
-                device.product_id(),
-                device.product_string(),
-            )?;
-            Some(FoundDevice {
-                path: device.path().to_owned(),
-                display_path: device.path().to_string_lossy().into_owned(),
-                vendor: device.vendor_id(),
-                product: device.product_id(),
-                name: profile.name,
-            })
+fn found_devices() -> Result<Vec<FoundDevice>, String> {
+    Ok(glacier_platform::hid::scan()?
+        .into_iter()
+        .map(|found| FoundDevice {
+            path: std::ffi::CString::new(found.path.clone()).unwrap_or_default(),
+            display_path: found.path,
+            vendor: found.profile.vendor_id,
+            product: found.profile.product_id.unwrap_or(0),
+            name: found.profile_name,
         })
-        .collect()
+        .collect())
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
@@ -896,7 +832,7 @@ fn with_hid_device<T>(
     operation: impl FnOnce(&FoundDevice, &hidapi::HidDevice) -> Result<T, String>,
 ) -> Result<T, String> {
     let api = hidapi::HidApi::new().map_err(|error| error.to_string())?;
-    let devices = found_devices(&api);
+    let devices = found_devices()?;
     let selected = select_device(&devices, selector)?;
     let device = api.open_path(&selected.path).map_err(|error| {
         let message = format!("failed to open {}: {error}", selected.display_path);
@@ -924,39 +860,40 @@ fn with_hid_device<T>(
         opened.product_id(),
         opened.product_string(),
     );
-    if reopened.map(|profile| profile.name) != Some(selected.name) {
+    if reopened.map(|profile| profile.name) != Some(selected.name.as_str()) {
         return Err("USB product identity changed while opening; rescan and retry".into());
     }
     operation(selected, &device)
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-fn open_session<T>(
+fn with_identity<T>(
     selector: Option<&str>,
-    operation: impl FnOnce(&mut DeviceSession<'_>) -> Result<T, String>,
+    operation: impl FnOnce(&DeviceIdentity) -> Result<T, String>,
 ) -> Result<T, String> {
-    with_hid_device(selector, |selected, device| {
-        let profile = glacier_core::device::get_supported_device_with_name(
-            selected.vendor,
-            selected.product,
-            Some(selected.name),
-        )
-        .ok_or_else(|| {
-            format!(
-                "No profile registered for {:04x}:{:04x}",
-                selected.vendor, selected.product
-            )
-        })?;
-        eprintln!("device: {}", selected.name);
-        let mut io = HidIo(device, profile.protocol);
-        let mut progress =
-            |message: &str, percentage: f32| eprintln!("{percentage:>3.0}% {message}");
-        operation(&mut DeviceSession::with_progress(
-            &mut io,
-            profile,
-            &mut progress,
-        ))
-    })
+    let devices = found_devices()?;
+    let selected = select_device(&devices, selector)?;
+    eprintln!("device: {}", selected.name);
+    let identity = DeviceIdentity {
+        path: selected.display_path.clone(),
+        vendor_id: selected.vendor,
+        product_id: selected.product,
+        profile_name: selected.name.clone(),
+    };
+    operation(&identity)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
+fn execute_command(
+    identity: &DeviceIdentity,
+    command: DeviceCommand,
+) -> Result<DeviceOutcome, String> {
+    let progress = |message: &str, percentage: f32| eprintln!("{percentage:>3.0}% {message}");
+    let hooks = glacier_platform::hid::Hooks {
+        progress: Some(&progress),
+        on_elevated_spawn: None,
+    };
+    glacier_platform::hid::execute(identity, &hooks, command)
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
@@ -966,9 +903,8 @@ fn execute_hardware(action: HardwareAction, selector: Option<&str>) -> Result<St
         other => other,
     };
     if action == HardwareAction::List {
-        let api = hidapi::HidApi::new().map_err(|error| error.to_string())?;
         let mut output = String::from("path,usb_id,device\n");
-        for device in found_devices(&api) {
+        for device in found_devices()? {
             output.push_str(&format!(
                 "{},{:04x}:{:04x},{}\n",
                 device.display_path, device.vendor, device.product, device.name
@@ -976,40 +912,66 @@ fn execute_hardware(action: HardwareAction, selector: Option<&str>) -> Result<St
         }
         return Ok(output);
     }
-    open_session(selector, |session| match action {
-        HardwareAction::Pull => {
-            let (peq, warnings) = glacier_core::device::block_on(session.read_eq())?;
-            print_warnings(&warnings);
-            Ok(peq_to_autoeq(&peq))
-        }
+    with_identity(selector, |identity| match action {
+        HardwareAction::Pull => match execute_command(identity, DeviceCommand::Pull)? {
+            DeviceOutcome::Read(read) => {
+                print_warnings(&read.warnings);
+                Ok(peq_to_autoeq(&read.peq))
+            }
+            _ => Err("Unexpected outcome from device read".into()),
+        },
         HardwareAction::Push(file) => {
             let (peq, _, warnings) = read_peq(&file)?;
             for warning in warnings {
                 eprintln!("warning: {warning}");
             }
-            let (_, applied) = glacier_core::device::block_on(session.persistent_push(peq))?;
-            print_warnings(&applied);
-            Ok(String::new())
+            match execute_command(
+                identity,
+                DeviceCommand::Push {
+                    peq,
+                    skip_verification: false,
+                    melody_slot: None,
+                    fiio_slot: None,
+                },
+            )? {
+                DeviceOutcome::Write(write) => {
+                    print_warnings(&write.warnings);
+                    Ok(String::new())
+                }
+                _ => Err("Unexpected outcome from device write".into()),
+            }
         }
         HardwareAction::Apply(file) => {
             let (peq, _, warnings) = read_peq(&file)?;
             for warning in warnings {
                 eprintln!("warning: {warning}");
             }
-            let (_, applied) = glacier_core::device::block_on(session.apply_ram(peq))?;
-            print_warnings(&applied);
-            Ok(String::new())
+            match execute_command(identity, DeviceCommand::Apply { peq })? {
+                DeviceOutcome::Write(write) => {
+                    print_warnings(&write.warnings);
+                    Ok(String::new())
+                }
+                _ => Err("Unexpected outcome from device write".into()),
+            }
         }
         HardwareAction::Live(files) => {
-            for file in files {
-                let (peq, _, warnings) = read_peq(&file)?;
-                for warning in warnings {
-                    eprintln!("warning: {warning}");
+            let progress =
+                |message: &str, percentage: f32| eprintln!("{percentage:>3.0}% {message}");
+            let hooks = glacier_platform::hid::Hooks {
+                progress: Some(&progress),
+                on_elevated_spawn: None,
+            };
+            glacier_platform::hid::with_session(identity, &hooks, |session, _profile| {
+                for file in &files {
+                    let (peq, _, warnings) = read_peq(file)?;
+                    for warning in warnings {
+                        eprintln!("warning: {warning}");
+                    }
+                    let (_, applied) = glacier_core::device::block_on(session.live_apply(peq))?;
+                    print_warnings(&applied);
                 }
-                let (_, applied) = glacier_core::device::block_on(session.live_apply(peq))?;
-                print_warnings(&applied);
-            }
-            Ok(String::new())
+                Ok(String::new())
+            })
         }
         HardwareAction::List | HardwareAction::Raw(_) => unreachable!(),
     })
@@ -1063,67 +1025,42 @@ fn format_hex(bytes: &[u8]) -> String {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-struct DawnProHidIo<'a>(&'a hidapi::HidDevice);
-
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-impl glacier_core::device::dawn_pro::DawnProIo for DawnProHidIo<'_> {
-    fn write(&mut self, report: &[u8; 8]) -> Result<(), String> {
-        let written = self.0.write(report).map_err(|error| error.to_string())?;
-        ensure_complete_hid_write(report.len(), written)
-    }
-
-    fn get_input_report(&mut self, report: &mut [u8; 9]) -> Result<usize, String> {
-        match self.0.get_input_report(report) {
-            Ok(length) => Ok(length),
-            Err(error) => {
-                // Abdul Mateen's hardware-tested DawnPro._read uses Input
-                // GET_REPORT first; ReadFile times out on the Windows device.
-                // Preserve its interrupt fallback for unsupported platforms:
-                // https://github.com/RetR0-hex/moondrop-dawn-pro-gui/blob/69f95f669377646da1e9ba931bec9a5dc9b5d40c/moondrop/device.py
-                report.fill(0);
-                let length = self
-                    .0
-                    .read_timeout(&mut report[1..], 500)
-                    .map_err(|read_error| {
-                        format!("GET_REPORT: {error}; interrupt read: {read_error}")
-                    })?;
-                if length == 0 {
-                    return Err(format!("GET_REPORT: {error}; interrupt read timed out"));
-                }
-                Ok(length + 1)
-            }
-        }
-    }
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 fn execute_dawn_pro(action: DawnProAction, selector: Option<&str>) -> Result<String, String> {
-    use glacier_core::device::dawn_pro::{DawnPro, PRODUCT_ID, VENDOR_ID};
-    with_hid_device(selector.or(Some("2fc6:f06a")), |selected, device| {
-        if selected.vendor != VENDOR_ID || selected.product != PRODUCT_ID {
+    use glacier_core::device::dawn_pro::{PRODUCT_ID, VENDOR_ID};
+    with_identity(selector.or(Some("2fc6:f06a")), |identity| {
+        if identity.vendor_id != VENDOR_ID || identity.product_id != PRODUCT_ID {
             return Err("dawn-pro commands require the original Dawn Pro (2FC6:F06A)".into());
         }
-        let mut io = DawnProHidIo(device);
-        let mut dawn = DawnPro::new(&mut io);
+        let hooks = glacier_platform::hid::Hooks::default();
         match action {
             DawnProAction::Status => {
-                let settings = dawn.settings()?;
-                let volume = dawn.volume()?;
-                return Ok(format!(
+                let status = glacier_platform::hid::dawn_status(identity, &hooks)?;
+                Ok(format!(
                     "filter,gain,led,volume_step,attenuation_code\n{},{},{},{},0x{:02X}\n",
-                    settings.filter,
-                    if settings.high_gain { "high" } else { "low" },
-                    settings.led,
-                    volume.step,
-                    volume.raw,
-                ));
+                    status.filter,
+                    if status.high_gain { "high" } else { "low" },
+                    status.led,
+                    status.volume_step,
+                    status.volume_raw,
+                ))
             }
-            DawnProAction::Filter(value) => dawn.set_filter(value)?,
-            DawnProAction::Gain(high) => dawn.set_gain(high)?,
-            DawnProAction::Volume(step) => dawn.set_volume(step)?,
-            DawnProAction::Led(value) => dawn.set_led(value)?,
+            DawnProAction::Filter(value) => {
+                glacier_platform::hid::dawn_set(identity, &hooks, "filter", value)?;
+                Ok("applied and verified by readback\n".into())
+            }
+            DawnProAction::Gain(high) => {
+                glacier_platform::hid::dawn_set(identity, &hooks, "gain", u8::from(high))?;
+                Ok("applied and verified by readback\n".into())
+            }
+            DawnProAction::Volume(step) => {
+                glacier_platform::hid::dawn_set(identity, &hooks, "volume", step)?;
+                Ok("applied and verified by readback\n".into())
+            }
+            DawnProAction::Led(value) => {
+                glacier_platform::hid::dawn_set(identity, &hooks, "led", value)?;
+                Ok("applied and verified by readback\n".into())
+            }
         }
-        Ok("applied and verified by readback\n".into())
     })
 }
 
@@ -1134,10 +1071,9 @@ fn execute_dawn_pro(_: DawnProAction, _: Option<&str>) -> Result<String, String>
 
 #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 fn execute_controls(action: ControlAction, selector: Option<&str>) -> Result<String, String> {
-    open_session(selector, |session| match action {
-        ControlAction::Status => {
-            let status = glacier_core::device::block_on(session.utility_status())?;
-            Ok(format!(
+    with_identity(selector, |identity| match action {
+        ControlAction::Status => match execute_command(identity, DeviceCommand::UtilityStatus)? {
+            DeviceOutcome::Utility(status) => Ok(format!(
                 "supported,filter_mode,amp_mode,gain_mode,mic_db,balance\n{},{},{},{},{},{}\n",
                 status.supported,
                 status.filter_mode,
@@ -1145,31 +1081,46 @@ fn execute_controls(action: ControlAction, selector: Option<&str>) -> Result<Str
                 if status.high_gain_mode { "high" } else { "low" },
                 status.mic_volume_db,
                 status.channel_balance
-            ))
-        }
+            )),
+            _ => Err("Unexpected outcome from device control".into()),
+        },
         ControlAction::Filter(mode) => {
-            glacier_core::device::block_on(session.set_filter_mode(&mode)).map(|_| String::new())
+            execute_command(identity, DeviceCommand::FilterMode { mode })?;
+            Ok(String::new())
         }
         ControlAction::Amp(ab) => {
-            glacier_core::device::block_on(session.set_amp_mode(ab)).map(|_| String::new())
+            execute_command(identity, DeviceCommand::AmpMode { class_ab: ab })?;
+            Ok(String::new())
         }
         ControlAction::Gain(high) => {
-            glacier_core::device::block_on(session.set_gain_mode(high)).map(|_| String::new())
+            execute_command(identity, DeviceCommand::GainMode { high })?;
+            Ok(String::new())
         }
         ControlAction::Balance(value) => {
-            glacier_core::device::block_on(session.set_balance(value)).map(|_| String::new())
+            execute_command(identity, DeviceCommand::Balance { balance: value })?;
+            Ok(String::new())
         }
         ControlAction::Mic(value) => {
-            glacier_core::device::block_on(session.set_mic_volume(value)).map(|_| String::new())
+            execute_command(identity, DeviceCommand::MicVolume { db: value })?;
+            Ok(String::new())
         }
         ControlAction::Reset(kind) if kind == "eq" => {
-            glacier_core::device::block_on(session.reset_eq()).map(|_| String::new())
+            execute_command(
+                identity,
+                DeviceCommand::ResetEq {
+                    melody_slot: None,
+                    fiio_slot: None,
+                },
+            )?;
+            Ok(String::new())
         }
         ControlAction::Reset(kind) if kind == "controls" => {
-            glacier_core::device::block_on(session.reset_controls()).map(|_| String::new())
+            execute_command(identity, DeviceCommand::ResetControls)?;
+            Ok(String::new())
         }
         ControlAction::Reset(_) => {
-            glacier_core::device::block_on(session.factory_reset()).map(|_| String::new())
+            execute_command(identity, DeviceCommand::FactoryReset)?;
+            Ok(String::new())
         }
     })
 }

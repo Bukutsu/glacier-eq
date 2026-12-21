@@ -15,13 +15,15 @@ use std::time::Duration;
 use glacier_app::sim::SimDevice;
 use glacier_core::device::families::cayin::Ru3Control;
 use glacier_core::device::session::{DeviceCommand, DeviceOutcome};
-use glacier_core::device::{Controls, get_supported_device_with_name};
+
 use glacier_core::eq::PEQData;
 
 #[cfg(target_family = "wasm")]
 use glacier_core::device::DeviceProfile;
 #[cfg(target_family = "wasm")]
 use glacier_core::device::DeviceSession;
+#[cfg(target_family = "wasm")]
+use glacier_core::device::get_supported_device_with_name;
 #[cfg(target_family = "wasm")]
 use glacier_core::device::profile::SupportedDeviceInfo;
 #[cfg(target_family = "wasm")]
@@ -330,18 +332,6 @@ pub async fn reset_eq(
 }
 
 pub async fn reset_controls(identity: &DeviceIdentity) -> Result<UtilitySnapshot, String> {
-    let cayin = get_supported_device_with_name(
-        identity.vendor_id,
-        identity.product_id,
-        Some(&identity.profile_name),
-    )
-    .is_some_and(|profile| profile.controls == Some(Controls::Cayin));
-    if cayin {
-        // Cayin has no reset-controls command; its reset is utility-scoped,
-        // so reset first and then read the utility state back.
-        execute(identity, None, DeviceCommand::CayinReset { factory: false }).await?;
-        return into_utility(execute(identity, None, DeviceCommand::UtilityStatus).await?);
-    }
     into_utility(execute(identity, None, DeviceCommand::ResetControls).await?)
 }
 
