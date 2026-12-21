@@ -1612,7 +1612,7 @@ impl GlacierShell {
         let normalized = normalize_to_caps(raw, &caps);
         if self.editor_revision != expected_revision {
             self.device_panel.last_pushed_peq = Some(normalized);
-            self.live_apply_diverged = false;
+            self.live_apply.diverged = false;
             self.schedule_live_apply(cx);
             cx.notify();
             return;
@@ -1624,7 +1624,7 @@ impl GlacierShell {
         self.peq = normalized.clone();
         self.editor_clean_peq = normalized.clone();
         self.device_panel.last_pushed_peq = Some(normalized);
-        self.live_apply_diverged = false;
+        self.live_apply.diverged = false;
         self.profiles_panel.selected_preset = matched;
         self.active_band = self
             .peq
@@ -1884,7 +1884,7 @@ impl GlacierShell {
             );
         }
         self.device_panel.last_pushed_peq = Some(normalized.clone());
-        self.live_apply_diverged = false;
+        self.live_apply.diverged = false;
         if let Some((slot, melody)) = bank {
             if mark_bank_saved || self.melody_ui.bank.is_some() {
                 self.melody_ui.bank = Some(slot);

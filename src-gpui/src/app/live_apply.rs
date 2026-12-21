@@ -60,11 +60,11 @@ impl GlacierShell {
     }
 
     pub(super) fn stop_live_apply(&mut self) {
-        self.live_apply_generation = self.live_apply_generation.wrapping_add(1);
-        self.live_apply_seq = self.live_apply_seq.wrapping_add(1);
-        self.live_apply_save_seq = self.live_apply_save_seq.wrapping_add(1);
-        self.live_apply_again = false;
-        self.live_apply_diverged = false;
+        self.live_apply.generation = self.live_apply.generation.wrapping_add(1);
+        self.live_apply.seq = self.live_apply.seq.wrapping_add(1);
+        self.live_apply.save_seq = self.live_apply.save_seq.wrapping_add(1);
+        self.live_apply.again = false;
+        self.live_apply.diverged = false;
     }
 
     pub(super) fn pause_live_apply_for_operation(&mut self) {
@@ -73,25 +73,25 @@ impl GlacierShell {
 
     pub(super) fn schedule_live_apply(&mut self, cx: &mut Context<Self>) {
         if self.live_apply_active_scope().is_none() {
-            self.live_apply_seq = self.live_apply_seq.wrapping_add(1);
-            self.live_apply_save_seq = self.live_apply_save_seq.wrapping_add(1);
-            self.live_apply_again = false;
+            self.live_apply.seq = self.live_apply.seq.wrapping_add(1);
+            self.live_apply.save_seq = self.live_apply.save_seq.wrapping_add(1);
+            self.live_apply.again = false;
             return;
         }
-        self.live_apply_save_seq = self.live_apply_save_seq.wrapping_add(1);
+        self.live_apply.save_seq = self.live_apply.save_seq.wrapping_add(1);
         self.schedule_live_apply_delay(100, cx);
     }
 
     pub(super) fn schedule_live_apply_delay(&mut self, delay_ms: u64, cx: &mut Context<Self>) {
-        self.live_apply_seq = self.live_apply_seq.wrapping_add(1);
-        let seq = self.live_apply_seq;
-        let generation = self.live_apply_generation;
+        self.live_apply.seq = self.live_apply.seq.wrapping_add(1);
+        let seq = self.live_apply.seq;
+        let generation = self.live_apply.generation;
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(delay_ms))
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.live_apply_seq == seq && this.live_apply_generation == generation {
+                if this.live_apply.seq == seq && this.live_apply.generation == generation {
                     this.flush_live_apply(cx);
                 }
             });
@@ -305,8 +305,8 @@ impl GlacierShell {
         let Some(scope) = self.live_apply_active_scope() else {
             return;
         };
-        if self.live_apply_running {
-            self.live_apply_again = true;
+        if self.live_apply.running {
+            self.live_apply.again = true;
             return;
         }
         if self.hardware_busy || self.draft_pending() || !self.connection.connected {
@@ -314,20 +314,20 @@ impl GlacierShell {
             return;
         }
         let unsaved = self.unsaved_on_dac();
-        if !unsaved && !self.live_apply_diverged {
+        if !unsaved && !self.live_apply.diverged {
             return;
         }
         let peq = self.peq.clone();
         let sent_snapshot = peq.clone();
-        let generation = self.live_apply_generation;
+        let generation = self.live_apply.generation;
         let real = self.selected_real_device_index().is_some();
         let (is_melody, bank) = scope;
         let auto_save = !is_melody && real;
-        self.live_apply_running = true;
-        self.live_apply_again = false;
+        self.live_apply.running = true;
+        self.live_apply.again = false;
         if real {
             let Some(identity) = self.selected_real_identity() else {
-                self.live_apply_running = false;
+                self.live_apply.running = false;
                 return;
             };
             let connection_generation = self.connection.generation;
@@ -341,7 +341,7 @@ impl GlacierShell {
                     },
                     move |this, result, window, cx| {
                         if !this.is_current_real(&identity_for_done, connection_generation) {
-                            this.live_apply_running = false;
+                            this.live_apply.running = false;
                             return;
                         }
                         this.finish_live_apply(
@@ -357,13 +357,13 @@ impl GlacierShell {
                     },
                 );
             if !started {
-                self.live_apply_running = false;
+                self.live_apply.running = false;
                 self.schedule_live_apply_delay(250, cx);
             }
             return;
         }
         let Some(index) = self.selected_sim_device_index() else {
-            self.live_apply_running = false;
+            self.live_apply.running = false;
             return;
         };
         let result = if let Some(device) = self.device_panel.sim_devices.get_mut(index) {
@@ -395,12 +395,12 @@ impl GlacierShell {
         window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
-        self.live_apply_running = false;
-        if self.live_apply_again {
-            self.live_apply_again = false;
+        self.live_apply.running = false;
+        if self.live_apply.again {
+            self.live_apply.again = false;
             self.schedule_live_apply_delay(250, cx);
         }
-        if generation != self.live_apply_generation {
+        if generation != self.live_apply.generation {
             return;
         }
         let still_active = self.live_apply_active_scope() == Some(scope);
@@ -419,7 +419,7 @@ impl GlacierShell {
                 let _ = committed;
                 let editor_drifted = self.peq != sent_snapshot;
                 let still_unsaved = self.unsaved_on_dac();
-                self.live_apply_diverged = editor_drifted || still_unsaved;
+                self.live_apply.diverged = editor_drifted || still_unsaved;
                 if editor_drifted {
                     self.schedule_live_apply_delay(100, cx);
                 }
@@ -458,15 +458,15 @@ impl GlacierShell {
     }
 
     fn schedule_live_save(&mut self, cx: &mut Context<Self>) {
-        self.live_apply_save_seq = self.live_apply_save_seq.wrapping_add(1);
-        let seq = self.live_apply_save_seq;
-        let generation = self.live_apply_generation;
+        self.live_apply.save_seq = self.live_apply.save_seq.wrapping_add(1);
+        let seq = self.live_apply.save_seq;
+        let generation = self.live_apply.generation;
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(3000))
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.live_apply_save_seq == seq && this.live_apply_generation == generation {
+                if this.live_apply.save_seq == seq && this.live_apply.generation == generation {
                     this.flush_live_save(cx);
                 }
             });
@@ -477,8 +477,8 @@ impl GlacierShell {
     fn flush_live_save(&mut self, cx: &mut Context<Self>) {
         if !self.connection.connected
             || self.draft_pending()
-            || self.live_apply_running
-            || self.live_apply_saving
+            || self.live_apply.running
+            || self.live_apply.saving
             || self.melody_experimental()
         {
             if self.connection.connected && self.live_apply_active_scope().is_some() {
@@ -487,15 +487,15 @@ impl GlacierShell {
             return;
         }
         if self.hardware_busy {
-            self.live_apply_save_seq = self.live_apply_save_seq.wrapping_add(1);
-            let seq = self.live_apply_save_seq;
-            let generation = self.live_apply_generation;
+            self.live_apply.save_seq = self.live_apply.save_seq.wrapping_add(1);
+            let seq = self.live_apply.save_seq;
+            let generation = self.live_apply.generation;
             cx.spawn(async move |this, cx| {
                 cx.background_executor()
                     .timer(Duration::from_millis(250))
                     .await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.live_apply_save_seq == seq && this.live_apply_generation == generation {
+                    if this.live_apply.save_seq == seq && this.live_apply.generation == generation {
                         this.flush_live_save(cx);
                     }
                 });
@@ -520,7 +520,7 @@ impl GlacierShell {
         let snapshot_for_done = snapshot.clone();
         let snapshot_for_work = snapshot.clone();
         let skip_verification = self.settings.skip_push_verification;
-        let generation = self.live_apply_generation;
+        let generation = self.live_apply.generation;
         let fiio_slot = if self
             .selected_sim_device()
             .is_some_and(|device| device.user_eq_slots.len() > 1)
@@ -529,7 +529,7 @@ impl GlacierShell {
         } else {
             None
         };
-        self.live_apply_saving = true;
+        self.live_apply.saving = true;
         let op_progress = self.begin_op_progress(cx);
         let op_progress_done = op_progress.clone();
         let started = self.spawn_hardware_task(
@@ -548,14 +548,14 @@ impl GlacierShell {
             move |this, result, window, cx| {
                 this.end_op_progress(&op_progress_done, cx);
                 if !this.is_current_real(&identity_for_done, connection_generation) {
-                    this.live_apply_saving = false;
+                    this.live_apply.saving = false;
                     return;
                 }
                 this.finish_live_save(result, generation, snapshot_for_done, window, cx);
             },
         );
         if !started {
-            self.live_apply_saving = false;
+            self.live_apply.saving = false;
         }
     }
 
@@ -567,8 +567,8 @@ impl GlacierShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.live_apply_saving = false;
-        if generation != self.live_apply_generation {
+        self.live_apply.saving = false;
+        if generation != self.live_apply.generation {
             return;
         }
         match result {
@@ -582,7 +582,7 @@ impl GlacierShell {
                 }
                 let normalized = self.normalize_active_peq(&outcome.committed);
                 self.device_panel.last_pushed_peq = Some(normalized.clone());
-                self.live_apply_diverged = false;
+                self.live_apply.diverged = false;
                 if self.peq == snapshot {
                     if self.peq != normalized {
                         self.push_undo_snapshot();

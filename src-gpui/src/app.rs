@@ -319,6 +319,16 @@ pub(super) struct UpdateUiState {
     downloaded_path: Option<PathBuf>,
 }
 
+pub(super) struct LiveApplyState {
+    generation: u64,
+    seq: u64,
+    save_seq: u64,
+    running: bool,
+    again: bool,
+    saving: bool,
+    diverged: bool,
+}
+
 pub(super) struct DevicePanelState {
     sim_devices: Vec<SimDevice>,
     real_devices: Vec<SimDevice>,
@@ -581,13 +591,7 @@ pub struct GlacierShell {
     curve: Vec<(f32, f32)>,
     band_curves: Vec<Option<Vec<(f32, f32)>>>,
     graph_error: Option<String>,
-    live_apply_generation: u64,
-    live_apply_seq: u64,
-    live_apply_save_seq: u64,
-    live_apply_running: bool,
-    live_apply_again: bool,
-    live_apply_saving: bool,
-    live_apply_diverged: bool,
+    live_apply: LiveApplyState,
     window_handle: AnyWindowHandle,
     compact: bool,
     window_width: Pixels,
@@ -1187,13 +1191,15 @@ impl GlacierShell {
             curve: Vec::new(),
             band_curves: Vec::new(),
             graph_error: None,
-            live_apply_generation: 0,
-            live_apply_seq: 0,
-            live_apply_save_seq: 0,
-            live_apply_running: false,
-            live_apply_again: false,
-            live_apply_saving: false,
-            live_apply_diverged: false,
+            live_apply: LiveApplyState {
+                generation: 0,
+                seq: 0,
+                save_seq: 0,
+                running: false,
+                again: false,
+                saving: false,
+                diverged: false,
+            },
             window_handle: window.window_handle(),
             compact: false,
             window_width: px(1280.),
@@ -2036,7 +2042,7 @@ impl GlacierShell {
             SettingToggle::LiveApply => {
                 self.settings.live_apply = checked;
                 if checked {
-                    self.live_apply_diverged = false;
+                    self.live_apply.diverged = false;
                     self.schedule_live_apply(cx);
                 } else if !self.melody_experimental() {
                     if self.compare_held.take().is_some() {

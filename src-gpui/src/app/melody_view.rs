@@ -344,7 +344,7 @@ impl GlacierShell {
                     self.melody_ui.preset = Some(slot);
                 }
                 self.melody_ui.error = None;
-                self.live_apply_diverged = false;
+                self.live_apply.diverged = false;
                 self.schedule_live_apply(cx);
                 if !warnings.is_empty() {
                     crate::diagnostics::record(
