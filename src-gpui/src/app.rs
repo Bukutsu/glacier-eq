@@ -1848,7 +1848,7 @@ impl GlacierShell {
                 return true;
             }
             if self.profile_import.is_some() {
-                self.close_profile_import(cx);
+                self.close_profile_import(window, cx);
                 return true;
             }
             if self.diagnostics_open {
@@ -6599,7 +6599,6 @@ impl Render for GlacierShell {
             .child(self.render_trace_modal(cx))
             .child(self.render_device_chooser(cx))
             .child(self.render_bank_chooser_modal(cx))
-            .child(self.render_profile_import_dialog(cx))
     }
 }
 

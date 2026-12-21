@@ -799,13 +799,40 @@ impl GlacierShell {
             .update(cx, |select, cx| {
                 select.set_items(items, window, cx);
             });
+        let title = self.t("library:profilesView.importProfile");
+        let weak = cx.entity().downgrade();
+        let weak_for_close = weak.clone();
+        {
+            let app = cx.borrow_mut();
+            window.open_dialog(app, move |dialog, _, cx| {
+                let body = weak
+                    .update(cx, |this, cx| this.render_profile_import_body(cx))
+                    .unwrap_or_else(|_| div().into_any_element());
+                let weak_close = weak_for_close.clone();
+                dialog
+                    .title(title.clone())
+                    .centered()
+                    .w(px(480.))
+                    .child(body)
+                    .on_close(move |_, _, cx| {
+                        let _ = weak_close.update(cx, |this, cx| {
+                            this.profile_import = None;
+                            this.profile_import_temporary = false;
+                            cx.notify();
+                        });
+                    })
+            });
+        }
         cx.notify();
     }
 
-    pub(super) fn close_profile_import(&mut self, cx: &mut Context<Self>) {
-        self.profile_import = None;
-        self.profile_import_temporary = false;
-        cx.notify();
+    pub(super) fn close_profile_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.profile_import.is_some() {
+            self.profile_import = None;
+            self.profile_import_temporary = false;
+            window.close_dialog(cx.borrow_mut());
+            cx.notify();
+        }
     }
 
     fn try_confirm_profile_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -896,6 +923,7 @@ impl GlacierShell {
             });
             self.profile_import = None;
             self.profile_import_temporary = false;
+            window.close_dialog(cx.borrow_mut());
             self.clear_edit_gestures();
             self.sync_controls_to_active(window, cx);
             self.sync_preamp_controls(window, cx);
@@ -962,6 +990,7 @@ impl GlacierShell {
         self.save_as_open = false;
         self.profile_import = None;
         self.profile_import_temporary = false;
+        window.close_dialog(cx.borrow_mut());
         self.clear_edit_gestures();
         self.clear_profile_inputs(window, cx);
         self.sync_controls_to_active(window, cx);
@@ -980,14 +1009,12 @@ impl GlacierShell {
         self.t(key)
     }
 
-    pub(super) fn render_profile_import_dialog(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_profile_import_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(import) = &self.profile_import else {
             return div().into_any_element();
         };
         let muted = design::muted();
         let foreground = design::text();
-        let title = self.t("library:profilesView.importProfile");
-        let close_label = self.tr_args("shell:actions.close", &[("title", &title)]);
         let temporary = self.profile_import_temporary;
         let name_value = self.profile_import_name_input.read(cx).value().to_string();
         let name = name_value.trim().to_string();
@@ -1260,91 +1287,16 @@ impl GlacierShell {
                         .px(px(12.))
                         .rounded(px(6.))
                         .accessibility_label(cancel_label.clone())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.close_profile_import(cx);
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.close_profile_import(window, cx);
                         }))
                         .child(cancel_label),
                 ),
         );
 
-        div()
-            .id("import-profile-backdrop")
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000073))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.close_profile_import(cx)),
-            )
-            .child(
-                v_flex()
-                    .focus_trap("import-profile-modal", &self.profile_import_focus)
-                    .role(Role::Dialog)
-                    .aria_label(title.clone())
-                    .w(px(480.))
-                    .max_w(px(480.))
-                    .max_h(relative(0.85))
-                    .overflow_hidden()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(design::border())
-                    .bg(design::popover())
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(16.))
-                            .pt(px(20.))
-                            .pb(px(12.))
-                            .px(px(24.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_BODY))
-                                    .font_semibold()
-                                    .line_height(relative(1.4))
-                                    .text_color(foreground)
-                                    .child(title),
-                            )
-                            .child(
-                                Button::new("import-close")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .w(px(36.))
-                                    .p(px(0.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(close_label)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.close_profile_import(cx);
-                                    }))
-                                    .child(
-                                        Icon::new(AssetIcon::X)
-                                            .with_size(px(16.))
-                                            .text_color(muted),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        design::v_scroll("import-profile-scroll")
-                            .flex_1()
-                            .min_h(px(0.))
-                            .child(body),
-                    ),
-            )
-            .into_any_element()
+        body.into_any_element()
     }
 
-    /// "Apply to DAC (until restart)": volatile RAM apply with
-    /// backup/rollback. Confirms first when the editor has unsaved edits.
     pub(super) fn request_apply_profile_to_ram(
         &mut self,
         name: String,
