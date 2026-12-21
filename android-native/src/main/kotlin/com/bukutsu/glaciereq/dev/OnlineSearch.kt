@@ -1,8 +1,7 @@
 package com.bukutsu.glaciereq.dev
 
+import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.abs
-import kotlin.math.sqrt
 
 internal data class MeasurementQuality(
     val rank: Int,
@@ -26,23 +25,42 @@ internal const val ONLINE_RESULT_LIMIT = 50
 internal const val MIN_MEASUREMENTS_FOR_PICK = 5
 internal const val UNUSUAL_AGREEMENT_DB = 1.0
 
-/** Case-insensitive fuzzy search: every query token must appear as a subsequence. */
-internal fun fuzzyMatch(query: String, target: String): Boolean {
-    val q = query.trim().lowercase()
-    if (q.isEmpty()) return true
-    val t = target.lowercase()
-    return q.split(Regex("\\s+")).all { token -> isSubsequence(token, t) }
-}
+/** Case-insensitive fuzzy search, shared with desktop (glacier-app online). */
+internal fun fuzzyMatch(query: String, target: String): Boolean =
+    AppStores.core.fuzzyMatch(query, target)
 
-private fun isSubsequence(chars: String, target: String): Boolean {
-    var ti = 0
-    for (char in chars) {
-        val found = target.indexOf(char, ti)
-        if (found == -1) return false
-        ti = found + 1
-    }
-    return true
-}
+private fun qualityFromJson(value: JSONObject): MeasurementQuality = MeasurementQuality(
+    rank = value.getInt("rank"),
+    of = value.getInt("of"),
+    agreement = value.getDouble("agreement"),
+    confident = value.getBoolean("confident"),
+)
+
+private fun deviceFromJson(value: JSONObject): OnlineDevice = OnlineDevice(
+    id = value.getString("id"),
+    brand = value.getString("brand"),
+    name = value.getString("name"),
+    price = if (value.isNull("price")) null else value.getDouble("price"),
+    source = value.getString("source"),
+    quality = if (value.isNull("quality")) null else qualityFromJson(value.getJSONObject("quality")),
+)
+
+private fun deviceToJson(device: OnlineDevice): JSONObject = JSONObject()
+    .put("id", device.id)
+    .put("brand", device.brand)
+    .put("name", device.name)
+    .put("price", device.price ?: JSONObject.NULL)
+    .put("source", device.source)
+    .put(
+        "quality",
+        device.quality?.let { quality ->
+            JSONObject()
+                .put("rank", quality.rank)
+                .put("of", quality.of)
+                .put("agreement", quality.agreement)
+                .put("confident", quality.confident)
+        } ?: JSONObject.NULL,
+    )
 
 /** Prefer literal and single-word matches over matches scattered across a name. */
 internal fun findOnlineMeasurements(
@@ -50,180 +68,68 @@ internal fun findOnlineMeasurements(
     query: String,
     owner: String? = null,
 ): Triple<List<OnlineDevice>, Int, List<String>> {
-    val normalized = query.trim().lowercase()
-    val tokens = if (normalized.isEmpty()) emptyList() else normalized.split(Regex("\\s+"))
-    val buckets = Array(3) { mutableListOf<OnlineDevice>() }
-    val owners = sortedSetOf<String>()
-    var total = 0
-    for (device in devices) {
-        val name = "${device.brand} ${device.name}".lowercase()
-        val source = device.source.lowercase()
-        val matchesName = normalized.isNotEmpty() && fuzzyMatch(normalized, name)
-        val matchesSource = normalized.isNotEmpty() && fuzzyMatch(normalized, source)
-        val matchesBoth = normalized.isNotEmpty() && fuzzyMatch(normalized, "$name $source")
-        if (normalized.isNotEmpty() && !matchesName && !matchesSource && !matchesBoth) continue
-        owners.add(device.source)
-        if (normalized.isEmpty() || (owner != null && device.source != owner)) continue
-        val words = name.split(Regex("\\s+"))
-        val rank = when {
-            !matchesName -> 2
-            tokens.all { name.contains(it) } -> 0
-            tokens.all { token -> words.any { fuzzyMatch(token, it) } } -> 1
-            else -> 2
-        }
-        total++
-        if (buckets[rank].size < ONLINE_RESULT_LIMIT) buckets[rank].add(device)
-    }
-    val results = buckets.flatMap { it }.take(ONLINE_RESULT_LIMIT)
-    return Triple(results, total, owners.toList())
+    val array = JSONArray()
+    devices.forEach { array.put(deviceToJson(it)) }
+    val result = JSONObject(AppStores.core.onlineFind(array.toString(), query, owner.orEmpty()))
+    val found = result.getJSONArray("devices")
+    val owners = result.getJSONArray("owners")
+    return Triple(
+        List(found.length()) { deviceFromJson(found.getJSONObject(it)) },
+        result.getInt("total"),
+        List(owners.length()) { owners.getString(it) },
+    )
 }
 
-/** Same model across sources: ignore case, spaces and punctuation, keep the 5128 rig apart. */
-internal fun modelKey(deviceId: String): String {
-    val separator = deviceId.indexOf("::")
-    if (separator < 0) return deviceId.lowercase()
-    val rig = if (deviceId.slice(0 until separator).endsWith("5128")) "5128:" else ""
-    return rig + deviceId.substring(separator + 2).lowercase().replace(Regex("[^\\p{L}\\p{N}()]+"), "")
-}
-
-private fun median(values: List<Double>): Double {
-    val sorted = values.sorted()
-    val mid = sorted.size / 2
-    return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2
-}
-
-private fun rms(values: List<Double>): Double =
-    if (values.isEmpty()) 0.0 else sqrt(values.sumOf { it * it } / values.size)
-
-private fun roughness(curve: List<Double>): Double {
-    val half = 2
-    val residuals = mutableListOf<Double>()
-    for (i in half until curve.size - half) {
-        var sum = 0.0
-        for (j in i - half..i + half) sum += curve[j]
-        residuals.add(curve[i] - sum / 5)
-    }
-    return rms(residuals)
-}
-
-/**
- * Rank every group of same-model measurements. Levels are aligned at
- * 200 Hz-2 kHz, then each curve is scored by its distance from the group
- * median plus its own noise. Identical curves count once and share a rank.
- */
+/** Rank every group of same-model measurements by agreement with the group consensus. */
 internal fun rankMeasurements(
     frequencies: List<Double>,
     curves: Map<String, List<Double>>,
 ): Map<String, MeasurementQuality> {
-    val levelBand = frequencies.indices.filter { frequencies[it] in 200.0..2000.0 }
-    val compareBand = frequencies.indices.filter { frequencies[it] in 20.0..8000.0 }
-    if (levelBand.isEmpty() || compareBand.isEmpty()) return emptyMap()
-
-    val groups = mutableMapOf<String, MutableList<String>>()
-    for (id in curves.keys) {
-        groups.getOrPut(modelKey(id)) { mutableListOf() }.add(id)
+    val freqArray = JSONArray()
+    frequencies.forEach { freqArray.put(it) }
+    val curvesJson = JSONObject()
+    for ((id, values) in curves) {
+        val array = JSONArray()
+        values.forEach { array.put(it) }
+        curvesJson.put(id, array)
     }
-
-    val ranked = mutableMapOf<String, MeasurementQuality>()
-    for (ids in groups.values) {
-        if (ids.size < 3) continue
-        val byShape = mutableMapOf<String, MutableList<String>>()
-        for (id in ids) {
-            byShape.getOrPut(curves[id].orEmpty().joinToString(",")) { mutableListOf() }.add(id)
-        }
-        if (byShape.size < 3) continue
-        val copies = byShape.values.toList()
-        val distinct = copies.map { it.first() }
-        val aligned = distinct.map { id ->
-            val curve = curves[id].orEmpty()
-            val level = levelBand.sumOf { curve.getOrElse(it) { 0.0 } } / levelBand.size
-            curve.map { it - level }
-        }
-        val consensus = frequencies.indices.map { i -> median(aligned.map { it[i] }) }
-        data class Scored(val id: String, val agreement: Double, val score: Double)
-        val scored = distinct.mapIndexed { n, id ->
-            val agreement = rms(compareBand.map { aligned[n][it] - consensus[it] })
-            Scored(id, agreement, agreement + roughness(aligned[n]))
-        }.sortedWith(compareBy<Scored> { it.score }.thenBy { it.id })
-        val confident = scored.size >= MIN_MEASUREMENTS_FOR_PICK &&
-            scored.first().agreement <= UNUSUAL_AGREEMENT_DB
-        scored.forEachIndexed { index, entry ->
-            val quality = MeasurementQuality(
-                rank = index + 1,
-                of = scored.size,
-                agreement = entry.agreement,
-                confident = confident,
-            )
-            val shape = curves[entry.id].orEmpty().joinToString(",")
-            byShape[shape]?.forEach { copy -> ranked[copy] = quality }
-        }
+    val ranked = JSONObject(AppStores.core.onlineRank(freqArray.toString(), curvesJson.toString()))
+    val result = mutableMapOf<String, MeasurementQuality>()
+    val keys = ranked.keys()
+    while (keys.hasNext()) {
+        val id = keys.next()
+        result[id] = qualityFromJson(ranked.getJSONObject(id))
     }
-    return ranked
+    return result
 }
 
-/** Short prefix for a ranked measurement, matching the web app's labels. */
+/** Short prefix for a ranked measurement, matching the web app labels. */
 internal fun pickLabel(quality: MeasurementQuality): String = when {
     !quality.confident ->
-        if (quality.rank == 1 && quality.of >= MIN_MEASUREMENTS_FOR_PICK) "No clear consensus · " else ""
-    quality.rank == 1 -> "★ Best pick · "
-    quality.agreement > UNUSUAL_AGREEMENT_DB -> "Differs from others · "
-    quality.rank <= 3 -> "Good pick · "
+        if (quality.rank == 1 && quality.of >= MIN_MEASUREMENTS_FOR_PICK) "No clear consensus \u00b7 " else ""
+    quality.rank == 1 -> "\u2605 Best pick \u00b7 "
+    quality.agreement > UNUSUAL_AGREEMENT_DB -> "Differs from others \u00b7 "
+    quality.rank <= 3 -> "Good pick \u00b7 "
     else -> ""
 }
 
-/** Parse a downloaded curves.json into the searchable device index, best-ranked first per model. */
+/**
+ * Parse a downloaded curves.json into the searchable device index,
+ * best-ranked first per model. Parsing, ranking and search run in the
+ * shared glacier-app implementation; the bridge drops unusable
+ * measurements before the strict shared parser sees them.
+ */
 internal fun parseOnlineDatabase(database: JSONObject): List<OnlineDevice> {
-    val frequenciesArray = database.getJSONObject("meta").getJSONArray("frequencies")
-    require(frequenciesArray.length() in 2..100_000) { "Unusable frequency axis" }
-    val frequencies = List(frequenciesArray.length()) { index ->
-        frequenciesArray.optDouble(index).also { value ->
-            require(value.isFinite() && value in 20.0..20_000.0) { "Unusable frequency axis" }
-        }
+    val raw = try {
+        AppStores.core.onlineDevices(database.toString())
+    } catch (error: RuntimeException) {
+        throw IllegalArgumentException(error.message, error)
     }
-    require(frequencies.zipWithNext().all { (a, b) -> b > a }) { "Unusable frequency axis" }
-    val curvesObject = database.getJSONObject("curves")
-    val curves = mutableMapOf<String, List<Double>>()
-    var skipped = 0
-    val ids = curvesObject.keys()
-    while (ids.hasNext()) {
-        val id = ids.next()
-        // Usable ids are "source::name" and reach the UI as the display name.
-        val separator = id.indexOf("::")
-        val entry = curvesObject.optJSONObject(id)
-        val values = entry?.optJSONArray("d")
-        val usable = id.length <= 1024 && separator > 0 && separator + 2 < id.length &&
-            values != null && values.length() == frequencies.size &&
-            (0 until values.length()).all { values.optDouble(it).isFinite() }
-        if (!usable) {
-            skipped++
-            continue
-        }
-        curves[id] = List(values!!.length()) { values.optDouble(it) }
-    }
+    val parsed = JSONObject(raw)
+    val skipped = parsed.optInt("skipped")
     if (skipped > 0) {
         AppStores.log("info", "online", "Skipped " + skipped + " unusable measurement(s) in the database")
     }
-    val quality = rankMeasurements(frequencies, curves)
-    val devices = curves.keys.map { id ->
-        val separator = id.indexOf("::")
-        val source = id.slice(0 until separator)
-        val fullName = id.substring(separator + 2)
-        val firstSpace = fullName.indexOf(' ')
-        val brand = if (firstSpace > 0) fullName.substring(0, firstSpace) else source
-        val name = if (firstSpace > 0) fullName.substring(firstSpace + 1) else fullName
-        val priceValue = curvesObject.getJSONObject(id).opt("p")
-        OnlineDevice(
-            id = id,
-            brand = brand,
-            name = name,
-            price = (priceValue as? Number)?.toDouble()?.takeIf { it.isFinite() },
-            source = source,
-            quality = quality[id],
-        )
-    }
-    return devices.sortedWith(
-        compareBy<OnlineDevice> { (it.brand + " " + it.name).lowercase() }
-            .thenBy { it.quality?.rank ?: Int.MAX_VALUE }
-            .thenBy { it.source },
-    )
+    val array = parsed.getJSONArray("devices")
+    return List(array.length()) { deviceFromJson(array.getJSONObject(it)) }
 }

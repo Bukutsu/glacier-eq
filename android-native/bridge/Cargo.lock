@@ -34,8 +34,18 @@ dependencies = [
 name = "glacier-android"
 version = "0.1.0"
 dependencies = [
+ "glacier-app",
  "glacier-core",
  "jni",
+ "serde_json",
+]
+
+[[package]]
+name = "glacier-app"
+version = "0.1.0"
+dependencies = [
+ "glacier-core",
+ "serde",
  "serde_json",
 ]
 

@@ -189,6 +189,11 @@ internal class Core {
     external fun parseAutoEq(text: String): String?
     external fun peqToAutoEq(json: String): String
 
+    external fun fuzzyMatch(query: String, target: String): Boolean
+    external fun onlineDevices(databaseJson: String): String
+    external fun onlineFind(devicesJson: String, query: String, owner: String): String
+    external fun onlineRank(frequenciesJson: String, curvesJson: String): String
+
     private fun checked(text: String?) =
         checkNotNull(text?.takeIf { it.isNotEmpty() }) { "Unknown USB device" }
 

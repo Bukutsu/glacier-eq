@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use serde_json::Value;
 
@@ -27,7 +27,7 @@ const LEVEL_BAND: (f64, f64) = (200.0, 2000.0);
 const COMPARE_BAND: (f64, f64) = (20.0, 8000.0);
 const SMOOTHING_WINDOW: usize = 5;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Quality {
     pub rank: usize,
     pub of: usize,
@@ -35,7 +35,7 @@ pub struct Quality {
     pub confident: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct OnlineDevice {
     pub id: String,
     pub brand: String,
@@ -349,6 +349,29 @@ fn rank_measurements(
     ranked
 }
 
+/// Rank same-model measurement curves by agreement with their group
+/// consensus. Curves are (frequency axis, per-id dB values); ids too
+/// few in their model group are absent from the result, as are exact
+/// duplicates beyond their shared rank.
+pub fn rank_measurement_curves(
+    frequencies: &[f64],
+    curves: &BTreeMap<String, Vec<f32>>,
+) -> HashMap<String, Quality> {
+    let entries: HashMap<String, CurveEntry> = curves
+        .iter()
+        .map(|(id, values)| {
+            (
+                id.clone(),
+                CurveEntry {
+                    values: values.clone(),
+                    price: None,
+                },
+            )
+        })
+        .collect();
+    rank_measurements(frequencies, &entries)
+}
+
 fn split_source(id: &str) -> (String, String, String) {
     let Some(separator) = id.find("::") else {
         return (id.to_string(), id.to_string(), String::new());
@@ -419,6 +442,21 @@ impl OnlineDatabase {
         let raw: RawDatabase = serde_json::from_reader(reader)
             .map_err(|error| invalid("curves", format!("invalid JSON: {error}")))?;
         Self::from_raw(raw)
+    }
+
+    /// A database carrying only an already-parsed device list (no curve
+    /// payloads). Search and ranking metadata ride on the devices, so
+    /// find() works unchanged; curve loading still needs a full parse.
+    pub fn from_devices(devices: Vec<OnlineDevice>) -> Self {
+        let order = devices.iter().map(|device| device.id.clone()).collect();
+        let total_count = devices.len();
+        Self {
+            raw_frequencies: Vec::new(),
+            curves: HashMap::new(),
+            order,
+            devices,
+            total_count,
+        }
     }
 
     pub fn load_points(&self, id: &str) -> Result<Vec<(f32, f32)>, String> {
