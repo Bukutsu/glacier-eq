@@ -563,6 +563,28 @@ impl GlacierShell {
             self.refresh_melody_names(cx);
         }
         self.sync_bank_chooser_select(window, cx);
+        let title = self.t("device:melodySave.title");
+        let weak = cx.entity().downgrade();
+        let weak_for_close = weak.clone();
+        {
+            let app = cx.borrow_mut();
+            window.open_dialog(app, move |dialog, _, cx| {
+                let body = weak
+                    .update(cx, |this, cx| this.render_bank_chooser_body(cx))
+                    .unwrap_or_else(|_| div().into_any_element());
+                let weak_close = weak_for_close.clone();
+                dialog
+                    .title(title.clone())
+                    .centered()
+                    .w(px(460.))
+                    .child(body)
+                    .on_close(move |_, _, cx| {
+                        let _ = weak_close.update(cx, |this, cx| {
+                            this.close_bank_chooser(cx);
+                        });
+                    })
+            });
+        }
         cx.notify();
     }
 
@@ -570,6 +592,13 @@ impl GlacierShell {
         if self.melody_ui.chooser.take().is_some() {
             self.schedule_live_apply(cx);
             cx.notify();
+        }
+    }
+
+    pub(super) fn cancel_bank_chooser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.melody_ui.chooser.is_some() {
+            window.close_dialog(cx.borrow_mut());
+            self.close_bank_chooser(cx);
         }
     }
 
@@ -637,6 +666,7 @@ impl GlacierShell {
         let Some(chooser) = self.melody_ui.chooser.take() else {
             return;
         };
+        window.close_dialog(cx.borrow_mut());
         self.apply_push_to_bank(
             chooser.peq,
             chooser.selected_slot,
@@ -1223,14 +1253,12 @@ impl GlacierShell {
         body.into_any_element()
     }
 
-    pub(super) fn render_bank_chooser_modal(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_bank_chooser_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(chooser) = self.melody_ui.chooser.as_ref() else {
             return div().into_any_element();
         };
         let muted = design::muted();
         let foreground = design::text();
-        let title = self.t("device:melodySave.title");
-        let close_label = self.tr_args("shell:actions.close", &[("title", &title)]);
         let count = chooser
             .peq
             .filters
@@ -1356,8 +1384,8 @@ impl GlacierShell {
                         .px(px(12.))
                         .rounded(px(6.))
                         .accessibility_label(cancel_label.clone())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.close_bank_chooser(cx);
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.cancel_bank_chooser(window, cx);
                         }))
                         .child(cancel_label),
                 )
@@ -1376,78 +1404,6 @@ impl GlacierShell {
                 ),
         );
 
-        div()
-            .id("bank-chooser-backdrop")
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000073))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.close_bank_chooser(cx)),
-            )
-            .child(
-                v_flex()
-                    .focus_trap("bank-chooser-modal", &self.bank_chooser_focus)
-                    .role(Role::Dialog)
-                    .aria_label(title.clone())
-                    .w(px(460.))
-                    .max_w(px(460.))
-                    .max_h(relative(0.85))
-                    .overflow_hidden()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(design::border())
-                    .bg(design::popover())
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(16.))
-                            .pt(px(20.))
-                            .pb(px(12.))
-                            .px(px(24.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_BODY))
-                                    .font_semibold()
-                                    .text_color(foreground)
-                                    .child(title),
-                            )
-                            .child(
-                                Button::new("bank-chooser-close")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .w(px(36.))
-                                    .p(px(0.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(close_label)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.close_bank_chooser(cx);
-                                    }))
-                                    .child(
-                                        Icon::new(AssetIcon::X)
-                                            .with_size(px(16.))
-                                            .text_color(muted),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        design::v_scroll("bank-chooser-scroll")
-                            .flex_1()
-                            .min_h(px(0.))
-                            .child(body),
-                    ),
-            )
-            .into_any_element()
+        body.into_any_element()
     }
 }

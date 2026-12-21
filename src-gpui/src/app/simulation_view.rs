@@ -1396,6 +1396,7 @@ impl GlacierShell {
         self.connected = false;
         self.connection_generation = self.connection_generation.wrapping_add(1);
         self.reconnecting = None;
+        let had_confirm = self.confirm_dialog.is_some();
         if self
             .confirm_dialog
             .as_ref()
@@ -1403,8 +1404,16 @@ impl GlacierShell {
         {
             self.confirm_dialog = None;
             self.confirm_binding = None;
+            self.confirm_dialog_shown = false;
         }
+        let had_chooser = self.melody_ui.chooser.is_some();
         self.melody_ui.chooser = None;
+        if had_confirm {
+            window.close_dialog(cx.borrow_mut());
+        }
+        if had_chooser {
+            window.close_dialog(cx.borrow_mut());
+        }
         if self.compare_held.take().is_some() {
             self.hardware_busy = false;
         }

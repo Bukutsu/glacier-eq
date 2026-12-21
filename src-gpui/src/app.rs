@@ -565,7 +565,6 @@ pub struct GlacierShell {
     profile_import_focus: FocusHandle,
     rename_focus: FocusHandle,
     device_chooser_focus: FocusHandle,
-    bank_chooser_focus: FocusHandle,
     melody_rename_focus: FocusHandle,
     draft_popover_focus: FocusHandle,
     last_modal_focus: Option<&'static str>,
@@ -1160,7 +1159,6 @@ impl GlacierShell {
             profile_import_focus: cx.focus_handle(),
             rename_focus: cx.focus_handle(),
             device_chooser_focus: cx.focus_handle(),
-            bank_chooser_focus: cx.focus_handle(),
             melody_rename_focus: cx.focus_handle(),
             draft_popover_focus: cx.focus_handle(),
             last_modal_focus: None,
@@ -1844,7 +1842,7 @@ impl GlacierShell {
                 return true;
             }
             if self.melody_ui.chooser.is_some() {
-                self.close_bank_chooser(cx);
+                self.cancel_bank_chooser(window, cx);
                 return true;
             }
             if self.profile_import.is_some() {
@@ -6445,8 +6443,6 @@ impl GlacierShell {
             Some(("melody-rename", &self.melody_rename_focus))
         } else if self.trace_modal_kind.is_some() {
             Some(("trace", &self.trace_modal_focus))
-        } else if self.melody_ui.chooser.is_some() {
-            Some(("bank-chooser", &self.bank_chooser_focus))
         } else if self.profile_import.is_some() {
             Some(("profile-import", &self.profile_import_focus))
         } else if self.rename_from.is_some() {
@@ -6598,7 +6594,6 @@ impl Render for GlacierShell {
         root.child(self.render_titlebar(cx))
             .child(self.render_trace_modal(cx))
             .child(self.render_device_chooser(cx))
-            .child(self.render_bank_chooser_modal(cx))
     }
 }
 
