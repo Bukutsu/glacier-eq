@@ -267,17 +267,10 @@ impl GlacierApp {
                 this.controls_ui.dawn.loading = false;
                 match result {
                     Ok(snapshot) => {
-                        let state = sim::DawnState {
-                            filter: i32::from(snapshot.filter),
-                            high_gain: snapshot.high_gain,
-                            led: i32::from(snapshot.led),
-                            volume_step: i32::from(snapshot.volume_step),
-                            volume_raw: i32::from(snapshot.volume_raw),
-                        };
                         this.controls_ui.dawn.loaded = true;
                         this.controls_ui.dawn.error = None;
-                        this.controls_ui.dawn.volume_draft = Some(state.volume_step);
-                        this.controls_ui.dawn.snapshot = Some(state);
+                        this.controls_ui.dawn.volume_draft = Some(snapshot.volume_step);
+                        this.controls_ui.dawn.snapshot = Some(snapshot);
                     }
                     Err(error) => {
                         let message = this.tr_args(
@@ -393,15 +386,8 @@ impl GlacierApp {
                 this.controls_ui.dawn.working = false;
                 match result {
                     Ok(snapshot) => {
-                        let state = sim::DawnState {
-                            filter: i32::from(snapshot.filter),
-                            high_gain: snapshot.high_gain,
-                            led: i32::from(snapshot.led),
-                            volume_step: i32::from(snapshot.volume_step),
-                            volume_raw: i32::from(snapshot.volume_raw),
-                        };
-                        this.controls_ui.dawn.snapshot = Some(state.clone());
-                        this.controls_ui.dawn.volume_draft = Some(state.volume_step);
+                        this.controls_ui.dawn.volume_draft = Some(snapshot.volume_step);
+                        this.controls_ui.dawn.snapshot = Some(snapshot);
                         this.controls_ui.dawn.error = None;
                     }
                     Err(error) => {

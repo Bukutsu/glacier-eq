@@ -71,14 +71,7 @@ pub struct MelodyState {
     pub banks: BTreeMap<u8, PEQData>,
 }
 
-#[derive(Clone, Debug)]
-pub struct DawnState {
-    pub filter: i32,
-    pub high_gain: bool,
-    pub led: i32,
-    pub volume_step: i32,
-    pub volume_raw: i32,
-}
+pub use crate::dawn::DawnState;
 
 #[derive(Clone, Debug)]
 pub struct SimDevice {

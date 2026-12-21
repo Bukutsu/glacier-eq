@@ -53,14 +53,6 @@ pub struct PushOutcome {
 pub type Ja11ReadResults = Vec<(String, Result<u8, String>)>;
 pub type CayinReadResults = Vec<(String, Result<i16, String>)>;
 
-pub struct DawnSnapshot {
-    pub filter: u8,
-    pub high_gain: bool,
-    pub led: u8,
-    pub volume_step: u8,
-    pub volume_raw: u8,
-}
-
 #[cfg(not(target_family = "wasm"))]
 struct HidDawnIo<'a> {
     device: &'a hidapi::HidDevice,
@@ -385,40 +377,7 @@ pub async fn probe(identity: &DeviceIdentity) -> Result<(), String> {
     }
 }
 
-/// Shared progress sink for long device operations (core emits English
-/// phase/band messages with a 0..1 fraction; UI localizes at its boundary).
-#[derive(Default)]
-pub struct OpProgress {
-    fraction: std::sync::atomic::AtomicU32,
-    message: std::sync::Mutex<String>,
-}
-
-impl OpProgress {
-    pub fn new() -> Self {
-        Self {
-            fraction: std::sync::atomic::AtomicU32::new(0f32.to_bits()),
-            message: std::sync::Mutex::new(String::new()),
-        }
-    }
-
-    fn set(&self, message: &str, fraction: f32) {
-        self.fraction
-            .store(fraction.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
-        if let Ok(mut slot) = self.message.lock() {
-            *slot = message.to_string();
-        }
-    }
-
-    pub fn snapshot(&self) -> (String, f32) {
-        let message = self
-            .message
-            .lock()
-            .map(|slot| slot.clone())
-            .unwrap_or_default();
-        let fraction = f32::from_bits(self.fraction.load(Ordering::Relaxed));
-        (message, fraction)
-    }
-}
+pub use glacier_app::progress::OpProgress;
 
 fn with_session<T>(
     identity: &DeviceIdentity,
@@ -1116,15 +1075,15 @@ pub async fn cayin_control(
     }
 }
 
-fn read_dawn_state(dawn: &mut DawnPro<'_>) -> Result<DawnSnapshot, String> {
+fn read_dawn_state(dawn: &mut DawnPro<'_>) -> Result<glacier_app::dawn::DawnState, String> {
     let settings = dawn.settings()?;
     let volume = dawn.volume()?;
-    Ok(DawnSnapshot {
-        filter: settings.filter,
+    Ok(glacier_app::dawn::DawnState {
+        filter: i32::from(settings.filter),
         high_gain: settings.high_gain,
-        led: settings.led,
-        volume_step: volume.step,
-        volume_raw: volume.raw,
+        led: i32::from(settings.led),
+        volume_step: i32::from(volume.step),
+        volume_raw: i32::from(volume.raw),
     })
 }
 
@@ -1164,7 +1123,7 @@ fn with_dawn<T>(
     }
 }
 
-pub async fn dawn_state(identity: &DeviceIdentity) -> Result<DawnSnapshot, String> {
+pub async fn dawn_state(identity: &DeviceIdentity) -> Result<glacier_app::dawn::DawnState, String> {
     #[cfg(target_family = "wasm")]
     {
         return Err(dawn_unsupported());
@@ -1179,7 +1138,7 @@ pub async fn set_dawn_control(
     identity: &DeviceIdentity,
     control: &str,
     value: u8,
-) -> Result<DawnSnapshot, String> {
+) -> Result<glacier_app::dawn::DawnState, String> {
     #[cfg(target_family = "wasm")]
     {
         return Err(dawn_unsupported());
