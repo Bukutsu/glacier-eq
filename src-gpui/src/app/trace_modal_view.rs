@@ -406,20 +406,20 @@ impl GlacierShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), AddMeasurementError> {
-        if self.tuning_measurements.len() >= crate::traces_persist::TRACE_LIBRARY_LIMIT {
+        if self.traces.measurements.len() >= crate::traces_persist::TRACE_LIBRARY_LIMIT {
             let limit = crate::traces_persist::TRACE_LIBRARY_LIMIT.to_string();
             let message = self.tr_args("library:traces.collectionLimit", &[("limit", &limit)]);
             self.show_toast(message, ToastKind::Error, cx);
             return Err(AddMeasurementError::Capacity);
         }
         let id = self.fresh_measurement_id();
-        self.tuning_measurements.push(TraceData {
+        self.traces.measurements.push(TraceData {
             id: id.clone(),
             name: name.clone(),
             points,
         });
-        self.visible_measurement_ids.push(id.clone());
-        let items = tuning_view::measurement_select_items(&self.tuning_measurements);
+        self.traces.visible_measurement_ids.push(id.clone());
+        let items = tuning_view::measurement_select_items(&self.traces.measurements);
         let selected = items.last().cloned().unwrap_or_default();
         self.tuning.measurement_select.update(cx, |select, cx| {
             select.set_items(items, window, cx);
@@ -573,9 +573,10 @@ impl GlacierShell {
                 this.trace_error = None;
                 if is_target {
                     let custom_count = this
+                        .traces
                         .builtin_targets
                         .iter()
-                        .filter(|target| !this.builtin_target_ids.contains(&target.id))
+                        .filter(|target| !this.traces.builtin_target_ids.contains(&target.id))
                         .count();
                     if custom_count >= crate::traces_persist::TRACE_LIBRARY_LIMIT {
                         let limit = crate::traces_persist::TRACE_LIBRARY_LIMIT.to_string();
@@ -585,12 +586,12 @@ impl GlacierShell {
                         this.show_toast(message, ToastKind::Error, cx);
                     } else {
                         let id = this.fresh_target_id();
-                        this.builtin_targets.push(TraceData {
+                        this.traces.builtin_targets.push(TraceData {
                             id: id.clone(),
                             name: name.clone(),
                             points,
                         });
-                        this.active_target_ids.push(id);
+                        this.traces.active_target_ids.push(id);
                         this.sync_tuning_target_select(window, cx);
                         match this.persist_traces() {
                             Ok(()) => {

@@ -402,18 +402,20 @@ impl GlacierShell {
     }
 
     fn tuning_target(&self) -> Option<&TraceData> {
-        self.builtin_targets
+        self.traces
+            .builtin_targets
             .iter()
             .find(|target| target.id == self.tuning.target_id)
-            .or_else(|| self.builtin_targets.first())
+            .or_else(|| self.traces.builtin_targets.first())
     }
 
     fn tuning_measurement(&self) -> Option<&TraceData> {
         let id = self.tuning.measurement_id.as_deref()?;
-        self.tuning_measurements
+        self.traces
+            .measurements
             .iter()
             .find(|measurement| measurement.id == id)
-            .or_else(|| self.tuning_measurements.first())
+            .or_else(|| self.traces.measurements.first())
     }
 
     pub(super) fn tuning_reference_measurement(&self) -> Option<&TraceData> {
@@ -421,15 +423,16 @@ impl GlacierShell {
         if Some(id.as_str()) == self.tuning.measurement_id.as_deref() {
             return None;
         }
-        self.tuning_measurements
+        self.traces
+            .measurements
             .iter()
             .find(|measurement| &measurement.id == id)
     }
 
     pub(super) fn tuning_reference_options(&self) -> Vec<(bool, String, SharedString)> {
         reference_options_for(
-            &self.builtin_targets,
-            &self.tuning_measurements,
+            &self.traces.builtin_targets,
+            &self.traces.measurements,
             self.tuning.measurement_id.as_deref(),
             &self.translator,
         )
@@ -538,9 +541,10 @@ impl GlacierShell {
             };
             let _ = this.update_in(cx, |this, window, cx| {
                 let custom_count = this
+                    .traces
                     .builtin_targets
                     .iter()
-                    .filter(|target| !this.builtin_target_ids.contains(&target.id))
+                    .filter(|target| !this.traces.builtin_target_ids.contains(&target.id))
                     .count();
                 if custom_count >= crate::traces_persist::TRACE_LIBRARY_LIMIT {
                     let limit = crate::traces_persist::TRACE_LIBRARY_LIMIT.to_string();
@@ -550,14 +554,14 @@ impl GlacierShell {
                     return;
                 }
                 let id = this.fresh_target_id();
-                this.builtin_targets.push(TraceData {
+                this.traces.builtin_targets.push(TraceData {
                     id: id.clone(),
                     name: name.clone(),
                     points,
                 });
                 this.tuning.target_id = id.clone();
                 this.tuning.reference_measurement_id = None;
-                this.active_target_ids = vec![id];
+                this.traces.active_target_ids = vec![id];
                 this.sync_tuning_target_select(window, cx);
                 this.persist_traces_or_toast(cx);
                 cx.notify();
@@ -1010,7 +1014,7 @@ impl GlacierShell {
                         ),
                 ),
         );
-        let measurement_field = if !self.tuning_measurements.is_empty() {
+        let measurement_field = if !self.traces.measurements.is_empty() {
             let aria = self.t("library:tuningPanel.measurement");
             measurement_field.child(tuning_select(
                 &self.tuning.measurement_select,

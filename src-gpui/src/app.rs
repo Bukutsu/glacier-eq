@@ -319,6 +319,15 @@ pub(super) struct UpdateUiState {
     downloaded_path: Option<PathBuf>,
 }
 
+pub(super) struct TraceLibraryState {
+    builtin_targets: Vec<TraceData>,
+    builtin_target_ids: std::collections::BTreeSet<String>,
+    measurements: Vec<TraceData>,
+    visible_measurement_ids: Vec<String>,
+    active_target_ids: Vec<String>,
+    save_blocked: bool,
+}
+
 pub(super) struct TuningUiState {
     measurement_id: Option<String>,
     reference_measurement_id: Option<String>,
@@ -502,12 +511,7 @@ pub struct GlacierShell {
     profiles: Vec<StoredProfile>,
     selected_preset: String,
     editor_clean_peq: PEQData,
-    builtin_targets: Vec<TraceData>,
-    builtin_target_ids: std::collections::BTreeSet<String>,
-    tuning_measurements: Vec<TraceData>,
-    visible_measurement_ids: Vec<String>,
-    active_target_ids: Vec<String>,
-    traces_save_blocked: bool,
+    traces: TraceLibraryState,
     curves_popover_open: bool,
     curves_search_input: Entity<InputState>,
     trace_modal_kind: Option<TraceImportKind>,
@@ -602,7 +606,8 @@ impl GlacierShell {
                 self.tuning.next_measurement_id = 1;
             }
             if !self
-                .tuning_measurements
+                .traces
+                .measurements
                 .iter()
                 .any(|measurement| measurement.id == id)
             {
@@ -618,7 +623,12 @@ impl GlacierShell {
             if self.tuning.next_target_id == 0 {
                 self.tuning.next_target_id = 1;
             }
-            if !self.builtin_targets.iter().any(|target| target.id == id) {
+            if !self
+                .traces
+                .builtin_targets
+                .iter()
+                .any(|target| target.id == id)
+            {
                 return id;
             }
         }
@@ -1065,12 +1075,14 @@ impl GlacierShell {
             cayin_volume_slider,
             cayin_balance_slider,
             cayin_brightness_slider,
-            builtin_targets,
-            builtin_target_ids,
-            tuning_measurements: persisted_traces.measurements,
-            visible_measurement_ids: persisted_traces.visible_measurement_ids,
-            active_target_ids: persisted_traces.active_target_ids,
-            traces_save_blocked: traces_load_report.blocked,
+            traces: TraceLibraryState {
+                builtin_targets,
+                builtin_target_ids,
+                measurements: persisted_traces.measurements,
+                visible_measurement_ids: persisted_traces.visible_measurement_ids,
+                active_target_ids: persisted_traces.active_target_ids,
+                save_blocked: traces_load_report.blocked,
+            },
             curves_popover_open: false,
             curves_search_input,
             trace_modal_kind: None,
@@ -1638,21 +1650,21 @@ impl GlacierShell {
                 if let SelectEvent::Confirm(Some(label)) = event
                     && let Some(id) = tuning_view::measurement_id_from_label(
                         label.as_ref(),
-                        &this.tuning_measurements,
+                        &this.traces.measurements,
                     )
                 {
                     this.tuning.measurement_id = Some(id.clone());
                     if this.tuning.reference_measurement_id.as_deref() == Some(id.as_str()) {
                         this.tuning.reference_measurement_id = None;
                         if !this.tuning.target_id.is_empty() {
-                            this.active_target_ids = vec![this.tuning.target_id.clone()];
+                            this.traces.active_target_ids = vec![this.tuning.target_id.clone()];
                         }
                     }
                     let mut visible = vec![id];
                     if let Some(reference) = this.tuning_reference_measurement() {
                         visible.push(reference.id.clone());
                     }
-                    this.visible_measurement_ids = visible;
+                    this.traces.visible_measurement_ids = visible;
                     this.invalidate_tuning_request();
                     this.persist_traces_or_toast(cx);
                     this.sync_tuning_target_select(window, cx);
@@ -1673,7 +1685,7 @@ impl GlacierShell {
                     {
                         if is_measurement {
                             this.tuning.reference_measurement_id = Some(id);
-                            this.active_target_ids.clear();
+                            this.traces.active_target_ids.clear();
                             let mut visible = Vec::new();
                             if let Some(measurement_id) = &this.tuning.measurement_id {
                                 visible.push(measurement_id.clone());
@@ -1683,13 +1695,13 @@ impl GlacierShell {
                             {
                                 visible.push(reference.id.clone());
                             }
-                            this.visible_measurement_ids = visible;
+                            this.traces.visible_measurement_ids = visible;
                         } else {
                             this.tuning.reference_measurement_id = None;
                             this.tuning.target_id = id.clone();
-                            this.active_target_ids = vec![id];
+                            this.traces.active_target_ids = vec![id];
                             if let Some(measurement_id) = &this.tuning.measurement_id {
-                                this.visible_measurement_ids = vec![measurement_id.clone()];
+                                this.traces.visible_measurement_ids = vec![measurement_id.clone()];
                             }
                         }
                         this.invalidate_tuning_request();
@@ -2172,9 +2184,9 @@ impl GlacierShell {
             ActiveTab::Tuning => {
                 self.active_tab = ActiveTab::Tuning;
                 if self.tuning_reference_measurement().is_some() {
-                    self.active_target_ids.clear();
+                    self.traces.active_target_ids.clear();
                 } else if !self.tuning.target_id.is_empty() {
-                    self.active_target_ids = vec![self.tuning.target_id.clone()];
+                    self.traces.active_target_ids = vec![self.tuning.target_id.clone()];
                 }
                 let mut visible = Vec::new();
                 if let Some(id) = &self.tuning.measurement_id {
@@ -2185,7 +2197,7 @@ impl GlacierShell {
                 {
                     visible.push(reference.id.clone());
                 }
-                self.visible_measurement_ids = visible;
+                self.traces.visible_measurement_ids = visible;
             }
             ActiveTab::Device => {
                 self.active_tab = ActiveTab::Device;
@@ -2213,19 +2225,20 @@ impl GlacierShell {
         // Every persisted library mutation supersedes an in-flight AutoEQ
         // run (TS invalidates on measurements/targets/active changes).
         self.tuning.request_seq = self.tuning.request_seq.wrapping_add(1);
-        if self.traces_save_blocked {
+        if self.traces.save_blocked {
             return Err("the damaged original has no backup and was kept".to_string());
         }
         let traces = crate::traces_persist::PersistedTraces {
-            measurements: self.tuning_measurements.clone(),
-            visible_measurement_ids: self.visible_measurement_ids.clone(),
+            measurements: self.traces.measurements.clone(),
+            visible_measurement_ids: self.traces.visible_measurement_ids.clone(),
             user_targets: self
+                .traces
                 .builtin_targets
                 .iter()
-                .filter(|target| !self.builtin_target_ids.contains(&target.id))
+                .filter(|target| !self.traces.builtin_target_ids.contains(&target.id))
                 .cloned()
                 .collect(),
-            active_target_ids: self.active_target_ids.clone(),
+            active_target_ids: self.traces.active_target_ids.clone(),
         };
         crate::traces_persist::save(&traces)
     }
