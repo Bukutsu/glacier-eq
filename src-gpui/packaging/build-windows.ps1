@@ -31,7 +31,7 @@ if (-not $makensis) {
 # Absolute paths: makensis resolves relative File/OutFile paths against
 # the script directory, so the defaults in installer.nsi would look in
 # packaging\target\... and drop the installer inside packaging\.
-$sourceExe = Join-Path $crate "target\release\glacier-eq-gpui.exe"
+$sourceExe = Join-Path $root "target\release\glacier-eq-gpui.exe"
 if (-not (Test-Path $sourceExe)) {
   throw "Built executable not found: $sourceExe"
 }

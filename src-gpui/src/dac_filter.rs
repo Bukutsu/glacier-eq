@@ -225,7 +225,7 @@ pub fn densify(curve: &[f32], count: usize) -> Vec<f32> {
         .collect()
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn lerp_curve(a: &[f32], b: &[f32], t: f32) -> Vec<f32> {
     a.iter()
         .zip(b.iter())

@@ -23,29 +23,12 @@ fn default_theme() -> String {
     "tokyo-night".to_string()
 }
 
-const KNOWN_THEMES: &[&str] = &[
-    "auto",
-    "tokyo-night",
-    "tokyo-night-storm",
-    "tokyo-night-day",
-    "nord",
-    "dracula",
-    "gruvbox",
-    "catppuccin-mocha",
-    "catppuccin-latte",
-    "material-you",
-];
-
 fn migrate_theme(theme: &str) -> &str {
-    match theme {
-        "glacier" => "tokyo-night",
-        "glacier-light" => "tokyo-night-day",
-        other => other,
-    }
+    crate::palette::canonical_id(theme).unwrap_or(theme)
 }
 
 fn is_known_theme(theme: &str) -> bool {
-    KNOWN_THEMES.contains(&theme)
+    theme == crate::theme::THEME_PREFERENCE_AUTO || crate::palette::is_known(theme)
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -256,7 +239,6 @@ pub fn settings_path() -> Result<PathBuf, String> {
     Ok(data_dir()?.join("settings.json"))
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct UdevStatus {
     pub supported: bool,
@@ -264,7 +246,6 @@ pub struct UdevStatus {
     pub up_to_date: bool,
     pub package_managed: bool,
     pub dest_path: String,
-    pub has_pkexec: bool,
 }
 
 #[cfg(target_os = "linux")]
@@ -305,18 +286,12 @@ pub fn udev_status() -> UdevStatus {
         } else {
             UDEV_DEST_PATH
         };
-        let has_pkexec = std::env::var_os("PATH")
-            .map(|paths| std::env::split_paths(&paths).any(|dir| dir.join("pkexec").is_file()))
-            .unwrap_or(false)
-            || Path::new("/usr/bin/pkexec").is_file()
-            || Path::new("/usr/local/bin/pkexec").is_file();
         UdevStatus {
             supported: true,
             installed,
             up_to_date,
             package_managed: package_content.is_some(),
             dest_path: dest_path.to_string(),
-            has_pkexec,
         }
     }
     #[cfg(not(target_os = "linux"))]
@@ -327,7 +302,6 @@ pub fn udev_status() -> UdevStatus {
             up_to_date: false,
             package_managed: false,
             dest_path: String::new(),
-            has_pkexec: false,
         }
     }
 }

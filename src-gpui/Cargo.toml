@@ -37,18 +37,6 @@ gpui-kit = { version = "1.0.0", default-features = false, features = ["gpui-pre"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# Keep the spike in its own workspace until it joins the root workspace
-# together with the Linux CI build dependencies (see PLAN.md).
-[workspace]
-resolver = "3"
-
-[profile.release]
-strip = true
-lto = "fat"
-codegen-units = 1
-opt-level = "s"
-panic = "abort"
-
 [features]
 # In-process UI driver for manual/scripted verification; never enabled in releases.
 driver = ["gpui-kit/driver"]
@@ -59,7 +47,3 @@ signer = ["dep:minisign"]
 name = "glacier-eq-update-sign"
 path = "src/bin/update_sign.rs"
 required-features = ["signer"]
-
-[patch.crates-io]
-# Vendored notify-rust without its Windows toast backend; see vendor/notify-rust/README.vendor.md.
-notify-rust = { path = "vendor/notify-rust" }

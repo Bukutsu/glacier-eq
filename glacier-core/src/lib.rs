@@ -8,16 +8,11 @@
 //! reusable from the GPUI desktop app, CLI tools, or headless services.
 
 pub mod autoeq;
-#[cfg(target_arch = "wasm32")]
-mod boundary;
 pub mod device;
 pub mod eq;
 pub mod error;
 pub mod profile_match;
 pub mod profiles;
-#[cfg(target_arch = "wasm32")]
-pub mod wasm;
-
 // Logging is configured by the application binary, not this crate.
 
 // Re-exports

@@ -58,7 +58,7 @@ the DAC, firmware when known, platform, and operation for physical tests.
 Install Rust stable, plus (only for the stacks you touch):
 
 - Web build: the `wasm32-unknown-unknown` Rust target and a `wasm-bindgen`
-  CLI matching `src-gpui/Cargo.lock` (`build-web.sh` tells you the exact
+  CLI matching `Cargo.lock` (`build-web.sh` tells you the exact
   version to install).
 - Android: JDK 17 and the Android SDK/NDK packages pinned in the
   `native-android` job of the release workflow (NDK 26.1.10909125,

@@ -1,6 +1,5 @@
 // Copyright (c) 2026 Bukutsu
 // SPDX-License-Identifier: GPL-3.0-only
-#![allow(dead_code)]
 
 //! Development DAC preview/simulation, ported from devDevice.ts.
 //! Available only in debug builds, matching import.meta.env.DEV.
@@ -664,13 +663,6 @@ impl SimDevice {
         36, 34, 32, 30, 28, 26, 24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2, 0,
     ];
 
-    pub fn dawn_state(&self) -> Result<DawnState, String> {
-        if self.controls != Some(Controls::DawnPro) {
-            return Err("dawn preview required".into());
-        }
-        Ok(self.dawn.clone())
-    }
-
     pub fn set_dawn_control(&mut self, control: &str, value: i32) -> Result<DawnState, String> {
         if self.controls != Some(Controls::DawnPro) {
             return Err("dawn preview required".into());
@@ -689,6 +681,7 @@ impl SimDevice {
         Ok(self.dawn.clone())
     }
 
+    #[cfg(test)]
     pub fn reset_eq(&mut self) -> Result<(), String> {
         self.reset_eq_with_slots(None, None)
     }
@@ -728,17 +721,6 @@ impl SimDevice {
             filter.gain = 0.0;
         }
         self.write_eq(&peq, true, destination_slot)?;
-        Ok(())
-    }
-
-    pub fn cayin_reset(&mut self, factory: bool) -> Result<(), String> {
-        if self.controls != Some(Controls::Cayin) {
-            return Err("cayin preview required".into());
-        }
-        if factory {
-            self.reset_eq()?;
-        }
-        self.reset_controls();
         Ok(())
     }
 

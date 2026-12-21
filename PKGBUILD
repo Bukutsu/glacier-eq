@@ -58,7 +58,7 @@ package() {
   cd "$_origin"
 
   # Binaries
-  install -Dm755 "src-gpui/target/release/glacier-eq-gpui" "${pkgdir}/usr/bin/glacier-eq-gpui"
+  install -Dm755 "target/release/glacier-eq-gpui" "${pkgdir}/usr/bin/glacier-eq-gpui"
   install -Dm755 "target/release/glacier-eq-cli" "${pkgdir}/usr/bin/glacier-eq-cli"
 
   # Desktop file

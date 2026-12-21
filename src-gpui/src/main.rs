@@ -26,11 +26,11 @@ mod platform_fs;
 #[cfg(not(target_family = "wasm"))]
 mod legacy_import;
 mod online_db;
+mod palette;
 mod settings;
 mod sim_device;
 mod textfile;
 mod theme;
-mod themes;
 mod traces_persist;
 mod updater;
 #[cfg(target_family = "wasm")]

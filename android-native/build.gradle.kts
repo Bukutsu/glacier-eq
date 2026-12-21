@@ -129,6 +129,8 @@ android {
 
     sourceSets["main"].apply {
         jniLibs.directories.add("build/generated/jniLibs")
+        // Target curves are shared with the GPUI app (repo-root data/).
+        assets.srcDir("../data")
     }
     buildFeatures {
         compose = true

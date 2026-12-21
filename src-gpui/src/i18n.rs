@@ -29,56 +29,24 @@ pub const LANGUAGES: [(&str, &str); 8] = [
 ];
 
 static CATALOG_SOURCES: [(&str, &str, &str); 40] = [
-    (
-        "en",
-        "shell",
-        include_str!("../locales/en/shell.json"),
-    ),
-    (
-        "en",
-        "editor",
-        include_str!("../locales/en/editor.json"),
-    ),
+    ("en", "shell", include_str!("../locales/en/shell.json")),
+    ("en", "editor", include_str!("../locales/en/editor.json")),
     (
         "en",
         "settings",
         include_str!("../locales/en/settings.json"),
     ),
-    (
-        "en",
-        "device",
-        include_str!("../locales/en/device.json"),
-    ),
-    (
-        "en",
-        "library",
-        include_str!("../locales/en/library.json"),
-    ),
-    (
-        "th",
-        "shell",
-        include_str!("../locales/th/shell.json"),
-    ),
-    (
-        "th",
-        "editor",
-        include_str!("../locales/th/editor.json"),
-    ),
+    ("en", "device", include_str!("../locales/en/device.json")),
+    ("en", "library", include_str!("../locales/en/library.json")),
+    ("th", "shell", include_str!("../locales/th/shell.json")),
+    ("th", "editor", include_str!("../locales/th/editor.json")),
     (
         "th",
         "settings",
         include_str!("../locales/th/settings.json"),
     ),
-    (
-        "th",
-        "device",
-        include_str!("../locales/th/device.json"),
-    ),
-    (
-        "th",
-        "library",
-        include_str!("../locales/th/library.json"),
-    ),
+    ("th", "device", include_str!("../locales/th/device.json")),
+    ("th", "library", include_str!("../locales/th/library.json")),
     (
         "zh-CN",
         "shell",
@@ -104,106 +72,42 @@ static CATALOG_SOURCES: [(&str, &str, &str); 40] = [
         "library",
         include_str!("../locales/zh-CN/library.json"),
     ),
-    (
-        "es",
-        "shell",
-        include_str!("../locales/es/shell.json"),
-    ),
-    (
-        "es",
-        "editor",
-        include_str!("../locales/es/editor.json"),
-    ),
+    ("es", "shell", include_str!("../locales/es/shell.json")),
+    ("es", "editor", include_str!("../locales/es/editor.json")),
     (
         "es",
         "settings",
         include_str!("../locales/es/settings.json"),
     ),
-    (
-        "es",
-        "device",
-        include_str!("../locales/es/device.json"),
-    ),
-    (
-        "es",
-        "library",
-        include_str!("../locales/es/library.json"),
-    ),
-    (
-        "ja",
-        "shell",
-        include_str!("../locales/ja/shell.json"),
-    ),
-    (
-        "ja",
-        "editor",
-        include_str!("../locales/ja/editor.json"),
-    ),
+    ("es", "device", include_str!("../locales/es/device.json")),
+    ("es", "library", include_str!("../locales/es/library.json")),
+    ("ja", "shell", include_str!("../locales/ja/shell.json")),
+    ("ja", "editor", include_str!("../locales/ja/editor.json")),
     (
         "ja",
         "settings",
         include_str!("../locales/ja/settings.json"),
     ),
-    (
-        "ja",
-        "device",
-        include_str!("../locales/ja/device.json"),
-    ),
-    (
-        "ja",
-        "library",
-        include_str!("../locales/ja/library.json"),
-    ),
-    (
-        "de",
-        "shell",
-        include_str!("../locales/de/shell.json"),
-    ),
-    (
-        "de",
-        "editor",
-        include_str!("../locales/de/editor.json"),
-    ),
+    ("ja", "device", include_str!("../locales/ja/device.json")),
+    ("ja", "library", include_str!("../locales/ja/library.json")),
+    ("de", "shell", include_str!("../locales/de/shell.json")),
+    ("de", "editor", include_str!("../locales/de/editor.json")),
     (
         "de",
         "settings",
         include_str!("../locales/de/settings.json"),
     ),
-    (
-        "de",
-        "device",
-        include_str!("../locales/de/device.json"),
-    ),
-    (
-        "de",
-        "library",
-        include_str!("../locales/de/library.json"),
-    ),
-    (
-        "fr",
-        "shell",
-        include_str!("../locales/fr/shell.json"),
-    ),
-    (
-        "fr",
-        "editor",
-        include_str!("../locales/fr/editor.json"),
-    ),
+    ("de", "device", include_str!("../locales/de/device.json")),
+    ("de", "library", include_str!("../locales/de/library.json")),
+    ("fr", "shell", include_str!("../locales/fr/shell.json")),
+    ("fr", "editor", include_str!("../locales/fr/editor.json")),
     (
         "fr",
         "settings",
         include_str!("../locales/fr/settings.json"),
     ),
-    (
-        "fr",
-        "device",
-        include_str!("../locales/fr/device.json"),
-    ),
-    (
-        "fr",
-        "library",
-        include_str!("../locales/fr/library.json"),
-    ),
+    ("fr", "device", include_str!("../locales/fr/device.json")),
+    ("fr", "library", include_str!("../locales/fr/library.json")),
     (
         "pt-BR",
         "shell",
@@ -247,12 +151,6 @@ fn catalog(language: &str, namespace: &str) -> Option<&'static Value> {
 
 fn is_language_preference(value: &str) -> bool {
     value == SYSTEM_LANGUAGE || LANGUAGES.iter().any(|(code, _)| *code == value)
-}
-
-/// Resolve a saved preference (or `system`) to a supported locale code.
-#[allow(dead_code)]
-pub fn language_options() -> &'static [(&'static str, &'static str)] {
-    &LANGUAGES
 }
 
 pub fn resolve_language(preference: &str) -> String {
@@ -338,7 +236,6 @@ impl Translator {
         &self.preference
     }
 
-    #[allow(dead_code)]
     pub fn language(&self) -> &str {
         &self.language
     }

@@ -5,6 +5,7 @@
     {
       "is_default": false,
       "name": "Glacier Tokyo Night",
+      "id": "tokyo-night",
       "mode": "dark",
       "colors": {
         "accent.background": "#2c2e3bff",
@@ -106,12 +107,23 @@
         "base.cyan.light": "#77d4efff",
         "table.even.background": "#1e1f27ff",
         "table.hover.background": "#2c2e3bff",
-        "table.active.background": "#2c2e3bff"
+        "table.active.background": "#2c2e3bff",
+        "glacier.bg_dark": "#21222bff",
+        "glacier.canvas_grid_strong": "#3d4052ff",
+        "glacier.field_background": "#21222bff",
+        "glacier.line_medium": "#30323dff",
+        "glacier.line_soft": "#30323dff",
+        "glacier.line_subtle": "#30323dff",
+        "glacier.on_accent": "#11111bff",
+        "glacier.orange": "#c8b09aff",
+        "glacier.teal": "#a1bbb8ff",
+        "glacier.plot_colors": ["#ee8794ff", "#eab065ff", "#d9d66fff", "#82c58cff", "#4cb1aaff", "#77d4efff", "#8498edff", "#bb8cdeff", "#b8dda2ff", "#e181c1ff"]
       }
     },
     {
       "is_default": false,
       "name": "Glacier Tokyo Night Storm",
+      "id": "tokyo-night-storm",
       "mode": "dark",
       "colors": {
         "accent.background": "#353a48ff",
@@ -213,12 +225,23 @@
         "base.cyan.light": "#77d4efff",
         "table.even.background": "#252832ff",
         "table.hover.background": "#353a48ff",
-        "table.active.background": "#353a48ff"
+        "table.active.background": "#353a48ff",
+        "glacier.bg_dark": "#282c36ff",
+        "glacier.canvas_grid_strong": "#393e4c8c",
+        "glacier.field_background": "#282c36ff",
+        "glacier.line_medium": "#393e4cff",
+        "glacier.line_soft": "#393e4cff",
+        "glacier.line_subtle": "#393e4cff",
+        "glacier.on_accent": "#11111bff",
+        "glacier.orange": "#c8b09aff",
+        "glacier.teal": "#a1bbb8ff",
+        "glacier.plot_colors": ["#ee8794ff", "#eab065ff", "#d9d66fff", "#82c58cff", "#4cb1aaff", "#77d4efff", "#8498edff", "#bb8cdeff", "#b8dda2ff", "#e181c1ff"]
       }
     },
     {
       "is_default": false,
       "name": "Glacier Tokyo Night Day",
+      "id": "tokyo-night-day",
       "mode": "light",
       "colors": {
         "accent.background": "#ccd1e1ff",
@@ -320,12 +343,23 @@
         "base.cyan.light": "#087e9cff",
         "table.even.background": "#f8f9fbff",
         "table.hover.background": "#ccd1e1ff",
-        "table.active.background": "#ccd1e1ff"
+        "table.active.background": "#ccd1e1ff",
+        "glacier.bg_dark": "#d5d8e2ff",
+        "glacier.canvas_grid_strong": "#c6c9d6ff",
+        "glacier.field_background": "#fbfbfdff",
+        "glacier.line_medium": "#d6d7e0ff",
+        "glacier.line_soft": "#d6d7e0ff",
+        "glacier.line_subtle": "#d6d7e0ff",
+        "glacier.on_accent": "#ffffffff",
+        "glacier.orange": "#9a4f00ff",
+        "glacier.teal": "#118c74ff",
+        "glacier.plot_colors": ["#b52e4aff", "#a85817ff", "#84700cff", "#347c3dff", "#16736eff", "#087e9cff", "#405cc4ff", "#8543afff", "#597f17ff", "#b13883ff"]
       }
     },
     {
       "is_default": false,
       "name": "Glacier Nord",
+      "id": "nord",
       "mode": "dark",
       "colors": {
         "accent.background": "#434c5eff",
@@ -427,12 +461,23 @@
         "base.cyan.light": "#77d4efff",
         "table.even.background": "#3b4252ff",
         "table.hover.background": "#434c5eff",
-        "table.active.background": "#434c5eff"
+        "table.active.background": "#434c5eff",
+        "glacier.bg_dark": "#242933ff",
+        "glacier.canvas_grid_strong": "#4c566a8c",
+        "glacier.field_background": "#242933ff",
+        "glacier.line_medium": "#4c566ab2",
+        "glacier.line_soft": "#4c566a8c",
+        "glacier.line_subtle": "#4c566a40",
+        "glacier.on_accent": "#2e3440ff",
+        "glacier.orange": "#d08770ff",
+        "glacier.teal": "#8fbcbbff",
+        "glacier.plot_colors": ["#ee8794ff", "#eab065ff", "#d9d66fff", "#82c58cff", "#4cb1aaff", "#77d4efff", "#8498edff", "#bb8cdeff", "#b8dda2ff", "#e181c1ff"]
       }
     },
     {
       "is_default": false,
       "name": "Glacier Dracula",
+      "id": "dracula",
       "mode": "dark",
       "colors": {
         "accent.background": "#343746ff",
@@ -534,12 +579,23 @@
         "base.cyan.light": "#77d4efff",
         "table.even.background": "#282a36ff",
         "table.hover.background": "#343746ff",
-        "table.active.background": "#343746ff"
+        "table.active.background": "#343746ff",
+        "glacier.bg_dark": "#21222cff",
+        "glacier.canvas_grid_strong": "#44475a8c",
+        "glacier.field_background": "#21222cff",
+        "glacier.line_medium": "#44475ab2",
+        "glacier.line_soft": "#44475a8c",
+        "glacier.line_subtle": "#44475a40",
+        "glacier.on_accent": "#21222cff",
+        "glacier.orange": "#ffb86cff",
+        "glacier.teal": "#54d896ff",
+        "glacier.plot_colors": ["#ee8794ff", "#eab065ff", "#d9d66fff", "#82c58cff", "#4cb1aaff", "#77d4efff", "#8498edff", "#bb8cdeff", "#b8dda2ff", "#e181c1ff"]
       }
     },
     {
       "is_default": false,
       "name": "Glacier Gruvbox",
+      "id": "gruvbox",
       "mode": "dark",
       "colors": {
         "accent.background": "#32302fff",
@@ -641,12 +697,23 @@
         "base.cyan.light": "#77d4efff",
         "table.even.background": "#3c3836ff",
         "table.hover.background": "#32302fff",
-        "table.active.background": "#32302fff"
+        "table.active.background": "#32302fff",
+        "glacier.bg_dark": "#1d2021ff",
+        "glacier.canvas_grid_strong": "#5049458c",
+        "glacier.field_background": "#1d2021ff",
+        "glacier.line_medium": "#504945b2",
+        "glacier.line_soft": "#5049458c",
+        "glacier.line_subtle": "#50494540",
+        "glacier.on_accent": "#1d2021ff",
+        "glacier.orange": "#fe8019ff",
+        "glacier.teal": "#689d6aff",
+        "glacier.plot_colors": ["#ee8794ff", "#eab065ff", "#d9d66fff", "#82c58cff", "#4cb1aaff", "#77d4efff", "#8498edff", "#bb8cdeff", "#b8dda2ff", "#e181c1ff"]
       }
     },
     {
       "is_default": false,
       "name": "Glacier Catppuccin Mocha",
+      "id": "catppuccin-mocha",
       "mode": "dark",
       "colors": {
         "accent.background": "#45475aff",
@@ -748,12 +815,23 @@
         "base.cyan.light": "#77d4efff",
         "table.even.background": "#313244ff",
         "table.hover.background": "#45475aff",
-        "table.active.background": "#45475aff"
+        "table.active.background": "#45475aff",
+        "glacier.bg_dark": "#181825ff",
+        "glacier.canvas_grid_strong": "#585b708c",
+        "glacier.field_background": "#181825ff",
+        "glacier.line_medium": "#585b70b2",
+        "glacier.line_soft": "#585b708c",
+        "glacier.line_subtle": "#585b7040",
+        "glacier.on_accent": "#11111bff",
+        "glacier.orange": "#fab387ff",
+        "glacier.teal": "#94e2d5ff",
+        "glacier.plot_colors": ["#ee8794ff", "#eab065ff", "#d9d66fff", "#82c58cff", "#4cb1aaff", "#77d4efff", "#8498edff", "#bb8cdeff", "#b8dda2ff", "#e181c1ff"]
       }
     },
     {
       "is_default": false,
       "name": "Glacier Catppuccin Latte",
+      "id": "catppuccin-latte",
       "mode": "light",
       "colors": {
         "accent.background": "#c2c6d0ff",
@@ -855,7 +933,17 @@
         "base.cyan.light": "#087e9cff",
         "table.even.background": "#eff1f5ff",
         "table.hover.background": "#c2c6d0ff",
-        "table.active.background": "#c2c6d0ff"
+        "table.active.background": "#c2c6d0ff",
+        "glacier.bg_dark": "#dce0e8ff",
+        "glacier.canvas_grid_strong": "#ccd0da8c",
+        "glacier.field_background": "#dce0e8ff",
+        "glacier.line_medium": "#ccd0dab2",
+        "glacier.line_soft": "#ccd0da8c",
+        "glacier.line_subtle": "#ccd0da40",
+        "glacier.on_accent": "#ffffffff",
+        "glacier.orange": "#9a3412ff",
+        "glacier.teal": "#0f766eff",
+        "glacier.plot_colors": ["#b52e4aff", "#a85817ff", "#84700cff", "#347c3dff", "#16736eff", "#087e9cff", "#405cc4ff", "#8543afff", "#597f17ff", "#b13883ff"]
       }
     }
   ]

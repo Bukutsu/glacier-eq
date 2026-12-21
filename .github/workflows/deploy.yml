@@ -68,7 +68,7 @@ jobs:
       - name: Cache Rust build outputs
         uses: swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
         with:
-          workspaces: src-gpui
+          workspaces: .
           shared-key: "gpui-linux-ubuntu2204"
 
       - name: Restore wasm-bindgen CLI
@@ -76,12 +76,12 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cargo/bin/wasm-bindgen
-          key: wasm-bindgen-${{ hashFiles('src-gpui/Cargo.lock') }}
+          key: wasm-bindgen-${{ hashFiles('Cargo.lock') }}
 
       - name: Install wasm-bindgen CLI (matches Cargo.lock)
         if: steps.bindgen-cache.outputs.cache-hit != 'true'
         run: |
-          version=$(grep -A1 '^name = "wasm-bindgen"$' src-gpui/Cargo.lock | grep -m1 version | cut -d'"' -f2)
+          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | grep -m1 version | cut -d'"' -f2)
           cargo install wasm-bindgen-cli --version "$version" --locked
 
       - name: Put cargo bin on PATH
