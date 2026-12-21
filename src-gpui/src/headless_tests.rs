@@ -40,7 +40,7 @@ fn open_app(
     cx: &mut TestAppContext,
     size: Size<Pixels>,
 ) -> (VisualTestContext, Entity<GlacierApp>) {
-    let settings = settings::AppSettings::load();
+    let settings = settings::load();
     let theme_pref = settings.theme.clone();
     let captured: Rc<Cell<Option<Entity<GlacierApp>>>> = Rc::new(Cell::new(None));
     let captured2 = captured.clone();

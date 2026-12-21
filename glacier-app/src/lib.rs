@@ -10,5 +10,6 @@ pub mod connection;
 pub mod draft;
 pub mod editor;
 pub mod online;
+pub mod settings;
 pub mod sim;
 pub mod traces;

@@ -113,7 +113,7 @@ fn main() {
                 ))])
                 .expect("font registration");
             theme::load_theme_registry(cx);
-            let settings = settings::AppSettings::load();
+            let settings = settings::load();
 
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(None, size(px(1340.), px(800.)), cx)),

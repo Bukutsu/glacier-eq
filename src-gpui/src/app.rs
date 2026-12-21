@@ -2158,7 +2158,7 @@ impl GlacierApp {
     }
 
     fn persist_settings(&mut self, cx: &mut Context<Self>) -> bool {
-        if let Err(error) = self.settings.save() {
+        if let Err(error) = settings::save(&self.settings) {
             eprintln!("glacier-eq-gpui: failed to save settings: {error}");
             let message = self.tr_args("settings:persistence.saveFailed", &[("error", &error)]);
             self.show_toast(message, ToastKind::Error, cx);

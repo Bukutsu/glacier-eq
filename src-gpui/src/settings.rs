@@ -13,14 +13,11 @@ use std::path::{Path, PathBuf};
 
 #[cfg(not(target_family = "wasm"))]
 use fs2::FileExt;
-use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
 const MAX_SETTINGS_BYTES: u64 = 1 << 20;
 
-fn default_theme() -> String {
-    "tokyo-night".to_string()
-}
+pub use glacier_app::settings::AppSettings;
 
 fn migrate_theme(theme: &str) -> &str {
     crate::palette::canonical_id(theme).unwrap_or(theme)
@@ -30,140 +27,90 @@ fn is_known_theme(theme: &str) -> bool {
     theme == crate::theme::THEME_PREFERENCE_AUTO || crate::palette::is_known(theme)
 }
 
-#[derive(Clone, Debug, Serialize)]
-pub struct AppSettings {
-    pub auto_pull_on_connect: bool,
-    pub skip_push_verification: bool,
-    pub live_apply: bool,
-    pub theme: String,
-    pub snap_to_iso_frequencies: bool,
-    pub floating_graph_preview: bool,
-    /// GPUI-migrated UI preferences live under keys the previous desktop
-    /// settings struct preserves verbatim in its flattened `extra` map.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub language: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub graph_view_mode: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub show_preamp: Option<bool>,
-    #[serde(flatten)]
-    pub extra: JsonMap<String, JsonValue>,
-}
-
-impl Default for AppSettings {
-    fn default() -> Self {
-        Self {
-            auto_pull_on_connect: true,
-            skip_push_verification: false,
-            live_apply: true,
-            theme: default_theme(),
-            snap_to_iso_frequencies: true,
-            floating_graph_preview: true,
-            language: None,
-            graph_view_mode: None,
-            show_preamp: None,
-            extra: JsonMap::new(),
-        }
-    }
-}
-
 #[cfg(target_family = "wasm")]
 const WEB_SETTINGS_KEY: &str = "glacier-gpui-settings";
 
-impl AppSettings {
-    pub fn language_preference(&self) -> &str {
-        self.language.as_deref().unwrap_or("system")
-    }
-
-    pub fn graph_view_mode(&self) -> String {
-        match self.graph_view_mode.as_deref() {
-            Some("level") => "level".to_string(),
-            _ => "shape".to_string(),
-        }
-    }
-
-    pub fn load() -> Self {
-        #[cfg(target_family = "wasm")]
-        {
-            return match glacier_platform::storage::read_key(WEB_SETTINGS_KEY) {
-                Ok(Some(raw)) => match serde_json::from_str::<JsonValue>(&raw) {
-                    Ok(JsonValue::Object(values)) => {
-                        let (mut loaded, malformed) = parse_settings_values(values);
-                        if malformed {
-                            crate::diagnostics::record(
-                                crate::diagnostics::Level::Warn,
-                                "storage",
-                                "Settings contained invalid fields; using a valid copy.",
-                            );
-                        }
-                        migrate_settings(&mut loaded, None);
-                        loaded
+pub fn load() -> AppSettings {
+    #[cfg(target_family = "wasm")]
+    {
+        return match glacier_platform::storage::read_key(WEB_SETTINGS_KEY) {
+            Ok(Some(raw)) => match serde_json::from_str::<JsonValue>(&raw) {
+                Ok(JsonValue::Object(values)) => {
+                    let (mut loaded, malformed) = parse_settings_values(values);
+                    if malformed {
+                        crate::diagnostics::record(
+                            crate::diagnostics::Level::Warn,
+                            "storage",
+                            "Settings contained invalid fields; using a valid copy.",
+                        );
                     }
-                    _ => Self::default(),
-                },
-                Ok(None) => Self::default(),
-                Err(error) => {
-                    crate::diagnostics::record(
-                        crate::diagnostics::Level::Error,
-                        "storage",
-                        format!("Settings load failed; using defaults: {error}"),
-                    );
-                    Self::default()
+                    migrate_settings(&mut loaded, None);
+                    loaded
                 }
-            };
-        }
-        #[cfg(not(target_family = "wasm"))]
-        {
-            let Ok(path) = settings_path() else {
-                return Self::default();
-            };
-            load_settings_from_path(&path)
-        }
+                _ => AppSettings::default(),
+            },
+            Ok(None) => AppSettings::default(),
+            Err(error) => {
+                crate::diagnostics::record(
+                    crate::diagnostics::Level::Error,
+                    "storage",
+                    format!("Settings load failed; using defaults: {error}"),
+                );
+                AppSettings::default()
+            }
+        };
     }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let Ok(path) = settings_path() else {
+            return AppSettings::default();
+        };
+        load_settings_from_path(&path)
+    }
+}
 
-    pub fn save(&self) -> Result<(), String> {
-        #[cfg(target_family = "wasm")]
-        {
-            let content = serde_json::to_string_pretty(self)
-                .map_err(|error| format!("Failed to serialize settings: {error}"))?;
-            return glacier_platform::storage::write_key(WEB_SETTINGS_KEY, &content);
-        }
-        #[cfg(not(target_family = "wasm"))]
-        {
-            let path = settings_path()?;
-            self.save_to_path(&path)
-        }
+pub fn save(settings: &AppSettings) -> Result<(), String> {
+    #[cfg(target_family = "wasm")]
+    {
+        let content = serde_json::to_string_pretty(settings)
+            .map_err(|error| format!("Failed to serialize settings: {error}"))?;
+        return glacier_platform::storage::write_key(WEB_SETTINGS_KEY, &content);
     }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let path = settings_path()?;
+        save_to_path(settings, &path)
+    }
+}
 
-    /// Save to an explicit path (fixtures, portable runs). Never re-resolves
-    /// global storage, so loading one path can never write another.
-    pub fn save_to_path(&self, path: &Path) -> Result<(), String> {
-        let path = path.to_path_buf();
-        let directory = path
-            .parent()
-            .ok_or_else(|| "Settings path has no parent directory".to_string())?;
-        fs::create_dir_all(directory)
-            .map_err(|error| format!("Failed to create {}: {error}", directory.display()))?;
-        let lock_path = path.with_file_name(".settings-operation.lock");
-        let lock = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(&lock_path)
-            .map_err(|error| format!("Failed to open settings lock: {error}"))?;
-        #[cfg(not(target_family = "wasm"))]
-        lock.lock_exclusive()
-            .map_err(|error| format!("Failed to lock settings: {error}"))?;
-        let result = (|| {
-            let content = serde_json::to_string_pretty(self)
-                .map_err(|error| format!("Failed to serialize settings: {error}"))?;
-            glacier_platform::storage::atomic_write(&path, content.as_bytes())
-        })();
-        #[cfg(not(target_family = "wasm"))]
-        let _ = lock.unlock();
-        result
-    }
+/// Save to an explicit path (fixtures, portable runs). Never re-resolves
+/// global storage, so loading one path can never write another.
+pub fn save_to_path(settings: &AppSettings, path: &Path) -> Result<(), String> {
+    let path = path.to_path_buf();
+    let directory = path
+        .parent()
+        .ok_or_else(|| "Settings path has no parent directory".to_string())?;
+    fs::create_dir_all(directory)
+        .map_err(|error| format!("Failed to create {}: {error}", directory.display()))?;
+    let lock_path = path.with_file_name(".settings-operation.lock");
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .map_err(|error| format!("Failed to open settings lock: {error}"))?;
+    #[cfg(not(target_family = "wasm"))]
+    lock.lock_exclusive()
+        .map_err(|error| format!("Failed to lock settings: {error}"))?;
+    let result = (|| {
+        let content = serde_json::to_string_pretty(settings)
+            .map_err(|error| format!("Failed to serialize settings: {error}"))?;
+        glacier_platform::storage::atomic_write(&path, content.as_bytes())
+    })();
+    #[cfg(not(target_family = "wasm"))]
+    let _ = lock.unlock();
+    result
 }
 
 pub fn settings_path() -> Result<PathBuf, String> {
@@ -248,10 +195,10 @@ fn migrate_settings(loaded: &mut AppSettings, path: Option<&Path>) {
             .insert("live_apply_default_v2".to_string(), JsonValue::Bool(true));
         match path {
             Some(path) => {
-                let _ = loaded.save_to_path(path);
+                let _ = save_to_path(loaded, path);
             }
             None => {
-                let _ = loaded.save();
+                let _ = save(loaded);
             }
         }
     }
