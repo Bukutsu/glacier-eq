@@ -465,14 +465,14 @@ impl GlacierShell {
             .map(|kind| self.translator.t(filter_type_key(*kind)))
             .collect();
         let type_label = self.translator.t(filter_type_key(active.filter_type));
-        self.filter_select.update(cx, |select, cx| {
+        self.editor_inputs.filter_select.update(cx, |select, cx| {
             select.set_items(type_options, window, cx);
             select.set_selected_value(&type_label, window, cx);
         });
-        self.freq_slider = freq_slider.clone();
-        self.gain_slider = gain_slider.clone();
-        self.q_slider = q_slider.clone();
-        self.preamp_slider = preamp_slider.clone();
+        self.editor_inputs.freq_slider = freq_slider.clone();
+        self.editor_inputs.gain_slider = gain_slider.clone();
+        self.editor_inputs.q_slider = q_slider.clone();
+        self.editor_inputs.preamp_slider = preamp_slider.clone();
         let mut slider_subscriptions = Vec::with_capacity(4);
         for (field, slider) in [
             (NumField::Frequency, freq_slider),

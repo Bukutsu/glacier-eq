@@ -319,6 +319,18 @@ pub(super) struct UpdateUiState {
     downloaded_path: Option<PathBuf>,
 }
 
+pub(super) struct EditorInputsState {
+    freq_input: Entity<InputState>,
+    gain_input: Entity<InputState>,
+    q_input: Entity<InputState>,
+    preamp_input: Entity<InputState>,
+    freq_slider: Entity<SliderState>,
+    gain_slider: Entity<SliderState>,
+    q_slider: Entity<SliderState>,
+    preamp_slider: Entity<SliderState>,
+    filter_select: Entity<SelectState<Vec<SharedString>>>,
+}
+
 pub(super) struct TraceModalState {
     kind: Option<TraceImportKind>,
     search_input: Entity<InputState>,
@@ -581,15 +593,7 @@ pub struct GlacierShell {
     profiles_scroll: ScrollHandle,
     pub(super) root_focus: FocusHandle,
     graph_focus: FocusHandle,
-    freq_input: Entity<InputState>,
-    gain_input: Entity<InputState>,
-    q_input: Entity<InputState>,
-    preamp_input: Entity<InputState>,
-    freq_slider: Entity<SliderState>,
-    gain_slider: Entity<SliderState>,
-    q_slider: Entity<SliderState>,
-    preamp_slider: Entity<SliderState>,
-    filter_select: Entity<SelectState<Vec<SharedString>>>,
+    editor_inputs: EditorInputsState,
     language_select: Entity<SelectState<Vec<SharedString>>>,
     theme_select: Entity<SelectState<Vec<SharedString>>>,
     curve: Vec<(f32, f32)>,
@@ -1183,15 +1187,17 @@ impl GlacierShell {
             profiles_scroll: ScrollHandle::new(),
             root_focus: cx.focus_handle().tab_stop(false),
             graph_focus: cx.focus_handle().tab_stop(true),
-            freq_input,
-            gain_input,
-            q_input,
-            preamp_input,
-            freq_slider,
-            gain_slider,
-            q_slider,
-            preamp_slider,
-            filter_select,
+            editor_inputs: EditorInputsState {
+                freq_input,
+                gain_input,
+                q_input,
+                preamp_input,
+                freq_slider,
+                gain_slider,
+                q_slider,
+                preamp_slider,
+                filter_select,
+            },
             language_select,
             theme_select,
             curve: Vec::new(),
@@ -1256,10 +1262,10 @@ impl GlacierShell {
 
         let mut subscriptions = Vec::new();
         let inputs = [
-            (NumField::Frequency, this.freq_input.clone()),
-            (NumField::Gain, this.gain_input.clone()),
-            (NumField::Q, this.q_input.clone()),
-            (NumField::Preamp, this.preamp_input.clone()),
+            (NumField::Frequency, this.editor_inputs.freq_input.clone()),
+            (NumField::Gain, this.editor_inputs.gain_input.clone()),
+            (NumField::Q, this.editor_inputs.q_input.clone()),
+            (NumField::Preamp, this.editor_inputs.preamp_input.clone()),
         ];
         for (field, input) in inputs {
             subscriptions.push(cx.subscribe_in(
@@ -1273,10 +1279,10 @@ impl GlacierShell {
 
         let mut slider_subscriptions = Vec::new();
         let sliders = [
-            (NumField::Frequency, this.freq_slider.clone()),
-            (NumField::Gain, this.gain_slider.clone()),
-            (NumField::Q, this.q_slider.clone()),
-            (NumField::Preamp, this.preamp_slider.clone()),
+            (NumField::Frequency, this.editor_inputs.freq_slider.clone()),
+            (NumField::Gain, this.editor_inputs.gain_slider.clone()),
+            (NumField::Q, this.editor_inputs.q_slider.clone()),
+            (NumField::Preamp, this.editor_inputs.preamp_slider.clone()),
         ];
         for (field, slider) in sliders {
             slider_subscriptions.push(cx.subscribe_in(
@@ -1289,7 +1295,7 @@ impl GlacierShell {
         }
 
         subscriptions.push(cx.subscribe(
-            &this.filter_select,
+            &this.editor_inputs.filter_select,
             |this, _, event: &SelectEvent<Vec<SharedString>>, cx| {
                 if let SelectEvent::Confirm(Some(label)) = event
                     && let Some(kind) = filter_type_options().into_iter().find(|kind| {
@@ -1857,10 +1863,10 @@ impl GlacierShell {
             return false;
         };
         [
-            &self.freq_input,
-            &self.gain_input,
-            &self.q_input,
-            &self.preamp_input,
+            &self.editor_inputs.freq_input,
+            &self.editor_inputs.gain_input,
+            &self.editor_inputs.q_input,
+            &self.editor_inputs.preamp_input,
             &self.profiles_panel.search_input,
             &self.profiles_panel.name_input,
             &self.profiles_panel.import_name_input,
@@ -2099,7 +2105,7 @@ impl GlacierShell {
         let selected_filter = self
             .translator
             .t(filter_type_key(self.active_filter().filter_type));
-        self.filter_select.update(cx, |select, cx| {
+        self.editor_inputs.filter_select.update(cx, |select, cx| {
             select.set_items(filter_items, window, cx);
             select.set_selected_value(&selected_filter, window, cx);
         });
@@ -2953,36 +2959,36 @@ impl GlacierShell {
     fn sync_controls_to_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let filter = self.active_filter().clone();
         let label = self.t(filter_type_key(filter.filter_type));
-        self.freq_input.update(cx, |input, cx| {
+        self.editor_inputs.freq_input.update(cx, |input, cx| {
             input.set_value(filter.freq.to_string(), window, cx);
         });
-        self.gain_input.update(cx, |input, cx| {
+        self.editor_inputs.gain_input.update(cx, |input, cx| {
             input.set_value(format!("{:.2}", filter.gain), window, cx);
         });
-        self.q_input.update(cx, |input, cx| {
+        self.editor_inputs.q_input.update(cx, |input, cx| {
             input.set_value(format!("{:.2}", filter.q), window, cx);
         });
         let q_position = self.q_to_slider_active(filter.q);
-        self.freq_slider.update(cx, |slider, cx| {
+        self.editor_inputs.freq_slider.update(cx, |slider, cx| {
             slider.set_value(freq_to_slider(filter.freq), window, cx);
         });
-        self.gain_slider.update(cx, |slider, cx| {
+        self.editor_inputs.gain_slider.update(cx, |slider, cx| {
             slider.set_value(filter.gain as f32, window, cx);
         });
-        self.q_slider.update(cx, |slider, cx| {
+        self.editor_inputs.q_slider.update(cx, |slider, cx| {
             slider.set_value(q_position, window, cx);
         });
-        self.filter_select.update(cx, |select, cx| {
+        self.editor_inputs.filter_select.update(cx, |select, cx| {
             select.set_selected_value(&label, window, cx);
         });
     }
 
     fn sync_preamp_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let gain = self.peq.global_gain;
-        self.preamp_input.update(cx, |input, cx| {
+        self.editor_inputs.preamp_input.update(cx, |input, cx| {
             input.set_value(format!("{gain:.2}"), window, cx);
         });
-        self.preamp_slider.update(cx, |slider, cx| {
+        self.editor_inputs.preamp_slider.update(cx, |slider, cx| {
             slider.set_value(gain as f32, window, cx);
         });
     }
@@ -3004,12 +3010,12 @@ impl GlacierShell {
         }
         self.peq.filters[self.active_band].freq = freq;
         if sync_input {
-            self.freq_input.update(cx, |input, cx| {
+            self.editor_inputs.freq_input.update(cx, |input, cx| {
                 input.set_value(freq.to_string(), window, cx);
             });
         }
         if sync_slider {
-            self.freq_slider.update(cx, |slider, cx| {
+            self.editor_inputs.freq_slider.update(cx, |slider, cx| {
                 slider.set_value(freq_to_slider(freq), window, cx);
             });
         }
@@ -3035,12 +3041,12 @@ impl GlacierShell {
         }
         self.peq.filters[self.active_band].gain = gain;
         if sync_input {
-            self.gain_input.update(cx, |input, cx| {
+            self.editor_inputs.gain_input.update(cx, |input, cx| {
                 input.set_value(format!("{gain:.2}"), window, cx);
             });
         }
         if sync_slider {
-            self.gain_slider.update(cx, |slider, cx| {
+            self.editor_inputs.gain_slider.update(cx, |slider, cx| {
                 slider.set_value(gain as f32, window, cx);
             });
         }
@@ -3066,13 +3072,13 @@ impl GlacierShell {
         }
         self.peq.filters[self.active_band].q = q;
         if sync_input {
-            self.q_input.update(cx, |input, cx| {
+            self.editor_inputs.q_input.update(cx, |input, cx| {
                 input.set_value(format!("{q:.2}"), window, cx);
             });
         }
         if sync_slider {
             let q_position = self.q_to_slider_active(q);
-            self.q_slider.update(cx, |slider, cx| {
+            self.editor_inputs.q_slider.update(cx, |slider, cx| {
                 slider.set_value(q_position, window, cx);
             });
         }
@@ -3138,12 +3144,12 @@ impl GlacierShell {
         }
         self.peq.global_gain = gain;
         if sync_input {
-            self.preamp_input.update(cx, |input, cx| {
+            self.editor_inputs.preamp_input.update(cx, |input, cx| {
                 input.set_value(format!("{:.2}", normalize_zero(gain)), window, cx);
             });
         }
         if sync_slider {
-            self.preamp_slider.update(cx, |slider, cx| {
+            self.editor_inputs.preamp_slider.update(cx, |slider, cx| {
                 slider.set_value(gain as f32, window, cx);
             });
         }
@@ -3153,10 +3159,10 @@ impl GlacierShell {
 
     fn input_text(&self, field: NumField, cx: &App) -> SharedString {
         match field {
-            NumField::Frequency => self.freq_input.read(cx).value(),
-            NumField::Gain => self.gain_input.read(cx).value(),
-            NumField::Q => self.q_input.read(cx).value(),
-            NumField::Preamp => self.preamp_input.read(cx).value(),
+            NumField::Frequency => self.editor_inputs.freq_input.read(cx).value(),
+            NumField::Gain => self.editor_inputs.gain_input.read(cx).value(),
+            NumField::Q => self.editor_inputs.q_input.read(cx).value(),
+            NumField::Preamp => self.editor_inputs.preamp_input.read(cx).value(),
         }
     }
 
@@ -5633,7 +5639,7 @@ impl GlacierShell {
                     )
                     .child(
                         self.slider_with_zero(
-                            &self.preamp_slider,
+                            &self.editor_inputs.preamp_slider,
                             gain_label,
                             true,
                             ((0.0 - min) / (max - min)) as f32,
@@ -5991,7 +5997,7 @@ impl GlacierShell {
                                     .child(self.t("editor:bands.filter")),
                             )
                             .child(
-                                Select::new(&self.filter_select)
+                                Select::new(&self.editor_inputs.filter_select)
                                     .accessibility_label(type_label)
                                     .w_full()
                                     .h(px(36.))
@@ -6011,7 +6017,7 @@ impl GlacierShell {
                             active.freq as f64,
                             MIN_FREQ as f64,
                             MAX_FREQ as f64,
-                            &self.freq_slider,
+                            &self.editor_inputs.freq_slider,
                             self.tr_args("editor:bands.frequencyLabel", &[("number", &number)])
                                 .to_string(),
                             false,
@@ -6027,7 +6033,7 @@ impl GlacierShell {
                             active.gain,
                             min,
                             max,
-                            &self.gain_slider,
+                            &self.editor_inputs.gain_slider,
                             self.tr_args("editor:bands.gainLabel", &[("number", &number)])
                                 .to_string(),
                             true,
@@ -6043,7 +6049,7 @@ impl GlacierShell {
                             active.q,
                             min,
                             max,
-                            &self.q_slider,
+                            &self.editor_inputs.q_slider,
                             self.tr_args("editor:bands.q", &[("number", &number)])
                                 .to_string(),
                             false,
@@ -6142,10 +6148,10 @@ impl GlacierShell {
         let muted = design::muted();
         let foreground = design::text();
         let input = match field {
-            NumField::Frequency => &self.freq_input,
-            NumField::Gain => &self.gain_input,
-            NumField::Q => &self.q_input,
-            NumField::Preamp => &self.preamp_input,
+            NumField::Frequency => &self.editor_inputs.freq_input,
+            NumField::Gain => &self.editor_inputs.gain_input,
+            NumField::Q => &self.editor_inputs.q_input,
+            NumField::Preamp => &self.editor_inputs.preamp_input,
         };
         let step_minus_disabled = value <= min + 1e-9 || auto;
         let step_plus_disabled = value >= max - 1e-9 || auto;
