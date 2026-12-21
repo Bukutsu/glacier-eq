@@ -206,10 +206,7 @@ fn headless_inner(cx: &mut TestAppContext) {
     cx.update(theme::load_theme_registry);
     {
         // Seed a profile with all bands enabled for the band-picker phase.
-        let store = glacier_core::profiles::ProfileStore::new(
-            glacier_platform::dirs::data_dir().expect("data dir"),
-        )
-        .expect("profile store");
+        let store = glacier_platform::profiles::store().expect("profile store");
         let mut peq = crate::eq::default_peq();
         for filter in &mut peq.filters {
             filter.enabled = true;

@@ -10,6 +10,9 @@ publish = false
 [dependencies]
 glacier-core = { path = "../glacier-core" }
 
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+fs2 = "0.4"
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

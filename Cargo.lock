@@ -2180,12 +2180,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "glacier-cli"
+version = "0.2.0"
+dependencies = [
+ "glacier-core",
+ "glacier-platform",
+ "hidapi",
+]
+
+[[package]]
 name = "glacier-core"
 version = "0.2.0"
 dependencies = [
- "fs2",
- "hidapi",
- "libc",
  "log",
  "proptest",
  "serde",
@@ -2220,6 +2226,7 @@ dependencies = [
 name = "glacier-platform"
 version = "0.1.0"
 dependencies = [
+ "fs2",
  "glacier-core",
  "libc",
  "serde_json",

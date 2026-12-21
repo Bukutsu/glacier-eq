@@ -51,7 +51,7 @@ esac
 build() {
   cd "$_origin"
   cargo build --release --locked --manifest-path src-gpui/Cargo.toml
-  cargo build --release --locked -p glacier-core --bin glacier-eq-cli
+  cargo build --release --locked -p glacier-cli --bin glacier-eq-cli
 }
 
 package() {

@@ -9,7 +9,6 @@ use glacier_core::device::{
 #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 use glacier_core::device::{BlockingDeviceIo as DeviceIo, DeviceSession};
 use glacier_core::eq::iir_math::accumulate_response_values;
-use glacier_core::profiles::ProfileStore;
 use glacier_core::{PEQData, SUPPORTED_DEVICES};
 use std::io::Read;
 use std::process::ExitCode;
@@ -728,7 +727,7 @@ fn autoeq(
 }
 
 fn execute_profile(action: ProfileAction) -> Result<String, String> {
-    let store = ProfileStore::default_location()?;
+    let store = glacier_platform::profiles::store()?;
     match action {
         ProfileAction::List => {
             let mut output = String::from("name,modified\n");
