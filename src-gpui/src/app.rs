@@ -565,7 +565,6 @@ pub struct GlacierShell {
     profile_import_focus: FocusHandle,
     rename_focus: FocusHandle,
     device_chooser_focus: FocusHandle,
-    diagnostics_focus: FocusHandle,
     bank_chooser_focus: FocusHandle,
     melody_rename_focus: FocusHandle,
     draft_popover_focus: FocusHandle,
@@ -1161,7 +1160,6 @@ impl GlacierShell {
             profile_import_focus: cx.focus_handle(),
             rename_focus: cx.focus_handle(),
             device_chooser_focus: cx.focus_handle(),
-            diagnostics_focus: cx.focus_handle(),
             bank_chooser_focus: cx.focus_handle(),
             melody_rename_focus: cx.focus_handle(),
             draft_popover_focus: cx.focus_handle(),
@@ -1854,8 +1852,7 @@ impl GlacierShell {
                 return true;
             }
             if self.diagnostics_open {
-                self.diagnostics_open = false;
-                cx.notify();
+                self.close_diagnostics(window, cx);
                 return true;
             }
             if self.device_chooser_open {
@@ -4549,9 +4546,8 @@ impl GlacierShell {
                         .px(px(12.))
                         .rounded(px(6.))
                         .accessibility_label(view_logs_label.clone())
-                        .on_click(cx.listener(|this, _, _window, cx| {
-                            this.diagnostics_open = true;
-                            cx.notify();
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_diagnostics(window, cx);
                         }))
                         .child(
                             h_flex()
@@ -6495,8 +6491,6 @@ impl GlacierShell {
             Some(("rename", &self.rename_focus))
         } else if self.device_chooser_open {
             Some(("device-chooser", &self.device_chooser_focus))
-        } else if self.diagnostics_open {
-            Some(("diagnostics", &self.diagnostics_focus))
         } else if self.draft_popover_open {
             Some(("draft-popover", &self.draft_popover_focus))
         } else {
@@ -6639,7 +6633,6 @@ impl Render for GlacierShell {
             root = root.child(self.render_floating_graph_preview(cx));
         }
         root.child(self.render_titlebar(cx))
-            .child(self.render_diagnostics_dialog(cx))
             .child(self.render_trace_modal(cx))
             .child(self.render_device_chooser(cx))
             .child(self.render_bank_chooser_modal(cx))

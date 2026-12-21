@@ -59,8 +59,42 @@ impl GlacierShell {
         }
     }
 
-    fn close_diagnostics(&mut self, cx: &mut Context<Self>) {
-        self.diagnostics_open = false;
+    pub(super) fn close_diagnostics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.diagnostics_open {
+            self.diagnostics_open = false;
+            window.close_dialog(cx.borrow_mut());
+            cx.notify();
+        }
+    }
+
+    pub(super) fn open_diagnostics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.diagnostics_open {
+            return;
+        }
+        self.diagnostics_open = true;
+        let title = self.t("shell:navigation.diagnostics");
+        let weak = cx.entity().downgrade();
+        let weak_for_close = weak.clone();
+        {
+            let app = cx.borrow_mut();
+            window.open_dialog(app, move |dialog, _, cx| {
+                let body = weak
+                    .update(cx, |this, cx| this.render_diagnostics_body(cx))
+                    .unwrap_or_else(|_| div().into_any_element());
+                let weak_close = weak_for_close.clone();
+                dialog
+                    .title(title.clone())
+                    .centered()
+                    .w(px(800.))
+                    .child(div().h(px(540.)).child(body))
+                    .on_close(move |_, _, cx| {
+                        let _ = weak_close.update(cx, |this, cx| {
+                            this.diagnostics_open = false;
+                            cx.notify();
+                        });
+                    })
+            });
+        }
         cx.notify();
     }
 
@@ -70,14 +104,9 @@ impl GlacierShell {
         self.show_toast(self.t("editor:diagnostics.copied"), ToastKind::Success, cx);
     }
 
-    pub(super) fn render_diagnostics_dialog(&self, cx: &mut Context<Self>) -> AnyElement {
-        if !self.diagnostics_open {
-            return div().into_any_element();
-        }
+    pub(super) fn render_diagnostics_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let muted = design::muted();
         let foreground = design::text();
-        let title = self.t("shell:navigation.diagnostics");
-        let close_label = self.tr_args("shell:actions.close", &[("title", &title)]);
         let events = diagnostics::snapshot();
         let query = self
             .diag_search_input
@@ -408,97 +437,26 @@ impl GlacierShell {
                     ),
             );
 
-        div()
-            .id("diagnostics-backdrop")
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
+        v_flex()
+            .flex_1()
+            .min_h(px(0.))
+            .w_full()
             .px(px(16.))
-            .bg(rgba(0x00000073))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.close_diagnostics(cx)),
-            )
-            .child(
-                v_flex()
-                    .focus_trap("diagnostics-modal", &self.diagnostics_focus)
-                    .role(Role::Dialog)
-                    .aria_label(title.clone())
-                    .w_full()
-                    .h(relative(0.85))
-                    .max_w(px(800.))
-                    .max_h(px(600.))
-                    .overflow_hidden()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(design::border())
-                    .bg(design::popover())
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(16.))
-                            .pt(px(20.))
-                            .pb(px(12.))
-                            .px(px(24.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_BODY))
-                                    .font_semibold()
-                                    .line_height(relative(1.4))
-                                    .text_color(foreground)
-                                    .child(title),
-                            )
-                            .child(
-                                Button::new("diagnostics-close")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .w(px(36.))
-                                    .p(px(0.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(close_label)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.close_diagnostics(cx);
-                                    }))
-                                    .child(
-                                        Icon::new(AssetIcon::X)
-                                            .with_size(px(16.))
-                                            .text_color(muted),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_h(px(0.))
-                            .w_full()
-                            .px(px(16.))
-                            .pb(px(16.))
-                            .gap(px(12.))
-                            .child(self.render_toggle_setting_row(
-                                SettingToggle::DebugAutoDiscard,
-                                self.t("editor:diagnostics.autoDiscard"),
-                                self.t("editor:diagnostics.autoDiscardDescription"),
-                                self.debug_auto_discard,
-                                false,
-                                false,
-                                cx,
-                            ))
-                            .child(counts)
-                            .child(controls)
-                            .child(log_box)
-                            .child(footer),
-                    ),
-            )
+            .pb(px(16.))
+            .gap(px(12.))
+            .child(self.render_toggle_setting_row(
+                SettingToggle::DebugAutoDiscard,
+                self.t("editor:diagnostics.autoDiscard"),
+                self.t("editor:diagnostics.autoDiscardDescription"),
+                self.debug_auto_discard,
+                false,
+                false,
+                cx,
+            ))
+            .child(counts)
+            .child(controls)
+            .child(log_box)
+            .child(footer)
             .into_any_element()
     }
 }

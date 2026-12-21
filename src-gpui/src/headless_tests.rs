@@ -691,7 +691,7 @@ fn headless_inner(cx: &mut TestAppContext) {
     );
     vcx.update(|window, app| {
         window.render_frame(app);
-        window.click("diagnostics-close", app);
+        window.within("dialog").click("close", app);
     });
     draw(&mut vcx);
     click_label(&mut vcx, "EQ");
