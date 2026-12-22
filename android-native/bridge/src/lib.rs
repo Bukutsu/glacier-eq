@@ -4,10 +4,11 @@ use glacier_core::{
         parse_autoeq_text, parse_curve_text, peq_to_autoeq, run_autoeq_with_target, AutoEqTarget,
     },
     device::{
-        block_on, dawn_pro::DawnProIo, get_supported_device_with_name, session::BlockingIo,
-        BlockingDeviceIo, DeviceSession, SupportedDeviceInfo, SUPPORTED_DEVICES,
+        block_on, get_supported_device_with_name, DeviceIo, DeviceSession, SupportedDeviceInfo,
+        SUPPORTED_DEVICES,
     },
     eq::{iir_math::EqResponseModel, PEQData},
+    DeviceError,
 };
 use jni::{
     objects::{JByteArray, JObject, JString, JValue},
@@ -48,12 +49,13 @@ impl Port<'_, '_> {
     }
 }
 
-impl BlockingDeviceIo for Port<'_, '_> {
+// Kotlin's I/O blocks, so these futures are ready on the first poll.
+impl DeviceIo for Port<'_, '_> {
     fn reads_include_report_id(&self) -> bool {
         true
     }
 
-    fn read(&mut self, timeout: i32) -> Result<Vec<u8>, String> {
+    async fn read(&mut self, timeout: i32) -> Result<Vec<u8>, DeviceError> {
         self.env
             .with_local_frame(4, |env| -> jni::errors::Result<_> {
                 let array = env
@@ -61,10 +63,10 @@ impl BlockingDeviceIo for Port<'_, '_> {
                     .l()?;
                 env.convert_byte_array(JByteArray::from(array))
             })
-            .map_err(|e| self.failure(e))
+            .map_err(|e| DeviceError::from_transport(self.failure(e)))
     }
 
-    fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
+    async fn write(&mut self, bytes: &[u8]) -> Result<(), DeviceError> {
         let (&id, payload) = bytes.split_first().ok_or("Missing HID report ID")?;
         self.env
             .with_local_frame(4, |env| -> jni::errors::Result<_> {
@@ -77,37 +79,28 @@ impl BlockingDeviceIo for Port<'_, '_> {
                 )?;
                 Ok(())
             })
-            .map_err(|e| self.failure(e))
-    }
-}
-
-// Dawn Pro holds its latest input report; the adapter restores the leading
-// report-ID byte that interrupt-IN transfers may omit.
-struct DawnPort<'a, 'local> {
-    port: Port<'a, 'local>,
-}
-
-impl DawnProIo for DawnPort<'_, '_> {
-    fn write(&mut self, report: &[u8; 8]) -> Result<(), String> {
-        self.port.write(report)
+            .map_err(|e| DeviceError::from_transport(self.failure(e)))
     }
 
-    fn get_input_report(&mut self, reply: &mut [u8; 9]) -> Result<usize, String> {
+    /// The DAC repeats its latest input report on the interrupt pipe, which
+    /// may omit the leading zero report ID.
+    async fn input_report(&mut self, length: usize) -> Result<Vec<u8>, DeviceError> {
         for _ in 0..10 {
-            let bytes = self.port.read(100)?;
+            let mut bytes = self.read(100).await?;
             if bytes.is_empty() {
                 continue;
             }
-            if bytes.len() == 8 {
-                reply[1..].copy_from_slice(&bytes);
-                reply[0] = 0;
-                return Ok(9);
+            if bytes.len() + 1 == length {
+                bytes.insert(0, 0);
             }
-            let n = bytes.len().min(9);
-            reply[..n].copy_from_slice(&bytes[..n]);
-            return Ok(n);
+            bytes.truncate(length);
+            return Ok(bytes);
         }
-        Ok(0)
+        Ok(Vec::new())
+    }
+
+    async fn sleep_ms(&mut self, ms: u64) {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
     }
 }
 
@@ -164,19 +157,17 @@ fn with_session<'local>(
     this: &JObject<'local>,
     io: JObject<'local>,
     profile: &'static Profile,
-    operation: impl FnOnce(&mut DeviceSession<'_, BlockingIo<'_>>) -> Result<String, String>,
+    operation: impl FnOnce(&mut DeviceSession<'_, Port<'_, 'local>>) -> Result<String, String>,
 ) -> Result<String, String> {
     let seed = env
         .get_field(this, "nonce", "I")
         .and_then(|v| v.i())
         .map_err(|e| e.to_string())?;
-    let mut port = Port { env, io };
-    let mut progress = |_: &str, _: f32| {};
-    let mut session =
-        DeviceSession::with_progress_and_nonce(&mut port, profile, &mut progress, seed as u8);
+    let mut session = DeviceSession::from_io(Port { env, io }, profile, None, seed as u8);
     let result = operation(&mut session);
     let nonce = session.filter_nonce();
-    let saved = port
+    let saved = session
+        .into_io()
         .env
         .set_field(this, "nonce", "I", JValue::Int(nonce.into()))
         .map_err(|e| e.to_string());
@@ -221,16 +212,9 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_exchange<'local>(
         with_session(env, &this, io, profile, |session| {
             let outcome = if let Some(peq) = input {
                 if !profile.protocol.user_eq_slots().is_empty() {
-                    // Melody slots need their dedicated command path below.
-                    if profile.controls == Some(glacier_core::device::Controls::Melody) {
-                        session.set_melody_write_slot(
-                            u8::try_from(slot).map_err(|_| "Choose a writable bank")?,
-                        )?;
-                    } else {
-                        session.set_fiio_write_slot(
-                            u8::try_from(slot).map_err(|_| "Choose a writable bank")?,
-                        )?;
-                    }
+                    session.set_write_bank(
+                        u8::try_from(slot).map_err(|_| "Choose a writable bank")?,
+                    )?;
                 }
                 if skip_verification != 0 {
                     block_on(session.unverified_push(peq))
@@ -266,52 +250,6 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_execute<'local>(
             let outcome = block_on(session.execute(command))?;
             serde_json::to_string(&outcome).map_err(|e| e.to_string())
         })
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_dawn<'local>(
-    env: JNIEnv<'local>,
-    _this: JObject<'local>,
-    vid: jint,
-    pid: jint,
-    product: JString<'local>,
-    io: JObject<'local>,
-    command: JString<'local>,
-) -> jstring {
-    guarded(env, |env| {
-        let Some(profile) = profile_for(env, vid, pid, &product)? else {
-            return Err("Unknown USB device".into());
-        };
-        if profile.controls != Some(glacier_core::device::Controls::DawnPro) {
-            return Err("These controls require the original Dawn Pro (2FC6:F06A)".into());
-        }
-        let command: serde_json::Value =
-            serde_json::from_str(&string_arg(env, &command)?).map_err(|e| e.to_string())?;
-        let mut port = DawnPort {
-            port: Port { env, io },
-        };
-        let mut dawn = glacier_core::device::dawn_pro::DawnPro::new(&mut port);
-        let op = command["op"].as_str().ok_or("Missing Dawn Pro operation")?;
-        let value = command["value"].as_u64().unwrap_or(0) as u8;
-        match op {
-            "filter" => dawn.set_filter(value)?,
-            "gain" => dawn.set_gain(value != 0)?,
-            "led" => dawn.set_led(value)?,
-            "volume" => dawn.set_volume(value)?,
-            "state" => {}
-            _ => return Err(format!("Unknown Dawn Pro operation {op}")),
-        }
-        let settings = dawn.settings()?;
-        let volume = dawn.volume()?;
-        Ok(json!({
-            "filter": settings.filter,
-            "high_gain": settings.high_gain,
-            "led": settings.led,
-            "volume_step": volume.step,
-            "volume_raw": volume.raw,
-        })
-        .to_string())
     })
 }
 
@@ -462,74 +400,6 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_parseAutoEq<'local>(
     })
 }
 
-/// Filter a downloaded curves.json down to the entries the strict shared
-/// parser accepts, mirroring the tolerant behavior the Kotlin parser had:
-/// unusable measurements are skipped (and counted), a bad frequency axis
-/// is an error. Prices that are not finite numbers become null.
-fn usable_database(text: &str) -> Result<(String, usize), String> {
-    let mut value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    let frequencies = value
-        .get("meta")
-        .and_then(|meta| meta.get("frequencies"))
-        .and_then(|frequencies| frequencies.as_array())
-        .ok_or("Unusable frequency axis")?;
-    if frequencies.len() < 2 || frequencies.len() > 100_000 {
-        return Err("Unusable frequency axis".to_string());
-    }
-    let mut previous = f64::NEG_INFINITY;
-    for frequency in frequencies {
-        let value = frequency
-            .as_f64()
-            .filter(|value| value.is_finite() && (20.0..=20_000.0).contains(value))
-            .ok_or("Unusable frequency axis")?;
-        if value <= previous {
-            return Err("Unusable frequency axis".to_string());
-        }
-        previous = value;
-    }
-    let count = frequencies.len();
-    let skipped = {
-        let curves = value
-            .get_mut("curves")
-            .and_then(|curves| curves.as_object_mut())
-            .ok_or("Invalid online database: curves")?;
-        let before = curves.len();
-        curves.retain(|id, entry| {
-            let separator_ok = id
-                .find("::")
-                .is_some_and(|index| index > 0 && index + 2 < id.len());
-            let values_ok = entry
-                .get("d")
-                .and_then(|values| values.as_array())
-                .is_some_and(|values| {
-                    values.len() == count
-                        && values
-                            .iter()
-                            .all(|value| value.as_f64().is_some_and(|number| number.is_finite()))
-                });
-            if !(separator_ok && values_ok && id.chars().count() <= 1024) {
-                return false;
-            }
-            if let Some(entry) = entry.as_object_mut() {
-                let price_ok = matches!(entry.get("p"), None | Some(serde_json::Value::Null))
-                    || entry
-                        .get("p")
-                        .and_then(|price| price.as_f64())
-                        .is_some_and(|price| price.is_finite());
-                if !price_ok {
-                    entry.insert("p".to_string(), serde_json::Value::Null);
-                }
-            }
-            true
-        });
-        before - curves.len()
-    };
-    Ok((
-        serde_json::to_string(&value).map_err(|e| e.to_string())?,
-        skipped,
-    ))
-}
-
 #[no_mangle]
 pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_fuzzyMatch<'local>(
     mut env: JNIEnv<'local>,
@@ -558,11 +428,8 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_onlineDevices<'local>
 ) -> jstring {
     guarded(env, |env| {
         let text = string_arg(env, &database)?;
-        let (filtered, skipped) = usable_database(&text)?;
-        let database = glacier_app::online::OnlineDatabase::from_reader(std::io::Cursor::new(
-            filtered.as_bytes(),
-        ))?;
-        Ok(json!({ "devices": database.devices, "skipped": skipped }).to_string())
+        let database = glacier_app::online::OnlineDatabase::from_reader(text.as_bytes())?;
+        Ok(json!({ "devices": database.devices, "skipped": database.skipped }).to_string())
     })
 }
 

@@ -8,12 +8,11 @@
 
 pub mod connection;
 pub mod controls;
-pub mod dawn;
 pub mod draft;
 pub mod editor;
+pub mod history;
+pub mod live;
 pub mod online;
-pub mod progress;
 pub mod settings;
-pub mod sim;
 pub mod theme;
 pub mod traces;

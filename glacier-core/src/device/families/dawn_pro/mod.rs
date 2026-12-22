@@ -42,7 +42,11 @@ This project is not affiliated with or endorsed by MOONDROP. "MOONDROP" and
 
 */
 
+use crate::device::profile::Controls;
 use crate::device::protocol::Protocol;
+use crate::device::session::{DeviceIo, DeviceSession};
+use crate::error::DeviceError;
+use serde::{Deserialize, Serialize};
 
 /// No hardware EQ: the original Dawn Pro has sound controls only.
 pub static PROTOCOL: Protocol = Protocol {
@@ -52,8 +56,7 @@ pub static PROTOCOL: Protocol = Protocol {
 
 pub const VENDOR_ID: u16 = 0x2FC6;
 pub const PRODUCT_ID: u16 = 0xF06A;
-pub const OUTPUT_LEN: usize = 8;
-pub const INPUT_LEN: usize = 9;
+const INPUT_LEN: usize = 9;
 const STATUS: u8 = 0xA3;
 const VOLUME: u8 = 0xA2;
 const VOLUME_CODES: [u8; 61] = [
@@ -62,26 +65,41 @@ const VOLUME_CODES: [u8; 61] = [
     32, 30, 28, 26, 24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2, 0,
 ];
 
-pub trait DawnProIo {
-    fn write(&mut self, report: &[u8; OUTPUT_LEN]) -> Result<(), String>;
-    /// The report ID is byte zero; Windows requires exactly nine bytes.
-    fn get_input_report(&mut self, report: &mut [u8; INPUT_LEN]) -> Result<usize, String>;
-    fn sleep_ms(&mut self, ms: u64) {
-        std::thread::sleep(std::time::Duration::from_millis(ms));
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Settings {
+/// Everything the original Dawn Pro reports about itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct DawnState {
     pub filter: u8,
     pub high_gain: bool,
     pub led: u8,
+    /// 0 (quietest) to 60.
+    pub volume_step: u8,
+    /// Attenuation code behind the step.
+    pub volume_raw: u8,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Volume {
-    pub raw: u8,
-    pub step: u8,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DawnChange {
+    Filter(u8),
+    HighGain(bool),
+    Led(u8),
+    /// Volume step, 0..60.
+    Volume(u8),
+}
+
+impl DawnChange {
+    fn validate(self) -> Result<(), String> {
+        let (label, value, max) = match self {
+            Self::Filter(value) => ("filter", value, 4),
+            Self::Led(value) => ("LED mode", value, 2),
+            Self::Volume(value) => ("volume step", value, 60),
+            Self::HighGain(_) => return Ok(()),
+        };
+        if value > max {
+            return Err(format!("Dawn Pro {label} must be 0..{max}"));
+        }
+        Ok(())
+    }
 }
 
 /// Attenuation code for a volume step (0..=60), if the step exists.
@@ -89,104 +107,114 @@ pub fn volume_code(step: u8) -> Option<u8> {
     VOLUME_CODES.get(usize::from(step)).copied()
 }
 
-pub struct DawnPro<'a> {
-    io: &'a mut dyn DawnProIo,
-}
-
-impl<'a> DawnPro<'a> {
-    pub fn new(io: &'a mut dyn DawnProIo) -> Self {
-        Self { io }
+impl<I: DeviceIo> DeviceSession<'_, I> {
+    fn require_dawn_pro(&self) -> Result<(), DeviceError> {
+        if self.profile.controls == Some(Controls::DawnPro) {
+            Ok(())
+        } else {
+            Err("These controls require the original Dawn Pro (2FC6:F06A)".into())
+        }
     }
 
-    fn send(&mut self, command: u8, value: u8) -> Result<(), String> {
-        self.io.write(&[0, 0xC0, 0xA5, command, value, 0, 0, 0])?;
-        self.io.sleep_ms(100);
+    pub async fn dawn_state(&mut self) -> Result<DawnState, DeviceError> {
+        self.require_dawn_pro()?;
+        let (filter, high_gain, led) = self.dawn_settings().await?;
+        let (volume_raw, volume_step) = self.dawn_volume().await?;
+        Ok(DawnState {
+            filter,
+            high_gain,
+            led,
+            volume_step,
+            volume_raw,
+        })
+    }
+
+    /// Applies one change, checks that it stuck, and returns the new state.
+    pub async fn set_dawn_control(&mut self, change: DawnChange) -> Result<DawnState, DeviceError> {
+        self.require_dawn_pro()?;
+        change.validate()?;
+        match change {
+            DawnChange::Filter(value) => {
+                self.dawn_send(0x01, value).await?;
+                verify("filter", value, self.dawn_settings().await?.0)?;
+            }
+            DawnChange::HighGain(high) => {
+                self.dawn_send(0x02, u8::from(high)).await?;
+                // Gain changes rescale the analog output. Re-latch the current
+                // volume, as the hardware-verified reference does, without
+                // changing its value.
+                self.dawn_send(VOLUME, 0).await?;
+                verify(
+                    "gain",
+                    u8::from(high),
+                    u8::from(self.dawn_settings().await?.1),
+                )?;
+            }
+            DawnChange::Led(value) => {
+                self.dawn_send(0x06, value).await?;
+                verify("LED", value, self.dawn_settings().await?.2)?;
+            }
+            DawnChange::Volume(step) => {
+                let code = VOLUME_CODES[usize::from(step)];
+                self.dawn_send(0x04, code).await?;
+                verify("volume attenuation", code, self.dawn_volume().await?.0)?;
+            }
+        }
+        self.dawn_state().await
+    }
+
+    async fn dawn_send(&mut self, command: u8, value: u8) -> Result<(), DeviceError> {
+        self.io
+            .write(&[0, 0xC0, 0xA5, command, value, 0, 0, 0])
+            .await?;
+        self.io.sleep_ms(100).await;
         Ok(())
     }
 
-    fn query(&mut self, command: u8) -> Result<[u8; INPUT_LEN], String> {
-        let mut reply = [0; INPUT_LEN];
+    async fn dawn_query(&mut self, command: u8) -> Result<Vec<u8>, DeviceError> {
+        let mut reply = Vec::new();
         // The device holds its latest reply, not a queue. Alternate requests
         // and reads to allow a preceding command's response to settle.
         for attempt in 0..6 {
             if attempt % 2 == 0 {
-                self.send(command, 0)?;
+                self.dawn_send(command, 0).await?;
             } else {
-                self.io.sleep_ms(100);
+                self.io.sleep_ms(100).await;
             }
-            reply.fill(0);
-            let length = self.io.get_input_report(&mut reply)?;
-            if length != INPUT_LEN {
+            reply = self.io.input_report(INPUT_LEN).await?;
+            if reply.len() != INPUT_LEN {
                 return Err(format!(
-                    "Short Dawn Pro input report: expected {INPUT_LEN}, got {length}"
-                ));
+                    "Unexpected Dawn Pro input report: expected {INPUT_LEN} bytes, got {}",
+                    reply.len()
+                )
+                .into());
             }
             if reply[..4] == [0, 0xA0, 0xA5, command] {
                 return Ok(reply);
             }
         }
-        Err(format!(
-            "Dawn Pro reply did not match command 0x{command:02X}: {reply:02X?}"
-        ))
+        Err(format!("Dawn Pro reply did not match command 0x{command:02X}: {reply:02X?}").into())
     }
 
-    pub fn settings(&mut self) -> Result<Settings, String> {
-        let reply = self.query(STATUS)?;
+    /// Filter, high gain, LED mode.
+    async fn dawn_settings(&mut self) -> Result<(u8, bool, u8), DeviceError> {
+        let reply = self.dawn_query(STATUS).await?;
         if reply[4] > 4 || reply[5] > 1 || reply[6] > 2 {
-            return Err(format!("Unknown Dawn Pro settings: {reply:02X?}"));
+            return Err(format!("Unknown Dawn Pro settings: {reply:02X?}").into());
         }
-        Ok(Settings {
-            filter: reply[4],
-            high_gain: reply[5] == 1,
-            led: reply[6],
-        })
+        Ok((reply[4], reply[5] == 1, reply[6]))
     }
 
-    pub fn volume(&mut self) -> Result<Volume, String> {
-        let raw = self.query(VOLUME)?[5];
+    /// Attenuation code and the nearest volume step.
+    async fn dawn_volume(&mut self) -> Result<(u8, u8), DeviceError> {
+        let raw = self.dawn_query(VOLUME).await?[5];
         let step = VOLUME_CODES
             .iter()
             .enumerate()
             .min_by_key(|(_, code)| code.abs_diff(raw))
             .map(|(index, _)| index as u8)
             .expect("volume table is nonempty");
-        Ok(Volume { raw, step })
-    }
-
-    pub fn set_filter(&mut self, value: u8) -> Result<(), String> {
-        if value > 4 {
-            return Err("Dawn Pro filter must be 0..4".into());
-        }
-        self.send(0x01, value)?;
-        let actual = self.settings()?.filter;
-        verify("filter", value, actual)
-    }
-
-    pub fn set_gain(&mut self, high: bool) -> Result<(), String> {
-        self.send(0x02, u8::from(high))?;
-        // Gain changes rescale the analog output. Re-latch the current volume,
-        // as the hardware-verified reference does, without changing its value.
-        self.send(VOLUME, 0)?;
-        let actual = u8::from(self.settings()?.high_gain);
-        verify("gain", u8::from(high), actual)
-    }
-
-    pub fn set_led(&mut self, value: u8) -> Result<(), String> {
-        if value > 2 {
-            return Err("Dawn Pro LED mode must be 0..2".into());
-        }
-        self.send(0x06, value)?;
-        let actual = self.settings()?.led;
-        verify("LED", value, actual)
-    }
-
-    pub fn set_volume(&mut self, step: u8) -> Result<(), String> {
-        let value = *VOLUME_CODES
-            .get(usize::from(step))
-            .ok_or("Dawn Pro volume step must be 0..60")?;
-        self.send(0x04, value)?;
-        let actual = self.volume()?.raw;
-        verify("volume attenuation", value, actual)
+        Ok((raw, step))
     }
 }
 

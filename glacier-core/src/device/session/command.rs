@@ -5,8 +5,10 @@
 //! ordering, validation, verification and rollback; adapters only move bytes.
 
 use super::{DeviceIo, DeviceSession};
-use crate::device::{Controls, DacUtilityState};
+use crate::device::dawn_pro::{DawnChange, DawnState};
+use crate::device::{DacFilterMode, DacUtilityState};
 use crate::eq::PEQData;
+use crate::error::DeviceError;
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -18,37 +20,34 @@ pub enum DeviceCommand {
     Push {
         peq: PEQData,
         skip_verification: bool,
-        melody_slot: Option<u8>,
-        fiio_slot: Option<u8>,
+        bank: Option<u8>,
     },
     #[serde(rename = "apply_eq_state")]
     Apply { peq: PEQData },
     #[serde(rename = "live_apply_eq_state")]
-    LiveApply {
-        peq: PEQData,
-        melody_slot: Option<u8>,
-    },
+    LiveApply { peq: PEQData, bank: Option<u8> },
     #[serde(rename = "ja11_control")]
-    Ja11Control { control: String, value: Option<u8> },
+    Ja11Control {
+        control: crate::device::families::fiio::ja11::Ja11Control,
+        value: Option<u8>,
+    },
     #[serde(rename = "cayin_control")]
     CayinControl {
         control: crate::device::families::cayin::Ru3Control,
         value: Option<i16>,
     },
-    #[serde(rename = "cayin_reset")]
-    CayinReset { factory: bool },
     #[serde(rename = "melody_control")]
     MelodyControl { value: Option<u8> },
     #[serde(rename = "melody_name")]
     MelodyName { slot: u8, name: Option<String> },
     #[serde(rename = "set_user_eq_bank")]
-    UserEqBank { slot: u8 },
+    SelectBank { bank: u8 },
     #[serde(rename = "get_firmware_version")]
     Firmware,
     #[serde(rename = "get_dac_utility_state")]
     UtilityStatus,
     #[serde(rename = "set_dac_filter_mode")]
-    FilterMode { mode: String },
+    FilterMode { mode: DacFilterMode },
     #[serde(rename = "set_dac_work_mode")]
     AmpMode {
         #[serde(rename = "isClassAb")]
@@ -67,14 +66,14 @@ pub enum DeviceCommand {
         db: i8,
     },
     #[serde(rename = "reset_device_eq")]
-    ResetEq {
-        melody_slot: Option<u8>,
-        fiio_slot: Option<u8>,
-    },
+    ResetEq { bank: Option<u8> },
     #[serde(rename = "reset_device_controls")]
     ResetControls,
     #[serde(rename = "execute_factory_reset")]
     FactoryReset,
+    /// Reads the original Dawn Pro's controls, after changing one if asked.
+    #[serde(rename = "dawn_pro")]
+    DawnPro { change: Option<DawnChange> },
 }
 
 /// Verified writes return the readback; skipped verification returns the request
@@ -109,11 +108,12 @@ pub enum DeviceOutcome {
     /// Whether the DAC restarts after the command (see `reset_eq`).
     Restarts(bool),
     Utility(DacUtilityState),
+    DawnPro(DawnState),
     Unit,
 }
 
 impl<I: DeviceIo> DeviceSession<'_, I> {
-    pub async fn execute(&mut self, command: DeviceCommand) -> Result<DeviceOutcome, String> {
+    pub async fn execute(&mut self, command: DeviceCommand) -> Result<DeviceOutcome, DeviceError> {
         use DeviceCommand::*;
         let outcome = match command {
             Pull => {
@@ -123,13 +123,10 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
             Push {
                 peq,
                 skip_verification,
-                melody_slot,
-                fiio_slot,
+                bank,
             } => {
-                if let Some(slot) = fiio_slot {
-                    self.set_fiio_write_slot(slot)?;
-                } else if let Some(slot) = melody_slot {
-                    self.set_melody_write_slot(slot)?;
+                if let Some(bank) = bank {
+                    self.set_write_bank(bank)?;
                 }
                 let (committed, warnings) = if skip_verification {
                     self.unverified_push(peq).await?
@@ -150,8 +147,10 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
                     restarts: false,
                 })
             }
-            LiveApply { peq, melody_slot } => {
-                self.set_live_melody_slot(melody_slot)?;
+            LiveApply { peq, bank } => {
+                if let Some(bank) = bank {
+                    self.set_write_bank(bank)?;
+                }
                 let (committed, warnings) = self.live_apply(peq).await?;
                 DeviceOutcome::Write(EqWriteOutcome {
                     committed,
@@ -160,21 +159,13 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
                 })
             }
             Ja11Control { control, value } => DeviceOutcome::Control(match value {
-                Some(value) => self.set_ja11_control(&control, value).await?,
-                None => Some(self.ja11_control(&control).await?),
+                Some(value) => self.set_ja11_control(control, value).await?,
+                None => Some(self.ja11_control(control).await?),
             }),
             CayinControl { control, value } => DeviceOutcome::Setting(match value {
                 Some(value) => self.set_cayin_control(control, value).await?,
                 None => Some(self.cayin_control(control).await?),
             }),
-            CayinReset { factory } => {
-                if factory {
-                    self.factory_reset().await?;
-                } else {
-                    self.cayin_reset_controls().await?;
-                }
-                DeviceOutcome::Unit
-            }
             // Unsolicited preset replies can be stale even when the id is valid.
             MelodyControl { value } => {
                 self.require_melody()?;
@@ -187,41 +178,57 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
                 Some(name) => self.set_melody_name(slot, &name).await?,
                 None => self.melody_name(slot).await?,
             }),
-            UserEqBank { slot } => DeviceOutcome::Control(Some(self.set_user_eq_bank(slot).await?)),
+            SelectBank { bank } => DeviceOutcome::Control(Some(self.select_bank(bank).await?)),
             Firmware => DeviceOutcome::Firmware(self.firmware_version().await?),
             UtilityStatus => DeviceOutcome::Utility(self.utility_status().await?),
-            ResetControls => {
-                // Cayin has no reset-controls command; its reset is
-                // utility-scoped, so reset first and then read the
-                // utility state back.
-                if self.profile.controls == Some(Controls::Cayin) {
-                    self.cayin_reset_controls().await?;
-                    DeviceOutcome::Utility(self.utility_status().await?)
-                } else {
-                    DeviceOutcome::Utility(self.reset_controls().await?)
-                }
-            }
-            FilterMode { mode } => DeviceOutcome::Utility(self.set_filter_mode(&mode).await?),
+            ResetControls => DeviceOutcome::Utility(self.reset_controls().await?),
+            FilterMode { mode } => DeviceOutcome::Utility(self.set_filter_mode(mode).await?),
             AmpMode { class_ab } => DeviceOutcome::Utility(self.set_amp_mode(class_ab).await?),
             GainMode { high } => DeviceOutcome::Utility(self.set_gain_mode(high).await?),
             Balance { balance } => DeviceOutcome::Utility(self.set_balance(balance).await?),
             MicVolume { db } => DeviceOutcome::Utility(self.set_mic_volume(db).await?),
-            ResetEq {
-                melody_slot,
-                fiio_slot,
-            } => {
-                if let Some(slot) = fiio_slot {
-                    self.set_fiio_write_slot(slot)?;
-                } else if let Some(slot) = melody_slot {
-                    self.set_melody_write_slot(slot)?;
+            ResetEq { bank } => {
+                if let Some(bank) = bank {
+                    self.set_write_bank(bank)?;
                 }
                 DeviceOutcome::Restarts(self.reset_eq().await?)
             }
+            DawnPro { change } => DeviceOutcome::DawnPro(match change {
+                Some(change) => self.set_dawn_control(change).await?,
+                None => self.dawn_state().await?,
+            }),
             FactoryReset => {
                 self.factory_reset().await?;
                 DeviceOutcome::Unit
             }
         };
         Ok(outcome)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DeviceCommand;
+
+    /// The Android app builds these commands as JSON.
+    #[test]
+    fn android_commands_parse() {
+        for command in [
+            r#"{"command":"get_eq_state"}"#,
+            r#"{"command":"live_apply_eq_state","peq":{"filters":[],"globalGain":0}}"#,
+            r#"{"command":"reset_device_eq"}"#,
+            r#"{"command":"reset_device_eq","bank":160}"#,
+            r#"{"command":"set_user_eq_bank","bank":7}"#,
+            r#"{"command":"set_dac_filter_mode","mode":"NON-OS"}"#,
+            r#"{"command":"ja11_control","control":"volume","value":null}"#,
+            r#"{"command":"cayin_control","control":"eq_mode","value":9}"#,
+            r#"{"command":"dawn_pro"}"#,
+            r#"{"command":"dawn_pro","change":{"high_gain":true}}"#,
+            r#"{"command":"dawn_pro","change":{"volume":30}}"#,
+        ] {
+            if let Err(error) = serde_json::from_str::<DeviceCommand>(command) {
+                panic!("{command}: {error}");
+            }
+        }
     }
 }

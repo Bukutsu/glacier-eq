@@ -3,22 +3,21 @@
 
 //! One asynchronous read/write/verify flow for native HID and WebHID transports.
 
-mod cayin;
 mod command;
 mod io;
-mod ja11;
-mod melody;
 pub use command::{DeviceCommand, DeviceOutcome, EqReadOutcome, EqWriteOutcome};
 
-pub use io::{DeviceIo, HID_READ_BUFFER_BYTES};
-mod blocking;
-pub use blocking::{block_on, BlockingDeviceIo, BlockingIo};
+pub use io::{block_on, DeviceIo, HID_READ_BUFFER_BYTES};
+mod controls;
+mod progress;
+pub use progress::Progress;
 
 use super::{
     normalize_peq_for_profile, validate_peq, validate_peq_for_capabilities, DeviceProfile,
     EqProtocol, Packet,
 };
 use crate::eq::{Filter, PEQData};
+use crate::error::{DeviceError, ErrorKind};
 
 const FILTER_READ_ATTEMPTS: usize = 60;
 const GAIN_READ_ATTEMPTS: usize = 20;
@@ -33,74 +32,13 @@ pub const DAC_UNRESPONSIVE_ERROR: &str = "DAC is not responding. Unplug and repl
 const UNCORRELATED_GAIN_ERROR: &str =
     "Global gain read required retry; refusing uncorrelated state";
 
-/// What a session failure means to the retry and rollback policy. Policy
-/// matches on the kind, never on message text, so rewording a message cannot
-/// silently change behavior.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FaultKind {
-    /// No acceptable reply arrived; the message distinguishes silence from
-    /// replies rejected by the frame/command matcher.
-    ReadTimeout,
-    /// A global-gain read that could not be told apart from a late reply.
-    UncorrelatedGain,
-    /// JA11 stayed silent on its required preamp read.
-    DacUnresponsive,
-    /// The readback of a push differs from what was written.
-    VerifyMismatch,
-    Other,
-}
-
-/// A session error: policy kind plus the user-facing message. Public session
-/// operations return the message as `String`.
-#[derive(Debug, Clone)]
-pub(crate) struct Fault {
-    kind: FaultKind,
-    message: String,
-}
-
-impl Fault {
-    pub(crate) fn new(kind: FaultKind, message: impl Into<String>) -> Self {
-        Self {
-            kind,
-            message: message.into(),
-        }
-    }
-}
-
-impl From<String> for Fault {
-    fn from(message: String) -> Self {
-        Self::new(FaultKind::Other, message)
-    }
-}
-
-impl From<&str> for Fault {
-    fn from(message: &str) -> Self {
-        Self::new(FaultKind::Other, message)
-    }
-}
-
-impl From<Fault> for String {
-    fn from(fault: Fault) -> Self {
-        fault.message
-    }
-}
-
-impl std::fmt::Display for Fault {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
 /// Identical failures collapse to one (keeping their kind); different ones
 /// are joined into an `Other`.
-fn combine_errors(first: Fault, retry: Fault) -> Fault {
-    if first.message == retry.message {
+fn combine_errors(first: DeviceError, retry: DeviceError) -> DeviceError {
+    if first == retry {
         first
     } else {
-        Fault::new(
-            FaultKind::Other,
-            format!("{}; retry failed: {}", first.message, retry.message),
-        )
+        DeviceError::new(ErrorKind::Other, format!("{first}; retry failed: {retry}"))
     }
 }
 
@@ -123,15 +61,15 @@ fn unreadable_bands_warning(indices: &[u8]) -> Option<String> {
     }
 }
 
-pub(crate) type ProgressCallback<'a> = dyn FnMut(&str, f32) + 'a;
+pub type ProgressCallback<'a> = dyn FnMut(Progress) + 'a;
 
-pub struct DeviceSession<'a, I: DeviceIo = BlockingIo<'a>> {
+pub struct DeviceSession<'a, I: DeviceIo> {
     pub(crate) io: I,
     pub(crate) profile: &'static DeviceProfile,
     progress: Option<&'a mut ProgressCallback<'a>>,
     next_nonce: u8,
-    melody_write_slot: Option<u8>,
-    fiio_write_slot: Option<u8>,
+    /// User EQ bank that writes go to, once the caller has picked one.
+    pub(crate) write_bank: Option<u8>,
     /// Band indices the last pull could not read; they came back flat.
     last_pull_unreadable_bands: Vec<u8>,
     last_pull_sent_gain_request: bool,
@@ -154,8 +92,7 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
             profile,
             progress,
             next_nonce: initial_nonce,
-            melody_write_slot: None,
-            fiio_write_slot: None,
+            write_bank: None,
             last_pull_unreadable_bands: Vec::new(),
             last_pull_sent_gain_request: false,
             last_pull_gain_read_completed: false,
@@ -165,26 +102,40 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         }
     }
 
+    /// Lets the DAC settle between operations.
+    pub async fn pause(&mut self, ms: u64) {
+        self.io.sleep_ms(ms).await;
+    }
+
+    pub fn profile(&self) -> &'static DeviceProfile {
+        self.profile
+    }
+
+    /// Ends the session and returns its transport.
+    pub fn into_io(self) -> I {
+        self.io
+    }
+
     /// Last allocated filter nonce, including failed requests and retries.
     /// A short-lived adapter must retain this as the next session's seed.
     pub fn filter_nonce(&self) -> u8 {
         self.next_nonce
     }
 
-    fn progress(&mut self, message: &str, percentage: f32) {
+    fn progress(&mut self, step: Progress) {
         if let Some(callback) = &mut self.progress {
-            callback(message, percentage);
+            callback(step);
         }
     }
 
-    fn protocol(&self) -> &'static dyn EqProtocol {
+    pub(crate) fn protocol(&self) -> &'static dyn EqProtocol {
         self.profile
             .protocol
             .eq
             .expect("EQ operations check require_hardware_eq first")
     }
 
-    fn require_open_transaction(&self) -> Result<(), String> {
+    pub(crate) fn require_open_transaction(&self) -> Result<(), DeviceError> {
         if self.restart_attempted {
             Err("DAC restart write attempted; reconnect before further operations".into())
         } else {
@@ -196,68 +147,24 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         self.profile.protocol.quirks().save_resets_device
     }
 
-    /// Melody writes never guess a bank: the caller must pick a USER bank.
-    fn require_melody_write_slot(&self) -> Result<u8, String> {
-        self.melody_write_slot
-            .ok_or_else(|| "Melody writes require an explicit USER bank".to_string())
-    }
-
-    fn require_hardware_eq(&self) -> Result<(), String> {
+    pub(crate) fn require_hardware_eq(&self) -> Result<(), DeviceError> {
         self.require_open_transaction()?;
         if self.profile.protocol.has_hardware_eq() {
-            super::normalization::validate_capabilities(&self.profile.caps)
+            Ok(super::normalization::validate_capabilities(
+                &self.profile.caps,
+            )?)
         } else {
-            Err(format!("{} has no hardware EQ", self.profile.name))
+            Err(format!("{} has no hardware EQ", self.profile.name).into())
         }
     }
 
-    /// Override the exact target bank for a persistent FiiO write or reset.
-    pub fn set_fiio_write_slot(&mut self, slot: u8) -> Result<(), String> {
-        self.require_hardware_eq()?;
-        if !self.protocol().user_eq_slots().contains(&slot) {
-            return Err(format!(
-                "User EQ bank {slot} is not writable on {}",
-                self.profile.name
-            ));
-        }
-        if self.profile.controls == Some(super::profile::Controls::Melody) {
-            self.set_melody_write_slot(slot)
-        } else {
-            self.fiio_write_slot = Some(slot);
-            Ok(())
-        }
-    }
-
-    /// Select and verify an editable FiiO user bank before reading it.
-    pub async fn set_user_eq_bank(&mut self, slot: u8) -> Result<u8, String> {
-        self.require_hardware_eq()?;
-        if self.profile.controls == Some(super::profile::Controls::Melody) {
-            return Err("Use the Melody preset control for its User banks".into());
-        }
-        if !self.protocol().user_eq_slots().contains(&slot) {
-            return Err(format!(
-                "User EQ bank {slot} is not available on {}",
-                self.profile.name
-            ));
-        }
-        self.check_filter_count().await?;
-        self.drain().await;
-        let packet = super::families::fiio::preset_packet(self.protocol().report_id(), 0x16, slot);
-        self.io.write(&packet.framed()).await?;
-        self.io
-            .sleep_ms(self.protocol().write_timing().packet_gap_ms)
-            .await;
-        self.verify_fiio_write_target(slot).await?;
-        Ok(slot)
-    }
-
-    pub async fn pull(&mut self) -> Result<PEQData, String> {
-        Ok(self.pull_checked().await?)
+    pub async fn pull(&mut self) -> Result<PEQData, DeviceError> {
+        self.pull_checked().await
     }
 
     /// The user's read. Unreadable bands come back flat and out-of-range
     /// values are clamped; each change is a warning instead of an error.
-    pub async fn read_eq(&mut self) -> Result<(PEQData, Vec<String>), String> {
+    pub async fn read_eq(&mut self) -> Result<(PEQData, Vec<String>), DeviceError> {
         let mut peq = self.pull().await?;
         let mut warnings: Vec<String> = unreadable_bands_warning(&self.last_pull_unreadable_bands)
             .into_iter()
@@ -271,14 +178,14 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
     /// Rollback snapshot before a write. Unreadable or out-of-range bands are
     /// kept as their flat or clamped stand-ins: the write replaces them, so
     /// they must not block it.
-    async fn read_backup(&mut self) -> Result<PEQData, String> {
+    async fn read_backup(&mut self) -> Result<PEQData, DeviceError> {
         let mut backup = self.pull().await?;
         backup.clamp_to_capabilities(&self.profile.caps);
         validate_peq_for_capabilities(&backup, &self.profile.caps)?;
         Ok(backup)
     }
 
-    async fn pull_checked(&mut self) -> Result<PEQData, Fault> {
+    async fn pull_checked(&mut self) -> Result<PEQData, DeviceError> {
         self.require_hardware_eq()?;
         // A complete-pull retry is only safe when the failed attempt did not
         // issue an uncorrelatable global-gain request. Clear this one-shot
@@ -304,8 +211,8 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
             }
             Err(first) => {
                 if matches!(
-                    first.kind,
-                    FaultKind::UncorrelatedGain | FaultKind::DacUnresponsive
+                    first.kind(),
+                    ErrorKind::UncorrelatedGain | ErrorKind::Unresponsive
                 ) {
                     return Err(first);
                 }
@@ -320,7 +227,7 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
                 let retry = self.pull_once().await;
                 self.gain_read_requires_correlation = false;
                 match retry {
-                    Ok(peq) if protocol.is_default_state(&peq) => Err(Fault::from(format!(
+                    Ok(peq) if protocol.is_default_state(&peq) => Err(DeviceError::from(format!(
                         "{first}; retry returned an unconfirmed default EQ state"
                     ))),
                     Ok(peq) => Ok(peq),
@@ -336,11 +243,11 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
     pub async fn persistent_push(
         &mut self,
         peq: PEQData,
-    ) -> Result<(PEQData, Vec<String>), String> {
+    ) -> Result<(PEQData, Vec<String>), DeviceError> {
         self.require_hardware_eq()?;
         let (normalized, warnings) = self.normalize(peq)?;
         // Snapshot the destination, not whichever bank happened to be playing.
-        self.prepare_write_destination().await?;
+        self.enter_write_bank().await?;
         let backup = self.read_backup().await?;
         // A DAC that resets on save cannot be read back afterwards, so its
         // RAM state is verified first and the save is the last packet sent.
@@ -355,21 +262,21 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         let drops_reports = self.protocol().resend_unanswered_after().is_some();
         if drops_reports && !self.restart_attempted {
             if let Err(error) = &attempt {
-                if error.kind == FaultKind::VerifyMismatch {
+                if error.kind() == ErrorKind::VerifyMismatch {
                     attempt = self.push_attempt(&normalized, save_last).await;
                 }
             }
         }
         match attempt {
             Ok(actual) => {
-                self.progress("Write complete", 100.0);
+                self.progress(Progress::WriteComplete);
                 Ok((actual, warnings))
             }
             // Delivery may have succeeded even when the transport returned an error.
-            Err(error) if self.restart_attempted => Err(error.into()),
+            Err(error) if self.restart_attempted => Err(error),
             Err(error) => Err(match self.restore_and_verify(&backup).await {
-                Ok(()) => format!("{error}; previous state restored"),
-                Err(rollback) => format!("{error}; rollback failed: {rollback}"),
+                Ok(()) => error.note("previous state restored"),
+                Err(rollback) => error.note(format!("rollback failed: {rollback}")),
             }),
         }
     }
@@ -379,43 +286,43 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         &mut self,
         normalized: &PEQData,
         save_last: bool,
-    ) -> Result<PEQData, Fault> {
+    ) -> Result<PEQData, DeviceError> {
         self.write_to_ram(normalized)
             .await
-            .map_err(|error| format!("Push write failed: {error}"))?;
+            .map_err(|error| error.context("Push write failed"))?;
         if !save_last {
             self.commit()
                 .await
-                .map_err(|error| format!("Push commit failed: {error}"))?;
+                .map_err(|error| error.context("Push commit failed"))?;
         }
         self.io.sleep_ms(RETRY_DELAY_MS).await;
         let actual = self
             .pull()
             .await
-            .map_err(|error| format!("Push verification failed: {error}"))?;
+            .map_err(|error| error.context("Push verification failed"))?;
         if !self.last_pull_unreadable_bands.is_empty() {
             return Err("Push verification failed: device returned an invalid EQ response".into());
         }
         validate_peq_for_capabilities(&actual, &self.profile.caps)
             .map_err(|error| format!("Push verification failed: {error}"))?;
         compare_peq(&actual, normalized, &self.profile.caps).map_err(|error| {
-            Fault::new(
-                FaultKind::VerifyMismatch,
+            DeviceError::new(
+                ErrorKind::VerifyMismatch,
                 format!("Push verification failed: {error}"),
             )
         })?;
         if save_last {
             self.commit()
                 .await
-                .map_err(|error| format!("Push commit failed: {error}"))?;
+                .map_err(|error| error.context("Push commit failed"))?;
         }
         Ok(actual)
     }
 
-    async fn restore_and_verify(&mut self, backup: &PEQData) -> Result<(), String> {
-        if self.fiio_write_slot.is_some() {
+    async fn restore_and_verify(&mut self, backup: &PEQData) -> Result<(), DeviceError> {
+        if self.write_bank.is_some() && !self.requires_explicit_bank() {
             // Never restore into an uncertain or externally changed bank.
-            self.prepare_write_destination().await?;
+            self.enter_write_bank().await?;
         }
         self.write_to_ram(backup).await?;
         // The backup is still what the DAC has saved unless a save was sent;
@@ -429,7 +336,7 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
             return Err("Device returned an invalid EQ response during restore".into());
         }
         validate_peq_for_capabilities(&actual, &self.profile.caps)?;
-        compare_peq(&actual, backup, &self.profile.caps)
+        Ok(compare_peq(&actual, backup, &self.profile.caps)?)
     }
 
     /// Writes persistently without a readback. Kept for the GUI's explicit
@@ -442,10 +349,10 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
     pub async fn unverified_push(
         &mut self,
         peq: PEQData,
-    ) -> Result<(PEQData, Vec<String>), String> {
+    ) -> Result<(PEQData, Vec<String>), DeviceError> {
         self.require_hardware_eq()?;
         let (normalized, mut warnings) = self.normalize(peq)?;
-        self.prepare_write_destination().await?;
+        self.enter_write_bank().await?;
         let backup = self.read_backup().await?;
         let attempt = (async {
             self.write_to_ram(&normalized).await?;
@@ -457,18 +364,18 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
                 return Err(error);
             }
             return Err(match self.restore_and_verify(&backup).await {
-                Ok(()) => format!("{error}; previous state restored"),
-                Err(rollback) => format!("{error}; rollback failed: {rollback}"),
+                Ok(()) => error.note("previous state restored"),
+                Err(rollback) => error.note(format!("rollback failed: {rollback}")),
             });
         }
         warnings.push(UNVERIFIED_PUSH_WARNING.to_string());
-        self.progress("Write complete", 100.0);
+        self.progress(Progress::WriteComplete);
         Ok((normalized, warnings))
     }
 
-    pub async fn apply_ram(&mut self, peq: PEQData) -> Result<(PEQData, Vec<String>), String> {
+    pub async fn apply_ram(&mut self, peq: PEQData) -> Result<(PEQData, Vec<String>), DeviceError> {
         self.require_hardware_eq()?;
-        if self.profile.controls == Some(super::profile::Controls::Melody) {
+        if self.requires_explicit_bank() {
             return Err("Melody temporary EQ requires bank-specific live editing".into());
         }
         validate_peq(&peq)?;
@@ -476,7 +383,8 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
             return Err(format!(
                 "{} does not advertise volatile RAM apply support",
                 self.profile.name
-            ));
+            )
+            .into());
         }
         let backup = self.read_backup().await?;
         let (normalized, warnings) = self.normalize(peq)?;
@@ -484,7 +392,7 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         if let Err(error) = attempt {
             return Err(self.rollback_ram(&backup, error).await);
         }
-        self.progress("Temporary EQ applied", 100.0);
+        self.progress(Progress::TemporaryApplied);
         Ok((normalized, warnings))
     }
 
@@ -492,23 +400,24 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
     /// `apply_ram` it neither reads a backup first nor rolls back: nothing is
     /// saved, so a failed write leaves the stored EQ intact and the next edit
     /// rewrites every band.
-    pub async fn live_apply(&mut self, peq: PEQData) -> Result<(PEQData, Vec<String>), String> {
+    pub async fn live_apply(
+        &mut self,
+        peq: PEQData,
+    ) -> Result<(PEQData, Vec<String>), DeviceError> {
         self.require_hardware_eq()?;
         validate_peq(&peq)?;
         if !self.profile.caps.supports_ram_apply {
             return Err(format!(
                 "{} does not advertise volatile RAM apply support",
                 self.profile.name
-            ));
+            )
+            .into());
         }
         let (normalized, warnings) = self.normalize(peq)?;
         // Melody edits must target and verify an explicit USER bank. Never
         // infer a destination from an arbitrary (potentially stale) query.
-        if self.profile.controls == Some(super::profile::Controls::Melody) {
-            if self.melody_write_slot.is_none() {
-                return Err("Melody live editing requires an explicit USER bank".into());
-            }
-            self.prepare_write_destination().await?;
+        if self.requires_explicit_bank() {
+            self.enter_write_bank().await?;
         }
         // Live edits fire constantly; a progress bar for each would flicker.
         let progress = self.progress.take();
@@ -518,7 +427,7 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         Ok((normalized, warnings))
     }
 
-    async fn write_ram_live(&mut self, peq: &PEQData) -> Result<(), String> {
+    async fn write_ram_live(&mut self, peq: &PEQData) -> Result<(), DeviceError> {
         self.write_to_ram(peq).await?;
         // No settle wait: it exists for the flash commit, and the official app's
         // live path sends the next edit right behind the apply.
@@ -528,29 +437,29 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         Ok(())
     }
 
-    async fn verify_ram_state(&mut self, expected: &PEQData) -> Result<(), String> {
+    async fn verify_ram_state(&mut self, expected: &PEQData) -> Result<(), DeviceError> {
         self.io.sleep_ms(RETRY_DELAY_MS).await;
         let actual = self.pull().await?;
         if !self.last_pull_unreadable_bands.is_empty() {
             return Err("Device returned an invalid EQ response during RAM verification".into());
         }
         validate_peq_for_capabilities(&actual, &self.profile.caps)?;
-        compare_peq(&actual, expected, &self.profile.caps)
+        Ok(compare_peq(&actual, expected, &self.profile.caps)?)
     }
 
-    async fn rollback_ram(&mut self, backup: &PEQData, apply_error: String) -> String {
+    async fn rollback_ram(&mut self, backup: &PEQData, apply_error: DeviceError) -> DeviceError {
         let restore = (async {
             self.write_ram_and_apply(backup).await?;
             self.verify_ram_state(backup).await
         })
         .await;
         match restore {
-            Ok(()) => format!("{apply_error}; previous RAM state restored"),
-            Err(rollback) => format!("{apply_error}; RAM rollback failed: {rollback}"),
+            Ok(()) => apply_error.note("previous RAM state restored"),
+            Err(rollback) => apply_error.note(format!("RAM rollback failed: {rollback}")),
         }
     }
 
-    async fn write_ram_and_apply(&mut self, peq: &PEQData) -> Result<(), String> {
+    async fn write_ram_and_apply(&mut self, peq: &PEQData) -> Result<(), DeviceError> {
         self.write_to_ram(peq).await?;
         for packet in self.protocol().ram_apply_packets() {
             self.send(&packet).await?;
@@ -564,7 +473,7 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
     /// Writes a flat EQ and saves it. Returns whether the DAC restarts after the
     /// save (the JA11 does), so callers wait for the reconnect instead of
     /// reading the EQ back from a device that is rebooting.
-    pub async fn reset_eq(&mut self) -> Result<bool, String> {
+    pub async fn reset_eq(&mut self) -> Result<bool, DeviceError> {
         self.require_hardware_eq()?;
         let peq = PEQData {
             filters: (0..self.profile.caps.num_bands)
@@ -576,45 +485,26 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         Ok(self.save_restarts_device())
     }
 
-    /// Restores a flat EQ and resets hardware controls to factory defaults.
-    pub async fn factory_reset(&mut self) -> Result<(), String> {
-        self.require_open_transaction()?;
-        match self.profile.controls {
-            Some(super::profile::Controls::Walkplay) => {
-                self.reset_eq().await?;
-                self.walkplay_factory_reset_controls().await
-            }
-            Some(super::profile::Controls::Cayin) => {
-                self.reset_eq().await?;
-                self.cayin_reset_controls().await
-            }
-            _ => Err(format!(
-                "{} does not support factory reset",
-                self.profile.name
-            )),
-        }
+    fn normalize(&self, peq: PEQData) -> Result<(PEQData, Vec<String>), DeviceError> {
+        Ok(normalize_peq_for_profile(peq, self.profile)?)
     }
 
-    fn normalize(&self, peq: PEQData) -> Result<(PEQData, Vec<String>), String> {
-        normalize_peq_for_profile(peq, self.profile)
-    }
-
-    async fn pull_once(&mut self) -> Result<PEQData, Fault> {
+    async fn pull_once(&mut self) -> Result<PEQData, DeviceError> {
         self.last_pull_unreadable_bands.clear();
         self.last_pull_sent_gain_request = false;
         self.last_pull_gain_read_completed = false;
-        self.progress("Preparing EQ read…", 5.0);
+        self.progress(Progress::PreparingRead);
         self.init().await?;
         let timing = self.protocol().write_timing();
         self.check_filter_count().await?;
-        self.progress("Reading device preamp…", 10.0);
+        self.progress(Progress::ReadingPreamp);
         self.last_pull_sent_gain_request = true;
         let global_gain = match self.read_gain().await {
             Ok(gain) => gain,
             // Silence on JA11 is not an unknown/zero preamp. Fail before bands.
-            Err(error) if self.save_restarts_device() && error.kind == FaultKind::ReadTimeout => {
-                return Err(Fault::new(
-                    FaultKind::DacUnresponsive,
+            Err(error) if self.save_restarts_device() && error.kind() == ErrorKind::ReadTimeout => {
+                return Err(DeviceError::new(
+                    ErrorKind::Unresponsive,
                     DAC_UNRESPONSIVE_ERROR,
                 ));
             }
@@ -625,14 +515,14 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         let count = self.profile.caps.num_bands;
         let mut filters = Vec::with_capacity(count);
         for index in 0..count {
-            self.progress(
-                &format!("Reading band {}/{}…", index + 1, count),
-                10.0 + index as f32 / count as f32 * 75.0,
-            );
+            self.progress(Progress::ReadingBand {
+                index,
+                total: count,
+            });
             filters.push(self.read_filter(index as u8).await?);
             self.io.sleep_ms(timing.flood_delay_ms).await;
         }
-        self.progress("Read complete", 100.0);
+        self.progress(Progress::ReadComplete);
         let peq = PEQData {
             filters,
             global_gain,
@@ -641,13 +531,13 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         Ok(peq)
     }
 
-    async fn read_filter(&mut self, index: u8) -> Result<Filter, Fault> {
+    async fn read_filter(&mut self, index: u8) -> Result<Filter, DeviceError> {
         let protocol = self.protocol();
         let per_round = protocol
             .resend_unanswered_after()
             .unwrap_or(FILTER_READ_ATTEMPTS);
         let mut remaining = FILTER_READ_ATTEMPTS;
-        let mut first_error: Option<Fault> = None;
+        let mut first_error: Option<DeviceError> = None;
         let mut last_error = None;
         while remaining > 0 {
             // Use a fresh nonce for every retry where the protocol carries
@@ -671,7 +561,10 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
                         self.last_pull_unreadable_bands.push(index);
                     }
                     return protocol.parse_filter_response(&data).ok_or_else(|| {
-                        Fault::from(format!("Filter {} response could not be parsed", index + 1))
+                        DeviceError::from(format!(
+                            "Filter {} response could not be parsed",
+                            index + 1
+                        ))
                     });
                 }
                 Err(error) => {
@@ -692,11 +585,11 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         Err(match (first_error, last_error) {
             (Some(first), Some(last)) => combine_errors(first, last),
             (Some(error), None) | (None, Some(error)) => error,
-            (None, None) => Fault::new(FaultKind::ReadTimeout, "Filter read timeout"),
+            (None, None) => DeviceError::new(ErrorKind::ReadTimeout, "Filter read timeout"),
         })
     }
 
-    async fn check_filter_count(&mut self) -> Result<(), Fault> {
+    pub(crate) async fn check_filter_count(&mut self) -> Result<(), DeviceError> {
         if let Some(request) = self.protocol().read_filter_count_request() {
             let protocol = self.protocol();
             let data = self
@@ -720,85 +613,10 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         Ok(())
     }
 
-    /// Select before the snapshot, so rollback restores the bank we overwrite.
-    async fn prepare_write_destination(&mut self) -> Result<(), String> {
-        if self.profile.controls == Some(super::profile::Controls::Melody) {
-            self.check_filter_count().await?;
-            self.set_melody_preset(self.require_melody_write_slot()?)
-                .await?;
-        } else if let Some(slot) = self
-            .fiio_write_slot
-            .or_else(|| self.protocol().write_target_preset())
-        {
-            use super::families::fiio;
-            self.drain().await;
-            self.check_filter_count().await?;
-            let report_id = self.protocol().report_id();
-            // The official QX13 adapter requires EQ already enabled; the BTR15
-            // adapter enables it implicitly. Keep BTR19/25 writes off when
-            // their standard EQ switch is off too. Do not silently change that
-            // separate setting or report a successful EQ that is still bypassed.
-            if ["FIIO QX13", "FIIO BTR15", "FIIO BTR19", "FIIO BTR25"]
-                .contains(&self.profile.protocol.id)
-            {
-                self.drain().await;
-                let request = Packet::new(report_id, vec![0xbb, 0x0b, 0, 0, 0x1a, 0, 0, 0xee]);
-                let data = self
-                    .send_and_read(
-                        "EQ switch",
-                        &request,
-                        20,
-                        0,
-                        |data| fiio::parse_eq_switch_response(data).is_some(),
-                        false,
-                    )
-                    .await?;
-                if fiio::parse_eq_switch_response(&data) != Some(true) {
-                    return Err(
-                        "EQ is disabled. Enable EQ in FiiO Control before writing with Glacier."
-                            .into(),
-                    );
-                }
-            }
-            self.drain().await;
-            self.io
-                .write(&fiio::preset_packet(report_id, 0x16, slot).framed())
-                .await?;
-            self.io
-                .sleep_ms(self.protocol().write_timing().packet_gap_ms)
-                .await;
-            self.verify_fiio_write_target(slot).await?;
-        }
-        Ok(())
-    }
-
-    async fn verify_fiio_write_target(&mut self, slot: u8) -> Result<(), String> {
-        use super::families::fiio;
-        self.drain().await;
-        let request = Packet::new(
-            self.protocol().report_id(),
-            vec![0xbb, 0x0b, 0, 0, 0x16, 0, 0, 0xee],
-        );
-        let data = self
-            .send_and_read(
-                "User bank",
-                &request,
-                20,
-                0,
-                |data| fiio::parse_preset_response(data).is_some(),
-                false,
-            )
-            .await?;
-        if fiio::parse_preset_response(&data) != Some(slot) {
-            return Err(format!("User bank verification failed: expected {slot}"));
-        }
-        Ok(())
-    }
-
-    async fn read_gain(&mut self) -> Result<f64, Fault> {
+    async fn read_gain(&mut self) -> Result<f64, DeviceError> {
         let uncorrelated = |detail: Option<String>| {
-            Fault::new(
-                FaultKind::UncorrelatedGain,
+            DeviceError::new(
+                ErrorKind::UncorrelatedGain,
                 match detail {
                     Some(detail) => format!("{UNCORRELATED_GAIN_ERROR}; {detail}"),
                     None => UNCORRELATED_GAIN_ERROR.to_string(),
@@ -826,7 +644,7 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         Ok(gain)
     }
 
-    async fn read_gain_once(&mut self) -> Result<f64, Fault> {
+    async fn read_gain_once(&mut self) -> Result<f64, DeviceError> {
         let protocol = self.protocol();
         let request = protocol.read_global_gain_request();
         let data = self
@@ -846,7 +664,7 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
 
     /// Sends a read request, re-sending it when the protocol opts in and a full
     /// round of attempts goes unanswered. The total read budget is unchanged.
-    async fn send_and_read(
+    pub(crate) async fn send_and_read(
         &mut self,
         label: &str,
         request: &Packet,
@@ -854,7 +672,7 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         settle_ms: u64,
         matches: impl Fn(&[u8]) -> bool,
         quarantine_before_resend: bool,
-    ) -> Result<Vec<u8>, Fault> {
+    ) -> Result<Vec<u8>, DeviceError> {
         self.last_read_was_retried = false;
         let per_round = self
             .protocol()
@@ -889,15 +707,22 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         Err(match (first_err, last_err) {
             (Some(first), Some(last)) => combine_errors(first, last),
             (Some(error), None) | (None, Some(error)) => error,
-            (None, None) => Fault::new(FaultKind::ReadTimeout, format!("{label} read timeout")),
+            (None, None) => {
+                DeviceError::new(ErrorKind::ReadTimeout, format!("{label} read timeout"))
+            }
         })
     }
 
-    async fn init(&mut self) -> Result<(), String> {
+    pub(crate) async fn pause_between_packets(&mut self) {
+        let gap = self.protocol().write_timing().packet_gap_ms;
+        self.io.sleep_ms(gap).await;
+    }
+
+    async fn init(&mut self) -> Result<(), DeviceError> {
         for packet in self.protocol().init_packets() {
             self.send(&packet)
                 .await
-                .map_err(|error| format!("Init write failed: {error}"))?;
+                .map_err(|error| error.context("Init write failed"))?;
         }
         self.io
             .sleep_ms(self.protocol().write_timing().init_ms)
@@ -906,17 +731,15 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         Ok(())
     }
 
-    async fn write_to_ram(&mut self, peq: &PEQData) -> Result<(), String> {
+    async fn write_to_ram(&mut self, peq: &PEQData) -> Result<(), DeviceError> {
         log::info!("{} write: {}", self.profile.name, describe_peq(peq));
-        self.progress("Preparing EQ write…", 10.0);
+        self.progress(Progress::PreparingWrite);
         self.init().await?;
         let protocol = self.protocol();
         let total = peq.filters.len();
+        self.hold_write_bank().await?;
         for (index, filter) in peq.filters.iter().enumerate() {
-            self.progress(
-                &format!("Writing band {}/{}…", index + 1, total),
-                15.0 + index as f32 / total as f32 * 60.0,
-            );
+            self.progress(Progress::WritingBand { index, total });
             for (packet_index, packet) in protocol
                 .write_filter_packets(
                     index as u8,
@@ -929,31 +752,17 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
                 .enumerate()
             {
                 if packet_index > 0 {
-                    self.io
-                        .sleep_ms(protocol.write_timing().packet_gap_ms)
-                        .await;
+                    self.pause_between_packets().await;
                 }
-                if self.profile.controls == Some(super::profile::Controls::Melody)
-                    && packet.payload.get(4) == Some(&0x16)
-                {
-                    self.set_melody_preset(self.require_melody_write_slot()?)
-                        .await?;
-                } else if (self.fiio_write_slot.is_some()
-                    || protocol.write_target_preset().is_some())
-                    && packet.payload.get(4) == Some(&0x16)
-                {
-                    // Already selected and verified before the destination snapshot.
-                } else {
-                    self.send(&packet)
-                        .await
-                        .map_err(|error| format!("Band {} write failed: {error}", index + 1))?;
-                }
+                self.send(&packet)
+                    .await
+                    .map_err(|error| error.context(format!("Band {} write failed", index + 1)))?;
             }
             self.io
                 .sleep_ms(protocol.write_timing().per_filter_ms)
                 .await;
         }
-        self.progress("Writing preamp…", 75.0);
+        self.progress(Progress::WritingPreamp);
         self.io.sleep_ms(protocol.write_timing().batch_ms).await;
         for (packet_index, packet) in protocol
             .write_global_gain_packets(peq.global_gain)
@@ -961,13 +770,11 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
             .enumerate()
         {
             if packet_index > 0 {
-                self.io
-                    .sleep_ms(protocol.write_timing().packet_gap_ms)
-                    .await;
+                self.pause_between_packets().await;
             }
             self.send(&packet)
                 .await
-                .map_err(|error| format!("Global gain write failed: {error}"))?;
+                .map_err(|error| error.context("Global gain write failed"))?;
         }
         self.io
             .sleep_ms(protocol.write_timing().global_gain_ms)
@@ -975,52 +782,12 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
         Ok(())
     }
 
-    async fn commit(&mut self) -> Result<(), String> {
-        self.progress(
-            if self.save_restarts_device() {
-                "Saving EQ to DAC (restart expected)…"
-            } else {
-                "Saving EQ to DAC…"
-            },
-            80.0,
-        );
-        if self.profile.controls == Some(super::profile::Controls::Melody) {
-            // SAVE has a short acknowledgement, not a normal command echo.
-            // The following read drains it first; SAVE is not replayed.
-            let slot = self.require_melody_write_slot()?;
-            let packet = super::families::fiio::melody::save_request(slot)?;
-            self.io.write(&packet.framed()).await?;
-            self.io
-                .sleep_ms(self.protocol().write_timing().commit_step_ms)
-                .await;
-            let actual = self.melody_preset().await?;
-            if actual != slot {
-                return Err(format!("Melody save selected {actual}, expected {slot}"));
-            }
-            return Ok(());
-        }
-        if let Some(slot) = self
-            .fiio_write_slot
-            .or_else(|| self.protocol().write_target_preset())
-        {
-            let dynamic_target = self.fiio_write_slot.is_some();
-            let mut packets = self.protocol().commit_packets();
-            if dynamic_target {
-                for packet in &mut packets {
-                    if packet.payload.get(4) == Some(&0x19) && packet.payload.len() > 6 {
-                        packet.payload[6] = slot;
-                    } else {
-                        return Err("FiiO user-bank save packet is not recognized".into());
-                    }
-                }
-            }
-            for packet in packets {
-                self.io.write(&packet.framed()).await?;
-                self.io
-                    .sleep_ms(self.protocol().write_timing().commit_step_ms)
-                    .await;
-            }
-            return self.verify_fiio_write_target(slot).await;
+    async fn commit(&mut self) -> Result<(), DeviceError> {
+        self.progress(Progress::Saving {
+            restarts: self.save_restarts_device(),
+        });
+        if let Some(bank) = self.write_target()? {
+            return self.save_write_bank(bank).await;
         }
         for packet in self.protocol().commit_packets() {
             if self.save_restarts_device() {
@@ -1029,12 +796,12 @@ impl<'a, I: DeviceIo> DeviceSession<'a, I> {
                 self.require_open_transaction()?;
                 self.restart_attempted = true;
                 self.io.write(&packet.framed()).await.map_err(|error| {
-                    format!("Save delivery uncertain; reconnect and read the DAC: {error}")
+                    error.context("Save delivery uncertain; reconnect and read the DAC")
                 })?;
             } else {
                 self.send(&packet)
                     .await
-                    .map_err(|error| format!("Commit write failed: {error}"))?;
+                    .map_err(|error| error.context("Commit write failed"))?;
             }
             self.io
                 .sleep_ms(self.protocol().write_timing().commit_step_ms)

@@ -9,7 +9,7 @@
 //! suffixes mirror the previous web app's catalogs. Missing entries fall
 //! back to English, then to the key itself.
 
-use std::sync::LazyLock;
+use std::sync::{LazyLock, RwLock};
 
 use gpui_kit::SharedString;
 use serde_json::Value;
@@ -211,8 +211,42 @@ fn system_language() -> String {
     "en".to_string()
 }
 
-/// Language preference + translator state. Callers keep one of these in the
-/// app view; changing the preference resolves immediately.
+/// The interface language is process-wide, like the platform locale.
+static ACTIVE: LazyLock<RwLock<Translator>> =
+    LazyLock::new(|| RwLock::new(Translator::new(SYSTEM_LANGUAGE)));
+
+fn active<T>(read: impl FnOnce(&Translator) -> T) -> T {
+    read(
+        &ACTIVE
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+    )
+}
+
+/// Switches the language. The caller repaints; labels are read when drawn.
+pub fn activate(translator: Translator) {
+    *ACTIVE
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = translator;
+}
+
+/// The language actually shown.
+pub fn language() -> String {
+    active(|translator| translator.language().to_string())
+}
+
+/// Text for `namespace:key`.
+pub fn t(key: &str) -> SharedString {
+    tr(key, &[])
+}
+
+/// Text for `namespace:key` with `{{name}}` placeholders filled in.
+/// `count` also selects the plural form.
+pub fn tr(key: &str, args: &[(&str, &str)]) -> SharedString {
+    active(|translator| translator.text(key, args)).into()
+}
+
+/// A language preference and the language it resolves to.
 #[derive(Clone, Debug)]
 pub struct Translator {
     preference: String,
@@ -240,15 +274,6 @@ impl Translator {
         &self.language
     }
 
-    pub fn set_preference(&mut self, preference: &str) -> bool {
-        if !is_language_preference(preference) {
-            return false;
-        }
-        self.preference = preference.to_string();
-        self.language = resolve_language(preference);
-        true
-    }
-
     /// `GLACIER_LANGUAGE` overrides the persisted preference for tests and
     /// smoke runs; otherwise use the saved preference (`system` by default).
     pub fn from_preference_or_env(preference: &str) -> Self {
@@ -256,11 +281,6 @@ impl Translator {
             Ok(value) if is_language_preference(&value) => Self::new(&value),
             _ => Self::new(preference),
         }
-    }
-
-    /// Translate `namespace:key` without interpolation.
-    pub fn t(&self, key: &str) -> SharedString {
-        SharedString::from(self.text(key, &[]))
     }
 
     /// Translate `namespace:key` and substitute `{{name}}` placeholders.

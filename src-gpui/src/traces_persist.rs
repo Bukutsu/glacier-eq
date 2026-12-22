@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 pub use glacier_app::traces::{
-    LoadReport, PersistedTraces, TRACE_LIBRARY_LIMIT, measurement_db_at, validate_import_points,
+    LoadReport, PersistedTraces, TRACE_LIBRARY_LIMIT, validate_import_points,
 };
 use glacier_app::traces::{
     StoredFile, StoredMeasurement, StoredTarget, parse_measurement, parse_target, stored_points,

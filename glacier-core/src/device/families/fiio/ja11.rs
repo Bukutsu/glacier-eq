@@ -20,25 +20,47 @@
 //! is not established; never auto-save or replay settings on connect.
 
 use crate::device::Packet;
+use serde::{Deserialize, Serialize};
 
-pub fn command(control: &str) -> Result<(u8, u8), String> {
-    match control {
-        "volume" => Ok((0x02, 60)),
-        "microphone" => Ok((0x12, 1)),
-        "uac" => Ok((0x20, 1)),
-        _ => Err(format!("Unknown JA11 control: {control}")),
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ja11Control {
+    /// Inline microphone switch.
+    Microphone,
+    /// USB audio class switch.
+    Uac,
+    /// Output level, 0..60.
+    Volume,
+}
+
+impl Ja11Control {
+    /// Every control, in read order.
+    pub const ALL: [Self; 3] = [Self::Microphone, Self::Uac, Self::Volume];
+
+    pub fn max(self) -> u8 {
+        match self {
+            Self::Volume => 60,
+            Self::Microphone | Self::Uac => 1,
+        }
+    }
+
+    fn opcode(self) -> u8 {
+        match self {
+            Self::Volume => 0x02,
+            Self::Microphone => 0x12,
+            Self::Uac => 0x20,
+        }
     }
 }
 
-pub fn request(control: &str) -> Result<Packet, String> {
-    let (cmd, _) = command(control)?;
-    Ok(Packet::new(2, vec![0xbb, 0x0b, 0, 0, cmd, 0, 0, 0xee]))
+pub fn request(control: Ja11Control) -> Packet {
+    Packet::new(2, vec![0xbb, 0x0b, 0, 0, control.opcode(), 0, 0, 0xee])
 }
 
-pub fn write(control: &str, value: u8) -> Result<Packet, String> {
-    let (cmd, max) = command(control)?;
+pub fn write(control: Ja11Control, value: u8) -> Result<Packet, String> {
+    let (cmd, max) = (control.opcode(), control.max());
     if value > max {
-        return Err(format!("JA11 {control} must be 0..{max}"));
+        return Err(format!("JA11 {control:?} must be 0..{max}"));
     }
     Ok(Packet::new(
         2,
@@ -46,8 +68,8 @@ pub fn write(control: &str, value: u8) -> Result<Packet, String> {
     ))
 }
 
-pub fn parse(control: &str, data: &[u8]) -> Result<u8, String> {
-    let (cmd, max) = command(control)?;
+pub fn parse(control: Ja11Control, data: &[u8]) -> Result<u8, String> {
+    let (cmd, max) = (control.opcode(), control.max());
     // Reports may have trailing HID padding. Sequence and check bytes are
     // firmware-owned, not fixed zeros. Length locates the terminator.
     if data.len() < 9
@@ -57,7 +79,7 @@ pub fn parse(control: &str, data: &[u8]) -> Result<u8, String> {
         || data[8] != 0xee
         || data[6] > max
     {
-        return Err(format!("Invalid JA11 {control} response"));
+        return Err(format!("Invalid JA11 {control:?} response"));
     }
     Ok(data[6])
 }

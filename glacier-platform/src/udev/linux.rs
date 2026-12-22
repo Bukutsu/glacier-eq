@@ -215,7 +215,7 @@ pub fn uninstall() -> Result<(), String> {
         && !Path::new(DEST_PATH).exists()
         && !Path::new(LEGACY_PATH).exists()
     {
-        return Err("PACKAGE_MANAGED".into());
+        return Err("The rule belongs to a system package; remove that instead.".into());
     }
     if find_pkexec().is_none() {
         return Err(pkexec_missing_error());

@@ -11,11 +11,11 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use super::families::cayin::Ru3Control;
-use super::families::dawn_pro::{self, DawnProIo};
 use super::families::walkplay;
 use super::session::DeviceIo;
 use super::{Controls, DeviceProfile, EqProtocol, Packet};
 use crate::eq::{Filter, PEQData};
+use crate::error::DeviceError;
 
 const FIIO_READ: [u8; 2] = [0xBB, 0x0B];
 const FIIO_WRITE: [u8; 2] = [0xAA, 0x0A];
@@ -75,10 +75,15 @@ impl Emulator {
     }
 
     fn load_banks(&mut self, protocol: &dyn EqProtocol, eq: &PEQData) -> Result<(), String> {
-        let banks = protocol.user_eq_slots();
-        for bank in banks.iter().copied().map(Some).chain([None]) {
-            if bank.is_none() && !banks.is_empty() {
-                break;
+        // JA11-style DACs select their only bank inside the band packets.
+        let banks: Vec<Option<u8>> =
+            match (protocol.user_eq_slots(), protocol.write_target_preset()) {
+                ([], only) => vec![only],
+                (banks, _) => banks.iter().copied().map(Some).collect(),
+            };
+        for bank in banks.iter().rev() {
+            if let Some(bank) = bank {
+                self.ram.insert(vec![FIIO_PRESET], vec![*bank]);
             }
             let mut packets = Vec::new();
             for (index, filter) in eq.filters.iter().enumerate() {
@@ -92,20 +97,22 @@ impl Emulator {
             packets.extend(protocol.write_global_gain_packets(eq.global_gain));
             for packet in packets {
                 self.store(&packet.payload);
-                // The protocol selects its default bank; keep filling this one.
-                if let Some(bank) = bank {
-                    self.ram.insert(vec![FIIO_PRESET], vec![bank]);
-                }
             }
-        }
-        if let Some(first) = banks.first() {
-            self.ram.insert(vec![FIIO_PRESET], vec![*first]);
         }
         Ok(())
     }
 
     fn receive(&mut self, payload: &[u8]) {
-        if payload.starts_with(&FIIO_READ) {
+        if self.profile.controls == Some(Controls::DawnPro) {
+            let (command, value) = (payload[2], payload[3]);
+            if matches!(command, DAWN_READ_VOLUME | DAWN_READ_SETTINGS) {
+                self.ram.insert(vec![DAWN_LAST_READ], vec![command]);
+            } else {
+                self.ram.insert(vec![command], vec![value]);
+                // It has no save command: settings stick.
+                self.flash = self.ram.clone();
+            }
+        } else if payload.starts_with(&FIIO_READ) {
             if let Some(reply) = self.fiio_reply(payload[4], &payload[6..]) {
                 self.reply(reply);
             }
@@ -281,13 +288,13 @@ fn default_controls(profile: &DeviceProfile) -> Vec<Vec<u8>> {
 }
 
 impl DeviceIo for Emulator {
-    async fn write(&mut self, data: &[u8]) -> Result<(), String> {
+    async fn write(&mut self, data: &[u8]) -> Result<(), DeviceError> {
         let (_, payload) = data.split_first().ok_or("Missing HID report ID")?;
         self.receive(payload);
         Ok(())
     }
 
-    async fn read(&mut self, _timeout_ms: i32) -> Result<Vec<u8>, String> {
+    async fn read(&mut self, _timeout_ms: i32) -> Result<Vec<u8>, DeviceError> {
         Ok(self.replies.pop_front().unwrap_or_default())
     }
 
@@ -295,41 +302,12 @@ impl DeviceIo for Emulator {
         true
     }
 
-    async fn sleep_ms(&mut self, _ms: u64) {}
-}
-
-const DAWN_FILTER: u8 = 0x01;
-const DAWN_GAIN: u8 = 0x02;
-const DAWN_VOLUME: u8 = 0x04;
-const DAWN_LED: u8 = 0x06;
-const DAWN_READ_VOLUME: u8 = 0xA2;
-const DAWN_READ_SETTINGS: u8 = 0xA3;
-
-impl DawnProIo for Emulator {
-    fn write(&mut self, report: &[u8; dawn_pro::OUTPUT_LEN]) -> Result<(), String> {
-        let (command, value) = (report[3], report[4]);
-        match command {
-            DAWN_READ_VOLUME | DAWN_READ_SETTINGS => {
-                self.ram.insert(vec![0], vec![command]);
-            }
-            _ => {
-                self.ram.insert(vec![command], vec![value]);
-                // The original Dawn Pro has no save command: settings stick.
-                self.flash = self.ram.clone();
-            }
-        }
-        Ok(())
-    }
-
-    fn get_input_report(
-        &mut self,
-        report: &mut [u8; dawn_pro::INPUT_LEN],
-    ) -> Result<usize, String> {
-        let command = self.dawn_register(0);
+    async fn input_report(&mut self, _length: usize) -> Result<Vec<u8>, DeviceError> {
         let register = |command| self.dawn_register(command);
-        *report = match command {
-            DAWN_READ_VOLUME => [0, 0xA0, 0xA5, command, 0, register(DAWN_VOLUME), 0, 0, 0],
-            _ => [
+        let command = register(DAWN_LAST_READ);
+        Ok(match command {
+            DAWN_READ_VOLUME => vec![0, 0xA0, 0xA5, command, 0, register(DAWN_VOLUME), 0, 0, 0],
+            _ => vec![
                 0,
                 0xA0,
                 0xA5,
@@ -340,12 +318,19 @@ impl DawnProIo for Emulator {
                 0,
                 0,
             ],
-        };
-        Ok(report.len())
+        })
     }
 
-    fn sleep_ms(&mut self, _ms: u64) {}
+    async fn sleep_ms(&mut self, _ms: u64) {}
 }
+
+const DAWN_LAST_READ: u8 = 0x00;
+const DAWN_FILTER: u8 = 0x01;
+const DAWN_GAIN: u8 = 0x02;
+const DAWN_VOLUME: u8 = 0x04;
+const DAWN_LED: u8 = 0x06;
+const DAWN_READ_VOLUME: u8 = 0xA2;
+const DAWN_READ_SETTINGS: u8 = 0xA3;
 
 /// A gentle, recognizable curve so a simulated DAC never looks unread.
 pub fn demo_eq(bands: usize) -> PEQData {
@@ -364,7 +349,7 @@ pub fn demo_eq(bands: usize) -> PEQData {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device::dawn_pro::DawnPro;
+    use crate::device::dawn_pro::DawnChange;
     use crate::device::{block_on, DeviceSession, SUPPORTED_DEVICES};
 
     fn profile(controls: Controls) -> &'static DeviceProfile {
@@ -376,18 +361,21 @@ mod tests {
 
     #[test]
     fn dawn_pro_controls_apply_and_read_back() {
-        let mut dac = Emulator::new(profile(Controls::DawnPro), &demo_eq(0)).unwrap();
-        let mut dawn = DawnPro::new(&mut dac);
-        dawn.set_filter(3).unwrap();
-        dawn.set_gain(true).unwrap();
-        dawn.set_volume(20).unwrap();
-        dawn.set_led(2).unwrap();
-        let settings = dawn.settings().unwrap();
-        assert_eq!(
-            (settings.filter, settings.high_gain, settings.led),
-            (3, true, 2)
-        );
-        assert_eq!(dawn.volume().unwrap().step, 20);
+        let profile = profile(Controls::DawnPro);
+        let dac = Emulator::new(profile, &demo_eq(0)).unwrap();
+        let mut session = DeviceSession::from_io(dac, profile, None, 0);
+        for change in [
+            DawnChange::Filter(3),
+            DawnChange::HighGain(true),
+            DawnChange::Volume(20),
+            DawnChange::Led(2),
+        ] {
+            block_on(session.set_dawn_control(change)).unwrap();
+        }
+        let state = block_on(session.dawn_state()).unwrap();
+        assert_eq!((state.filter, state.high_gain, state.led), (3, true, 2));
+        assert_eq!(state.volume_step, 20);
+        assert!(block_on(session.set_dawn_control(DawnChange::Volume(61))).is_err());
     }
 
     #[test]

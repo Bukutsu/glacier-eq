@@ -22,3 +22,10 @@ pub struct UdevStatus {
     pub package_managed: bool,
     pub dest_path: String,
 }
+
+impl UdevStatus {
+    /// Rules that came with a system package are removed by removing it.
+    pub fn is_removable(&self) -> bool {
+        self.installed && !(self.package_managed && self.dest_path.starts_with("/usr/"))
+    }
+}

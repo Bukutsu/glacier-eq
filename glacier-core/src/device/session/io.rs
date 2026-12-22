@@ -3,8 +3,11 @@
 
 //! HID transport seam: the `DeviceIo` trait and the session's send/drain/read helpers.
 
-use super::{DeviceSession, Fault, FaultKind};
+use super::DeviceSession;
 use crate::device::Packet;
+use crate::error::{DeviceError, ErrorKind};
+use std::future::Future;
+use std::task::{Context, Poll, Waker};
 
 const INIT_DRAIN_ATTEMPTS: usize = 100;
 const WRITE_ATTEMPTS: usize = 3;
@@ -22,12 +25,30 @@ pub const HID_READ_BUFFER_BYTES: usize = 1024;
 /// vector on timeout, not an error. Transport errors fail the operation.
 #[allow(async_fn_in_trait)]
 pub trait DeviceIo {
-    async fn write(&mut self, data: &[u8]) -> Result<(), String>;
-    async fn read(&mut self, timeout_ms: i32) -> Result<Vec<u8>, String>;
+    async fn write(&mut self, data: &[u8]) -> Result<(), DeviceError>;
+    async fn read(&mut self, timeout_ms: i32) -> Result<Vec<u8>, DeviceError>;
     fn reads_include_report_id(&self) -> bool {
         false
     }
+    /// HID GET_REPORT for an unnumbered input report of `length` bytes,
+    /// report ID included. Only the original Dawn Pro needs it.
+    async fn input_report(&mut self, _length: usize) -> Result<Vec<u8>, DeviceError> {
+        Err("This connection cannot request HID input reports".into())
+    }
     async fn sleep_ms(&mut self, ms: u64);
+}
+
+/// Runs a session over a transport that blocks instead of suspending. Call it
+/// from a worker, never from a UI thread. A pending future is a programming
+/// error, so it panics rather than spin.
+pub fn block_on<T>(future: impl Future<Output = T>) -> T {
+    match std::pin::pin!(future)
+        .as_mut()
+        .poll(&mut Context::from_waker(Waker::noop()))
+    {
+        Poll::Ready(value) => value,
+        Poll::Pending => panic!("blocking session suspended: use an async executor for async I/O"),
+    }
 }
 
 impl<I: DeviceIo> DeviceSession<'_, I> {
@@ -36,7 +57,7 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
         label: &str,
         attempts: usize,
         matches: impl Fn(&[u8]) -> bool,
-    ) -> Result<Vec<u8>, Fault> {
+    ) -> Result<Vec<u8>, DeviceError> {
         self.require_open_transaction()?;
         let protocol = self.protocol();
         let mut received = 0;
@@ -44,7 +65,7 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
         let mut last_rejected = None;
         for attempt in 1..=attempts {
             let bytes = self.io.read(60).await.map_err(|error| {
-                Fault::from(format!("{label} read failed on attempt {attempt}: {error}"))
+                error.context(format!("{label} read failed on attempt {attempt}"))
             })?;
             if bytes.is_empty() {
                 continue;
@@ -82,7 +103,7 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
                 self.profile.protocol.id, attempts - received, bytes.len()
             ));
         }
-        Err(Fault::new(FaultKind::ReadTimeout, message))
+        Err(DeviceError::new(ErrorKind::ReadTimeout, message))
     }
 
     pub(crate) async fn drain(&mut self) {
@@ -95,10 +116,10 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
         }
     }
 
-    pub(crate) async fn send(&mut self, packet: &Packet) -> Result<(), String> {
+    pub(crate) async fn send(&mut self, packet: &Packet) -> Result<(), DeviceError> {
         self.require_open_transaction()?;
         let framed = packet.framed();
-        let mut last = "Write failed".to_string();
+        let mut last = DeviceError::from("Write failed");
         for _ in 0..WRITE_ATTEMPTS {
             match self.io.write(&framed).await {
                 Ok(()) => return Ok(()),

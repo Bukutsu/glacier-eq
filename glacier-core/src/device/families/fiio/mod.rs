@@ -26,8 +26,11 @@ use crate::device::timing::WriteTiming;
 use crate::eq::filter::default_freq;
 use crate::eq::{Filter, FilterType, PEQData};
 
+mod banks;
 pub mod ja11;
+mod ja11_session;
 pub mod melody;
+mod melody_session;
 mod models;
 pub mod registry;
 pub use models::{JA11, KA17, KA_SERIES, MELODY};
@@ -53,6 +56,8 @@ pub struct FiioProtocol {
     command_interval_ms: Option<u64>,
     sends_filter_count: bool,
     apply_after_write: bool,
+    /// The EQ switch (0x1A) must already be on for a write to be heard.
+    requires_eq_switch: bool,
     quirks: Quirks,
 }
 
@@ -102,14 +107,6 @@ fn matches_response(data: &[u8], command: u8, payload_len: u8) -> bool {
         && data[5] == payload_len
         // The byte before END is a device checksum (zero in requests).
         && data[terminator] == END
-}
-
-pub(crate) fn parse_eq_switch_response(data: &[u8]) -> Option<bool> {
-    matches_response(data, 0x1a, 1).then(|| data[6] != 0)
-}
-
-pub(crate) fn parse_preset_response(data: &[u8]) -> Option<u8> {
-    matches_response(data, 0x16, 1).then(|| data[6])
 }
 
 fn parse_filter_response(data: &[u8], filter_count: u8) -> Option<Filter> {
@@ -199,7 +196,7 @@ fn write_global_gain_packet(report_id: u8, global_gain: f64) -> Packet {
     )
 }
 
-pub(crate) fn preset_packet(report_id: u8, command: u8, slot: u8) -> Packet {
+fn preset_packet(report_id: u8, command: u8, slot: u8) -> Packet {
     Packet::new(
         report_id,
         vec![SET_1, SET_2, 0, 0, command, 1, slot, 0, END],
@@ -255,6 +252,10 @@ impl EqProtocol for FiioProtocol {
         // read that set_user_eq_bank already relies on. JA11 has none, so its
         // unverified select/read path stays untouched.
         (self.verify_filter_count || !self.user_slots.is_empty()).then_some(self.user_slot)
+    }
+
+    fn requires_eq_switch(&self) -> bool {
+        self.requires_eq_switch
     }
 
     fn user_eq_slots(&self) -> &'static [u8] {
@@ -354,7 +355,10 @@ impl EqProtocol for FiioProtocol {
         }
         let mut packets = Vec::new();
         if index == 0 {
-            packets.push(preset_packet(self.report_id, 0x16, self.user_slot));
+            // DACs with verified banks have theirs selected by the session.
+            if self.write_target_preset().is_none() {
+                packets.push(preset_packet(self.report_id, 0x16, self.user_slot));
+            }
             if self.sends_filter_count {
                 packets.push(preset_packet(self.report_id, 0x18, self.filter_count));
             }

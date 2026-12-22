@@ -23,19 +23,9 @@ pub fn load_cached() -> Result<Option<OnlineDatabase>, String> {
 }
 
 pub async fn download_database(progress: &DownloadProgress) -> Result<OnlineDatabase, String> {
-    let object = crate::hardware::web_hid::object()?;
-    let promise: js_sys::Promise = wasm_bindgen::JsCast::dyn_into(crate::hardware::web_hid::call(
-        &object,
-        "fetchText",
-        &[DATABASE_URL.into()],
-    )?)
-    .map_err(|_| "Database fetch did not return a promise".to_string())?;
-    let value = wasm_bindgen_futures::JsFuture::from(promise)
+    let text = glacier_platform::web::fetch_text(DATABASE_URL)
         .await
-        .map_err(|error| format!("Failed to fetch database: {error:?}"))?;
-    let text = value
-        .as_string()
-        .ok_or_else(|| "Database fetch returned non-text data".to_string())?;
+        .map_err(|error| format!("Failed to fetch database: {error}"))?;
     let bytes = text.into_bytes();
     if bytes.len() as u64 > MAX_DATABASE_BYTES {
         return Err("Online database response is too large".to_string());

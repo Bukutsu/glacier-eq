@@ -58,6 +58,8 @@ pub struct OnlineDatabase {
     order: Vec<String>,
     pub devices: Vec<OnlineDevice>,
     pub total_count: usize,
+    /// Entries left out because they were damaged.
+    pub skipped: usize,
 }
 
 fn invalid(section: &str, reason: impl AsRef<str>) -> String {
@@ -67,7 +69,24 @@ fn invalid(section: &str, reason: impl AsRef<str>) -> String {
 #[derive(Deserialize)]
 struct RawDatabase {
     meta: RawMeta,
-    curves: BTreeMap<String, RawCurve>,
+    curves: BTreeMap<String, Lenient<RawCurve>>,
+}
+
+/// One damaged entry must not cost the user the other thousands.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Lenient<T> {
+    Usable(T),
+    Unusable(serde::de::IgnoredAny),
+}
+
+impl<T> Lenient<T> {
+    fn usable(self) -> Option<T> {
+        match self {
+            Self::Usable(value) => Some(value),
+            Self::Unusable(_) => None,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -79,7 +98,7 @@ struct RawMeta {
 struct RawCurve {
     d: Vec<f64>,
     #[serde(default)]
-    p: Option<f64>,
+    p: Option<Lenient<f64>>,
 }
 
 fn validate_device_id(id: &str) -> Result<(), String> {
@@ -167,7 +186,7 @@ fn parse_curve_values(
     Ok(converted)
 }
 
-type ParsedDatabase = (Vec<f64>, Vec<(String, CurveEntry)>);
+type ParsedDatabase = (Vec<f64>, Vec<(String, CurveEntry)>, usize);
 
 fn parse_database(raw: RawDatabase) -> Result<ParsedDatabase, String> {
     let frequencies = validate_frequencies(raw.meta.frequencies)?;
@@ -177,27 +196,23 @@ fn parse_database(raw: RawDatabase) -> Result<ParsedDatabase, String> {
             format!("curves must contain between 1 and {MAX_DEVICE_COUNT} devices"),
         ));
     }
-    let mut entries = Vec::with_capacity(raw.curves.len());
-    for (id, curve) in raw.curves {
-        validate_device_id(&id)?;
-        let values = parse_curve_values(curve.d, frequencies.len(), &id)?;
-        if let Some(price) = curve.p
-            && !price.is_finite()
-        {
-            return Err(invalid(
-                "curves",
-                format!("price for {id:?} must be finite or null"),
-            ));
-        }
-        entries.push((
-            id,
-            CurveEntry {
-                values,
-                price: curve.p,
-            },
-        ));
+    let total = raw.curves.len();
+    let entries: Vec<(String, CurveEntry)> = raw
+        .curves
+        .into_iter()
+        .filter_map(|(id, curve)| {
+            let curve = curve.usable()?;
+            validate_device_id(&id).ok()?;
+            let values = parse_curve_values(curve.d, frequencies.len(), &id).ok()?;
+            let price = curve.p.and_then(Lenient::usable).filter(|p| p.is_finite());
+            Some((id, CurveEntry { values, price }))
+        })
+        .collect();
+    if entries.is_empty() {
+        return Err(invalid("curves", "no usable measurements"));
     }
-    Ok((frequencies, entries))
+    let skipped = total - entries.len();
+    Ok((frequencies, entries, skipped))
 }
 
 fn model_key(device_id: &str) -> String {
@@ -390,7 +405,7 @@ fn split_source(id: &str) -> (String, String, String) {
 
 impl OnlineDatabase {
     fn from_raw(raw: RawDatabase) -> Result<Self, String> {
-        let (frequencies, entries) = parse_database(raw)?;
+        let (frequencies, entries, skipped) = parse_database(raw)?;
         let mut curves = HashMap::with_capacity(entries.len());
         let mut order = Vec::with_capacity(entries.len());
         for (id, entry) in entries {
@@ -428,6 +443,7 @@ impl OnlineDatabase {
             order,
             devices,
             total_count,
+            skipped,
         })
     }
 
@@ -456,6 +472,7 @@ impl OnlineDatabase {
             order,
             devices,
             total_count,
+            skipped: 0,
         }
     }
 
@@ -634,6 +651,19 @@ mod tests {
         assert_eq!(quality.of, 3);
         assert!(!quality.confident);
         assert!(quality.rank <= 3);
+    }
+
+    #[test]
+    fn damaged_entries_are_skipped_and_counted() {
+        let mut value = sample_database();
+        value["curves"]["rig1::Short"] = serde_json::json!({"d": [0.0]});
+        value["curves"]["rig1::Null"] = serde_json::json!({"d": [null, 0, 0, 0, 0, 0]});
+        value["curves"]["no separator"] = value["curves"]["rig1::Other"].clone();
+        value["curves"]["rig1::Other"]["p"] = "free".into();
+        let db = OnlineDatabase::from_json_bytes(value.to_string().as_bytes()).unwrap();
+        assert_eq!((db.total_count, db.skipped), (4, 3));
+        let other = db.devices.iter().find(|d| d.id == "rig1::Other").unwrap();
+        assert_eq!(other.price, None);
     }
 
     #[test]

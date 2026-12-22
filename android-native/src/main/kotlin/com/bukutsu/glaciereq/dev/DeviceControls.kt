@@ -174,9 +174,9 @@ internal fun DeviceControlsSection(
 
     fun refreshDawn() {
         loading = true
-        usb.dawnControl(session, JSONObject().put("op", "state")) { state ->
+        usb.executeControl(session, JSONObject().put("command", "dawn_pro")) { outcome ->
             loading = false
-            dawnState = state
+            dawnState = JSONObject(outcome)
         }
     }
 
@@ -302,8 +302,10 @@ internal fun DeviceControlsSection(
                 if (state == null) {
                     Text(appString(R.string.reading_settings), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    fun set(op: String, value: Int) {
-                        usb.dawnControl(session, JSONObject().put("op", op).put("value", value)) { dawnState = it }
+                    fun set(control: String, value: Any) {
+                        val command = JSONObject().put("command", "dawn_pro")
+                            .put("change", JSONObject().put(control, value))
+                        usb.executeControl(session, command) { dawnState = JSONObject(it) }
                     }
                     AdaptiveChoice(
                         "Reconstruction filter",
@@ -313,7 +315,7 @@ internal fun DeviceControlsSection(
                     ) { set("filter", it) }
                     FilterModeVisual(listOf("FAST-LL", "FAST-PC", "Slow-LL", "Slow-PC", "NON-OS")[state.optInt("filter").coerceIn(0, 4)])
                     AdaptiveChoice("Gain", listOf("Low", "High"), if (state.optBoolean("high_gain")) 1 else 0) { index ->
-                        set("gain", index)
+                        set("high_gain", index == 1)
                     }
                     AdaptiveChoice("Indicator LED", listOf("On", "Temporarily off", "Off"), state.optInt("led")) { set("led", it) }
                     val step = state.optInt("volume_step")

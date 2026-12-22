@@ -1,0 +1,135 @@
+// Copyright (c) 2026 Bukutsu
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Everything on screen. Views own their widgets and read the models; models
+//! never know which views exist.
+
+mod actions;
+mod add_curve;
+mod banks;
+mod choose_device;
+mod controls;
+mod curves_panel;
+mod device;
+mod diagnostics;
+mod eq;
+mod filter_response;
+mod header;
+mod profiles;
+mod rename;
+mod settings;
+mod shell;
+mod tuning;
+
+pub use actions::bind_keys;
+pub use shell::Shell;
+
+use std::borrow::BorrowMut as _;
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use gpui_kit::component::{ActiveTheme, h_flex};
+use gpui_kit::*;
+
+use crate::design;
+use crate::graph::{GraphColors, GraphScene, GraphTrace};
+use crate::models::Models;
+
+pub(super) fn is_compact(width: Pixels) -> bool {
+    width < px(850.)
+}
+
+/// A list row, with a bar down its left edge when it is the current one.
+pub(super) fn selectable_row(current: bool) -> Div {
+    let mut row = h_flex()
+        .w_full()
+        .min_w(px(0.))
+        .min_h(px(52.))
+        .items_center()
+        .gap(px(8.))
+        .pr(px(4.))
+        .rounded(px(6.))
+        .relative()
+        .bg(if current {
+            design::accent()
+        } else {
+            design::card()
+        });
+    if current {
+        row = row.child(
+            div()
+                .absolute()
+                .left(px(0.))
+                .top(px(10.))
+                .bottom(px(10.))
+                .w(px(2.))
+                .rounded(px(2.))
+                .bg(design::primary()),
+        );
+    }
+    row
+}
+
+/// A smaller, passive version of the EQ graph.
+pub(super) fn static_graph(
+    models: &Models,
+    traces: Vec<GraphTrace>,
+    label: SharedString,
+    bounds: Rc<Cell<Bounds<Pixels>>>,
+    cx: &App,
+) -> impl IntoElement {
+    let editor = models.editor.read(cx);
+    let peq = editor.document().peq().clone();
+    let curve = editor.curve().to_vec();
+    let band_curves = editor.band_curves().to_vec();
+    let colors = GraphColors::from_app(cx);
+    let mono_font = cx.theme().mono_font_family.clone();
+    let canvas = canvas(
+        move |paint_bounds, _, _| bounds.set(crate::graph::plot_bounds(paint_bounds)),
+        move |paint_bounds, _, window, cx| {
+            let scene = GraphScene {
+                peq: &peq,
+                curve: &curve,
+                band_curves: &band_curves,
+                traces: &traces,
+                active_band: usize::MAX,
+                show_handles: false,
+                colors,
+                mono_font: mono_font.clone(),
+            };
+            crate::graph::paint_graph(paint_bounds, scene, window, cx);
+        },
+    )
+    .size_full();
+    div()
+        .id("static-graph")
+        .role(Role::Group)
+        .aria_label(label)
+        .w_full()
+        .h_full()
+        .relative()
+        .overflow_hidden()
+        .child(canvas)
+}
+
+/// Asks for one file. Returns None when the user cancels.
+pub(super) fn pick_file<T: 'static>(
+    prompt: SharedString,
+    cx: &mut Context<T>,
+) -> Task<Option<PathBuf>> {
+    let options = PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some(prompt),
+    };
+    let receiver = {
+        let app: &mut App = cx.borrow_mut();
+        app.prompt_for_paths(options)
+    };
+    cx.spawn(async move |_, _| match receiver.await {
+        Ok(Ok(Some(mut paths))) => paths.drain(..).next(),
+        _ => None,
+    })
+}

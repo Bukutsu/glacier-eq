@@ -140,6 +140,11 @@ pub trait EqProtocol: Sync {
     fn write_target_preset(&self) -> Option<u8> {
         None
     }
+    /// Writes are only heard while a separate on-device EQ switch is on, so
+    /// the session must check it first.
+    fn requires_eq_switch(&self) -> bool {
+        false
+    }
     /// Exact preset IDs of editable on-device EQ banks, if the protocol
     /// exposes them. Display labels are assigned by catalog order, not names.
     fn user_eq_slots(&self) -> &'static [u8] {

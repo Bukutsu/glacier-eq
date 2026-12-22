@@ -64,29 +64,6 @@ pub struct AvailableUpdate {
     pub kind: UpdateKind,
 }
 
-#[derive(Clone, Debug)]
-pub enum UpdateState {
-    Unsupported(UnsupportedReason),
-    Idle,
-    Checking,
-    UpToDate,
-    Available,
-    Downloading {
-        version: String,
-        progress: f32,
-        total_known: bool,
-    },
-    Ready {
-        version: String,
-    },
-    Restarting {
-        version: String,
-    },
-    Error {
-        message: String,
-    },
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct UpdateProgress {
     pub received: Arc<AtomicU64>,

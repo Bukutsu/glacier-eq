@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::OpenFlags;
 
-use crate::app::TraceData;
 use crate::settings::AppSettings;
 use crate::traces_persist::PersistedTraces;
+use glacier_app::traces::TraceData;
 
 const MARKER: &str = "legacy-import.complete";
 

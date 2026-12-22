@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Bukutsu
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Headless UI regression tests: run the real GlacierShell in GPUI's test
+//! Headless UI regression tests: run the real Shell in GPUI's test
 //! platform (no display, no real window, no focus theft) and assert scroll
 //! reachability and overlay placement that previously needed the GUI driver.
 //! Enabled by the test-support dev-dependency feature on gpui-kit.
@@ -17,10 +17,12 @@ use gpui_kit::{
     TestDispatcher, VisualTestContext, point, px, size,
 };
 
-use crate::app::GlacierShell;
+use glacier_core::device::Progress;
+
 use crate::draft::EditorDraft;
 use crate::settings;
 use crate::theme;
+use crate::views::Shell;
 
 fn temp_home() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("glacier-eq-headless-test-{}", std::process::id()));
@@ -36,17 +38,14 @@ fn temp_home() -> PathBuf {
     dir
 }
 
-fn open_app(
-    cx: &mut TestAppContext,
-    size: Size<Pixels>,
-) -> (VisualTestContext, Entity<GlacierShell>) {
+fn open_app(cx: &mut TestAppContext, size: Size<Pixels>) -> (VisualTestContext, Entity<Shell>) {
     let settings = settings::load();
     let theme_pref = settings.theme.clone();
-    let captured: Rc<Cell<Option<Entity<GlacierShell>>>> = Rc::new(Cell::new(None));
+    let captured: Rc<Cell<Option<Entity<Shell>>>> = Rc::new(Cell::new(None));
     let captured2 = captured.clone();
     let handle = cx.open_window(size, move |window, cx| {
         theme::apply(&theme_pref, window.appearance(), cx);
-        let view = cx.new(|cx| GlacierShell::new(window, settings, cx));
+        let view = cx.new(|cx| Shell::new(window, settings, cx));
         captured2.set(Some(view.clone()));
         gpui_kit::base::Root::new(view, window, cx)
     });
@@ -54,8 +53,18 @@ fn open_app(
     (VisualTestContext::from_window(handle.into(), cx), entity)
 }
 
-fn assert_plot_painted(vcx: &mut VisualTestContext, entity: &Entity<GlacierShell>, context: &str) {
-    let plot = vcx.update(|_, app| app.read_entity(entity, |app, _| app.graph_bounds.get()));
+fn assert_plot_painted(vcx: &mut VisualTestContext, entity: &Entity<Shell>, context: &str) {
+    let plot = vcx.update(|_, app| {
+        app.read_entity(entity, |shell, cx| {
+            if context.contains("tuning") {
+                shell.tuning_graph_bounds(cx)
+            } else if context.contains("profile") {
+                shell.profiles_graph_bounds(cx)
+            } else {
+                shell.eq_graph_bounds(cx)
+            }
+        })
+    });
     assert!(
         plot.size.width > px(2.) && plot.size.height > px(2.),
         "{context}: graph canvas should paint with positive bounds, got {plot:?}"
@@ -294,9 +303,13 @@ fn headless_inner(cx: &mut TestAppContext) {
     // With an operation in progress the 2px progress bar overlays the
     // header bottom without displacing the toolbar.
     vcx.update(|window, app| {
-        app.update_entity(&entity, |app, _| {
-            app.op_progress = Some(std::sync::Arc::new(crate::hardware::OpProgress::new()));
-            app.op_progress_text = Some(("Writing band 1/10…".to_string(), 0.1));
+        app.update_entity(&entity, |shell, cx| {
+            shell.models().dac.update(cx, |dac, _| {
+                dac.set_progress_for_test(Some(Progress::WritingBand {
+                    index: 0,
+                    total: 10,
+                }));
+            });
         });
         window.refresh();
     });
@@ -305,9 +318,11 @@ fn headless_inner(cx: &mut TestAppContext) {
         window.render_frame(app);
         let progress = window.try_find("header-progress").map(|s| s.bounds());
         let connect = window.try_find("connect-dac").map(|s| s.bounds());
-        app.update_entity(&entity, |app, _| {
-            app.op_progress = None;
-            app.op_progress_text = None;
+        app.update_entity(&entity, |shell, cx| {
+            shell
+                .models()
+                .dac
+                .update(cx, |dac, _| dac.clear_progress_for_test());
         });
         (progress, connect)
     });
@@ -369,18 +384,14 @@ fn headless_inner(cx: &mut TestAppContext) {
         "seeded measurement/target should load from traces.json"
     );
     // Deleting the selected custom target adopts the surviving active
-    // builtin and persists the reconciled state.
-    for _ in 0..3 {
-        vcx.update(|window, app| {
-            window.render_frame(app);
-            window.scroll(
-                gpui_kit::ElementId::from("curves-popup"),
-                ScrollDelta::Pixels(point(px(0.), px(-900.))),
-                app,
-            );
-        });
-        draw(&mut vcx);
-    }
+    // builtin and persists the reconciled state. The popover is taller
+    // than the 560px test window, so give it room first.
+    vcx.simulate_resize(size(px(1200.), px(800.)));
+    draw(&mut vcx);
+    vcx.update(|_, app| {
+        app.update_entity(&entity, |shell, cx| shell.scroll_curves_popup(true, cx));
+    });
+    draw(&mut vcx);
     click_label(&mut vcx, "Delete Seed Target");
     draw(&mut vcx);
     let raw_after_delete =
@@ -390,17 +401,10 @@ fn headless_inner(cx: &mut TestAppContext) {
             && raw_after_delete.contains("builtin-target:∆-harman-moa-2025"),
         "custom target removal should persist adopted fallback: {raw_after_delete}"
     );
-    for _ in 0..3 {
-        vcx.update(|window, app| {
-            window.render_frame(app);
-            window.scroll(
-                gpui_kit::ElementId::from("curves-popup"),
-                ScrollDelta::Pixels(point(px(0.), px(900.))),
-                app,
-            );
-        });
-        draw(&mut vcx);
-    }
+    vcx.update(|_, app| {
+        app.update_entity(&entity, |shell, cx| shell.scroll_curves_popup(false, cx));
+    });
+    draw(&mut vcx);
     click_label(&mut vcx, "Measurement: Seed Mic");
     draw(&mut vcx);
     let raw = std::fs::read_to_string(home.join("traces.json")).expect("read traces");
@@ -409,6 +413,8 @@ fn headless_inner(cx: &mut TestAppContext) {
         "toggling measurement visibility should persist: {raw}"
     );
     click_label(&mut vcx, "Curves");
+    draw(&mut vcx);
+    vcx.simulate_resize(size(px(1200.), px(560.)));
     draw(&mut vcx);
 
     // Profile preview canvas also needs a definite parent height.
@@ -612,7 +618,7 @@ fn headless_inner(cx: &mut TestAppContext) {
         match &opener_focus {
             Some(opener) => focused.as_ref() == Some(opener),
             None => app.read_entity(&_entity2, |app, cx| {
-                window.focused(cx).as_ref() == Some(&app.root_focus)
+                window.focused(cx).as_ref() == Some(app.root_focus())
             }),
         }
     });

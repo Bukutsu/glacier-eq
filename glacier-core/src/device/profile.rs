@@ -41,23 +41,6 @@ pub struct DacSpec {
     pub thd: Option<&'static str>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct DeviceInfo {
-    pub vendor_id: u16,
-    pub product_id: u16,
-    pub path: String,
-    pub manufacturer: Option<String>,
-    pub product_string: Option<String>,
-    pub profile_name: Option<String>,
-    pub hardware_eq: bool,
-    pub controls: Option<Controls>,
-    pub spec: Option<DacSpec>,
-    /// Exact protocol preset IDs for writable user EQ banks.
-    pub user_eq_slots: Vec<u8>,
-    #[serde(flatten)]
-    pub capabilities: EditorCapabilities,
-}
-
 /// Static identity and capability metadata for a supported USB DAC model.
 pub struct DeviceProfile {
     pub name: &'static str,

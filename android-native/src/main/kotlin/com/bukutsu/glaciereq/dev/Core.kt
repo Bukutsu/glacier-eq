@@ -170,10 +170,6 @@ internal class Core {
         vid: Int, pid: Int, product: String, io: ReportIo?, commandJson: String,
     ): String?
 
-    external fun dawn(
-        vid: Int, pid: Int, product: String, io: ReportIo?, commandJson: String,
-    ): String?
-
     external fun catalog(): String
 
     external fun response(
@@ -223,9 +219,6 @@ internal class Core {
     /** Run one typed glacier-core device command. Returns the raw outcome JSON. */
     fun execute(dac: Dac, io: ReportIo, command: JSONObject): String =
         checked(execute(dac.vid, dac.pid, dac.product, io, command.toString()))
-
-    fun dawnCommand(dac: Dac, io: ReportIo, command: JSONObject): JSONObject =
-        JSONObject(checked(dawn(dac.vid, dac.pid, dac.product, io, command.toString())))
 
     fun catalogDevices(): List<CatalogDevice> {
         val array = JSONArray(catalog())

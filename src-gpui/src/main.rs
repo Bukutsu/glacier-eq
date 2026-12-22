@@ -5,25 +5,26 @@
 //!
 //! Scope: desktop GPUI app (Linux/Windows); web and Android are separate apps.
 
-mod app;
 mod design;
 
 mod diagnostics;
 mod draft;
 mod graph;
-mod hardware;
-#[cfg(test)]
-mod headless_tests;
 mod i18n;
 // Reads the previous desktop build's webview SQLite localStorage: desktop only.
+#[cfg(test)]
+mod headless_tests;
 #[cfg(not(target_family = "wasm"))]
 mod legacy_import;
+mod models;
 mod online_db;
 mod palette;
 mod settings;
 mod theme;
 mod traces_persist;
+mod ui;
 mod updater;
+mod views;
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
@@ -129,6 +130,7 @@ fn main() {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx| {
             gpui_kit::init(cx);
+            views::bind_keys(cx);
             // Browsers expose no system fonts; register one for the web build.
             #[cfg(target_family = "wasm")]
             cx.text_system()
@@ -137,7 +139,10 @@ fn main() {
                 ))])
                 .expect("font registration");
             theme::load_theme_registry(cx);
-            let settings = settings::load();
+            #[allow(unused_mut)]
+            let mut settings = settings::load();
+            #[cfg(not(target_family = "wasm"))]
+            legacy_import::migrate(&mut settings);
 
             let agent_window = agent_window();
             let mut options = WindowOptions {
@@ -158,7 +163,7 @@ fn main() {
             gpui_kit::open_window(options, cx, move |window, cx| {
                 window.set_window_title("Glacier EQ");
                 theme::apply(&settings.theme, window.appearance(), cx);
-                cx.new(|cx| app::GlacierShell::new(window, settings, cx))
+                cx.new(|cx| views::Shell::new(window, settings, cx))
             })
             .detach_and_log_err(cx);
 

@@ -211,3 +211,106 @@ pub fn parse_target(item: &Value, seen: &mut BTreeSet<String>) -> Option<(TraceD
         damaged,
     ))
 }
+
+const TARGET_KEYWORDS: &[&str] = &[
+    "target",
+    "harman",
+    "ief",
+    "diffuse field",
+    "diffuse-field",
+    "diffuse_field",
+    "free field",
+    "free-field",
+    "free_field",
+    "house curve",
+    "house-curve",
+    "house_curve",
+    "housecurve",
+    "preference",
+    "tilt",
+    "df-neutral",
+    "df_neutral",
+    "jm-1",
+    "soundid",
+    "reference",
+    "bass boost",
+    "bass-boost",
+    "bass_boost",
+    "autoeq target",
+    "autoeq-target",
+    "autoeq_target",
+    "peqdb",
+    "endgame",
+    "hifiendgame",
+    "compensation",
+];
+
+const MEASUREMENT_KEYWORDS: &[&str] = &[
+    "measurement",
+    "meas",
+    "raw",
+    "sample",
+    "coupler",
+    "coupled",
+    "711",
+    "5128",
+    "iec",
+    "spl",
+    "sweep",
+];
+
+/// Guesses whether an imported curve is a target rather than a measurement:
+/// from the file's header, then its name, then how sparse it is.
+pub fn looks_like_target(name: &str, content: &str, point_count: usize) -> bool {
+    let header: String = content
+        .lines()
+        .take(30)
+        .filter(|line| {
+            let trimmed = line.trim_start().to_lowercase();
+            trimmed.starts_with("#")
+                || trimmed.starts_with("/")
+                || trimmed.starts_with("*")
+                || trimmed.starts_with(";")
+                || trimmed.starts_with("frequency")
+                || trimmed.starts_with("freq")
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    if TARGET_KEYWORDS.iter().any(|kw| header.contains(kw)) {
+        return true;
+    }
+    if MEASUREMENT_KEYWORDS.iter().any(|kw| header.contains(kw)) {
+        return false;
+    }
+    let lower_name = name.to_lowercase();
+    let is_target_name = TARGET_KEYWORDS.iter().any(|kw| lower_name.contains(kw));
+    let is_meas_name = MEASUREMENT_KEYWORDS
+        .iter()
+        .any(|kw| lower_name.contains(kw));
+    if is_target_name && !is_meas_name {
+        return true;
+    }
+    if is_meas_name {
+        return false;
+    }
+    (2..=45).contains(&point_count)
+}
+
+#[cfg(test)]
+mod classify_tests {
+    use super::looks_like_target;
+
+    #[test]
+    fn classifier_matches_ts_precedence() {
+        // Sparse curves default to target; measurement keywords in the
+        // filename win over target keywords; header hints win over names.
+        assert!(looks_like_target("flat", "", 3));
+        assert!(!looks_like_target("raw-target", "", 3));
+        assert!(!looks_like_target("raw", "", 100));
+        assert!(looks_like_target("target", "", 100));
+        assert!(looks_like_target("meas", "# Harman target\n", 100));
+        assert!(!looks_like_target("target", "# measurement sweep\n", 100));
+        assert!(!looks_like_target("curve", "", 100));
+    }
+}

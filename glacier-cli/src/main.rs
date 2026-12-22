@@ -2,15 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use glacier_core::autoeq::{autoeq_token, parse_autoeq_text, parse_curve_text, peq_to_autoeq};
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-use glacier_core::device::session::{DeviceCommand, DeviceOutcome};
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-use glacier_core::device::DeviceIdentity;
+use glacier_core::device::dawn_pro::{self, DawnChange};
 use glacier_core::device::{
-    capabilities::DESKTOP_DAC_CAPS, get_supported_device, normalize_peq_for_profile,
+    block_on, capabilities::DESKTOP_DAC_CAPS, get_supported_device, normalize_peq_for_profile,
+    DacFilterMode, Device, DeviceProfile, Progress,
 };
 use glacier_core::eq::iir_math::accumulate_response_values;
-use glacier_core::{PEQData, SUPPORTED_DEVICES};
+use glacier_core::{DeviceError, PEQData, SUPPORTED_DEVICES};
+use glacier_platform::dac::{self, Session};
 use std::io::Read;
 use std::process::ExitCode;
 
@@ -27,9 +26,9 @@ Usage:
   glacier-eq-cli response [FILE|-] [SAMPLE_RATE]
   glacier-eq-cli hardware list
   glacier-eq-cli hardware pull [--device PATH|VID:PID]
-  glacier-eq-cli hardware push FILE [--device SELECTOR] --yes
+  glacier-eq-cli hardware push FILE [--bank N] [--device SELECTOR] --yes
   glacier-eq-cli hardware apply FILE [--device SELECTOR] --yes
-  glacier-eq-cli hardware live FILE... [--device SELECTOR] --yes
+  glacier-eq-cli hardware live FILE... [--bank N] [--device SELECTOR] --yes
   glacier-eq-cli hardware raw --device SELECTOR --report-id HEX --data HEX [--read-ms N] [--count N] [--delay-ms N] --yes
   glacier-eq-cli autoeq MEASUREMENT TARGET [--bands N] [--steps N]
       [--smooth none|ie|oe] [--sample-rate HZ] [--device VID:PID]
@@ -40,9 +39,12 @@ Usage:
   glacier-eq-cli controls status [--device SELECTOR]
   glacier-eq-cli controls filter MODE|amp h|ab|gain low|high [--device SELECTOR] --yes
   glacier-eq-cli controls balance -15..15|mic -15..15 [--device SELECTOR] --yes
-  glacier-eq-cli controls reset eq|controls|factory [--device SELECTOR] --yes
+  glacier-eq-cli controls reset eq [--bank N] [--device SELECTOR] --yes
+  glacier-eq-cli controls reset controls|factory [--device SELECTOR] --yes
 
-FILE defaults to stdin only for inspect/normalize/response. Mutations require --yes.
+FILE may be - for stdin, the default for inspect/normalize/response. Mutations
+require --yes. --bank picks a user EQ bank, counted from 1, on DACs that have them;
+Melody models need it.
 If --device is omitted, exactly one supported HID device must be attached.
 Set GLACIER_TRACE=1 to print every HID report with a timestamp to stderr.
 The raw command writes one HID report (report ID plus payload) and prints received
@@ -77,7 +79,8 @@ enum Command {
     },
     Profile(ProfileAction),
     DawnPro {
-        action: DawnProAction,
+        /// `None` reads the state.
+        change: Option<DawnChange>,
         selector: Option<String>,
         yes: bool,
     },
@@ -92,10 +95,16 @@ enum Command {
 enum HardwareAction {
     List,
     Pull,
-    Push(String),
+    Push {
+        file: String,
+        bank: Option<usize>,
+    },
     Apply(String),
     /// RAM-only writes without a backup read, in order, on one connection.
-    Live(Vec<String>),
+    Live {
+        files: Vec<String>,
+        bank: Option<usize>,
+    },
     Raw(RawSignal),
 }
 
@@ -124,23 +133,16 @@ enum ProfileAction {
 }
 
 #[derive(Debug, PartialEq)]
-enum DawnProAction {
-    Status,
-    Filter(u8),
-    Gain(bool),
-    Volume(u8),
-    Led(u8),
-}
-
-#[derive(Debug, PartialEq)]
 enum ControlAction {
     Status,
-    Filter(String),
+    Filter(DacFilterMode),
     Amp(bool),
     Gain(bool),
     Balance(i8),
     Mic(i8),
-    Reset(String),
+    ResetEq { bank: Option<usize> },
+    ResetControls,
+    FactoryReset,
 }
 
 fn main() -> ExitCode {
@@ -185,12 +187,20 @@ fn parse(args: Vec<String>) -> Result<Command, String> {
 
 fn parse_hardware(args: &[String]) -> Result<Command, String> {
     let (mut args, selector, yes) = common_device_options(args)?;
+    let bank = take_bank(&mut args)?;
     let action = match args.first().map(String::as_str) {
+        Some("push") if args.len() == 2 => HardwareAction::Push {
+            file: args.remove(1),
+            bank,
+        },
+        Some("live") if args.len() >= 2 => HardwareAction::Live {
+            files: args.split_off(1),
+            bank,
+        },
+        _ if bank.is_some() => return Err("--bank only applies to push and live".into()),
         Some("list") if args.len() == 1 && selector.is_none() => HardwareAction::List,
         Some("pull") if args.len() == 1 => HardwareAction::Pull,
-        Some("push") if args.len() == 2 => HardwareAction::Push(args.remove(1)),
         Some("apply") if args.len() == 2 => HardwareAction::Apply(args.remove(1)),
-        Some("live") if args.len() >= 2 => HardwareAction::Live(args.split_off(1)),
         Some("raw") => HardwareAction::Raw(parse_raw_signal(&args[1..])?),
         _ => return Err("invalid hardware command".into()),
     };
@@ -292,38 +302,26 @@ fn parse_profile(args: &[String]) -> Result<Command, String> {
 
 fn parse_dawn_pro(args: &[String]) -> Result<Command, String> {
     let (args, selector, yes) = common_device_options(args)?;
-    let action = match args.first().map(String::as_str) {
-        Some("status") if args.len() == 1 => DawnProAction::Status,
-        Some("filter") if args.len() == 2 => {
-            let value = number::<u8>(&args[1], "filter")?;
-            if value > 4 {
-                return Err("Dawn Pro filter must be 0..4".into());
-            }
-            DawnProAction::Filter(value)
-        }
-        Some("gain") if args.len() == 2 => DawnProAction::Gain(match args[1].as_str() {
-            "low" => false,
-            "high" => true,
-            _ => return Err("Dawn Pro gain must be low or high".into()),
-        }),
-        Some("volume") if args.len() == 2 => {
-            let value = number::<u8>(&args[1], "volume step")?;
-            if value > 60 {
-                return Err("Dawn Pro volume step must be 0..60".into());
-            }
-            DawnProAction::Volume(value)
-        }
-        Some("led") if args.len() == 2 => {
-            let value = number::<u8>(&args[1], "LED mode")?;
-            if value > 2 {
-                return Err("Dawn Pro LED mode must be 0..2".into());
-            }
-            DawnProAction::Led(value)
-        }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let bounded = |value: &str, label: &str, max: u8| {
+        number::<u8>(value, label).and_then(|value| {
+            (value <= max)
+                .then_some(value)
+                .ok_or_else(|| format!("Dawn Pro {label} must be 0..{max}"))
+        })
+    };
+    let change = match args[..] {
+        ["status"] => None,
+        ["filter", value] => Some(DawnChange::Filter(bounded(value, "filter", 4)?)),
+        ["volume", value] => Some(DawnChange::Volume(bounded(value, "volume step", 60)?)),
+        ["led", value] => Some(DawnChange::Led(bounded(value, "LED mode", 2)?)),
+        ["gain", "low"] => Some(DawnChange::HighGain(false)),
+        ["gain", "high"] => Some(DawnChange::HighGain(true)),
+        ["gain", _] => return Err("Dawn Pro gain must be low or high".into()),
         _ => return Err("invalid dawn-pro command".into()),
     };
     Ok(Command::DawnPro {
-        action,
+        change,
         selector,
         yes,
     })
@@ -331,9 +329,15 @@ fn parse_dawn_pro(args: &[String]) -> Result<Command, String> {
 
 fn parse_controls(args: &[String]) -> Result<Command, String> {
     let (mut args, selector, yes) = common_device_options(args)?;
+    let bank = take_bank(&mut args)?;
     let action = match args.first().map(String::as_str) {
+        Some("reset") if args.len() == 2 && args[1] == "eq" => ControlAction::ResetEq { bank },
+        _ if bank.is_some() => return Err("--bank only applies to reset eq".into()),
         Some("status") if args.len() == 1 => ControlAction::Status,
-        Some("filter") if args.len() == 2 => ControlAction::Filter(args.remove(1)),
+        Some("filter") if args.len() == 2 => ControlAction::Filter(
+            DacFilterMode::from_name(&args[1])
+                .ok_or("filter must be FAST-LL, FAST-PC, Slow-LL, Slow-PC or NON-OS")?,
+        ),
         Some("amp") if args.len() == 2 => ControlAction::Amp(match args[1].as_str() {
             "h" | "class-h" => false,
             "ab" | "class-ab" => true,
@@ -346,11 +350,8 @@ fn parse_controls(args: &[String]) -> Result<Command, String> {
         }),
         Some("balance") if args.len() == 2 => ControlAction::Balance(number(&args[1], "balance")?),
         Some("mic") if args.len() == 2 => ControlAction::Mic(number(&args[1], "mic")?),
-        Some("reset")
-            if args.len() == 2 && matches!(args[1].as_str(), "eq" | "controls" | "factory") =>
-        {
-            ControlAction::Reset(args.remove(1))
-        }
+        Some("reset") if args.len() == 2 && args[1] == "controls" => ControlAction::ResetControls,
+        Some("reset") if args.len() == 2 && args[1] == "factory" => ControlAction::FactoryReset,
         _ => return Err("invalid controls command".into()),
     };
     Ok(Command::Controls {
@@ -365,6 +366,16 @@ fn common_device_options(args: &[String]) -> Result<(Vec<String>, Option<String>
     let selector = take_option(&mut args, "--device")?;
     let yes = take_flag(&mut args, "--yes");
     Ok((args, selector, yes))
+}
+
+/// A user EQ bank, counted from 1.
+fn take_bank(args: &mut Vec<String>) -> Result<Option<usize>, String> {
+    take_option(args, "--bank")?
+        .map(|value| match integer(&value, "bank")? {
+            0 => Err("banks are counted from 1".into()),
+            bank => Ok(bank),
+        })
+        .transpose()
 }
 
 fn take_option(args: &mut Vec<String>, name: &str) -> Result<Option<String>, String> {
@@ -501,8 +512,8 @@ fn execute(command: Command) -> Result<String, String> {
             action, selector, ..
         } => execute_controls(action, selector.as_deref()),
         Command::DawnPro {
-            action, selector, ..
-        } => execute_dawn_pro(action, selector.as_deref()),
+            change, selector, ..
+        } => execute_dawn_pro(change, selector.as_deref()),
     }
 }
 
@@ -511,14 +522,14 @@ fn require_confirmation(command: &Command) -> Result<(), String> {
         Command::Hardware { action, yes, .. } => {
             !matches!(
                 action,
-                HardwareAction::Push(_)
+                HardwareAction::Push { .. }
                     | HardwareAction::Apply(_)
-                    | HardwareAction::Live(_)
+                    | HardwareAction::Live { .. }
                     | HardwareAction::Raw(_)
             ) || *yes
         }
         Command::Controls { action, yes, .. } => matches!(action, ControlAction::Status) || *yes,
-        Command::DawnPro { action, yes, .. } => matches!(action, DawnProAction::Status) || *yes,
+        Command::DawnPro { change, yes, .. } => change.is_none() || *yes,
         Command::Profile(ProfileAction::Delete { yes, .. }) => *yes,
         _ => true,
     };
@@ -763,61 +774,21 @@ fn execute_profile(action: ProfileAction) -> Result<String, String> {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-fn ensure_complete_hid_write(expected: usize, actual: usize) -> Result<(), String> {
-    // Windows pads short payloads to the device's output report length and
-    // reports the padded length. Only a result shorter than our payload is a
-    // partial write.
-    if actual >= expected {
-        Ok(())
-    } else {
-        Err(format!(
-            "Short HID write: expected at least {expected} bytes, actual {actual}"
-        ))
-    }
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-struct FoundDevice {
-    path: std::ffi::CString,
-    display_path: String,
-    vendor: u16,
-    product: u16,
-    name: String,
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-fn found_devices() -> Result<Vec<FoundDevice>, String> {
-    Ok(glacier_platform::hid::scan()?
-        .into_iter()
-        .map(|found| FoundDevice {
-            path: std::ffi::CString::new(found.path.clone()).unwrap_or_default(),
-            display_path: found.path,
-            vendor: found.profile.vendor_id,
-            product: found.profile.product_id.unwrap_or(0),
-            name: found.profile_name,
-        })
-        .collect())
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-fn select_device<'a>(
-    devices: &'a [FoundDevice],
-    selector: Option<&str>,
-) -> Result<&'a FoundDevice, String> {
+fn select_device<'a>(devices: &'a [Device], selector: Option<&str>) -> Result<&'a Device, String> {
     let matches: Vec<_> = match selector {
         None => devices.iter().collect(),
-        Some(selector) if selector.contains(':') => {
-            let (vendor, product) = parse_usb_id(selector)?;
-            devices
-                .iter()
-                .filter(|device| device.vendor == vendor && device.product == product)
-                .collect()
+        Some(selector) => {
+            let by_path: Vec<_> = devices.iter().filter(|d| d.path == selector).collect();
+            if by_path.is_empty() && selector.contains(':') {
+                let id = parse_usb_id(selector)?;
+                devices
+                    .iter()
+                    .filter(|device| (device.vendor_id, device.product_id) == id)
+                    .collect()
+            } else {
+                by_path
+            }
         }
-        Some(path) => devices
-            .iter()
-            .filter(|device| device.display_path == path)
-            .collect(),
     };
     match matches.as_slice() {
         [device] => Ok(device),
@@ -826,196 +797,128 @@ fn select_device<'a>(
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-fn with_hid_device<T>(
+/// Runs one operation on the selected DAC, with its progress on stderr.
+fn with_dac<T>(
     selector: Option<&str>,
-    operation: impl FnOnce(&FoundDevice, &hidapi::HidDevice) -> Result<T, String>,
+    operation: impl AsyncFnOnce(&mut Session<'_>, &DeviceProfile) -> Result<T, DeviceError>,
 ) -> Result<T, String> {
-    let api = hidapi::HidApi::new().map_err(|error| error.to_string())?;
-    let devices = found_devices()?;
-    let selected = select_device(&devices, selector)?;
-    let device = api.open_path(&selected.path).map_err(|error| {
-        let message = format!("failed to open {}: {error}", selected.display_path);
-        if message.to_lowercase().contains("permission denied") {
-            format!("{message}; install Glacier EQ's udev rules, reload udev, and replug the DAC")
-        } else {
-            message
-        }
-    })?;
-    // hidraw nodes can be reassigned between enumeration and open; abort
-    // rather than operate on the wrong device.
-    let opened = device
-        .get_device_info()
-        .map_err(|error| format!("opened device info unavailable: {error}"))?;
-    if opened.vendor_id() != selected.vendor || opened.product_id() != selected.product {
-        return Err(format!(
-            "device at {} changed while opening (now {:04x}:{:04x}); rescan and retry",
-            selected.display_path,
-            opened.vendor_id(),
-            opened.product_id()
-        ));
-    }
-    let reopened = glacier_core::device::get_supported_device_with_name(
-        opened.vendor_id(),
-        opened.product_id(),
-        opened.product_string(),
-    );
-    if reopened.map(|profile| profile.name) != Some(selected.name.as_str()) {
-        return Err("USB product identity changed while opening; rescan and retry".into());
-    }
-    operation(selected, &device)
+    let devices = dac::scan()?;
+    let device = select_device(&devices, selector)?;
+    eprintln!("device: {}", device.profile.name);
+    let progress = |step: Progress| eprintln!("{:>3.0}% {step}", step.fraction() * 100.0);
+    let result = block_on(dac::with_session(
+        &device.identity(),
+        &progress,
+        async |session| operation(session, device.profile).await,
+    ));
+    Ok(result?)
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-fn with_identity<T>(
-    selector: Option<&str>,
-    operation: impl FnOnce(&DeviceIdentity) -> Result<T, String>,
-) -> Result<T, String> {
-    let devices = found_devices()?;
-    let selected = select_device(&devices, selector)?;
-    eprintln!("device: {}", selected.name);
-    let identity = DeviceIdentity {
-        path: selected.display_path.clone(),
-        vendor_id: selected.vendor,
-        product_id: selected.product,
-        profile_name: selected.name.clone(),
+/// The protocol's ID for the user's bank number.
+fn bank_id(profile: &DeviceProfile, bank: Option<usize>) -> Result<Option<u8>, String> {
+    let Some(number) = bank else {
+        return Ok(None);
     };
-    operation(&identity)
+    let banks = profile.protocol.user_eq_slots();
+    match banks.get(number - 1) {
+        Some(id) => Ok(Some(*id)),
+        None if banks.is_empty() => Err(format!("{} has no EQ banks", profile.name)),
+        None => Err(format!("{} has banks 1..{}", profile.name, banks.len())),
+    }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-fn execute_command(
-    identity: &DeviceIdentity,
-    command: DeviceCommand,
-) -> Result<DeviceOutcome, String> {
-    let progress = |message: &str, percentage: f32| eprintln!("{percentage:>3.0}% {message}");
-    let hooks = glacier_platform::hid::Hooks {
-        progress: Some(&progress),
-        on_elevated_spawn: None,
-    };
-    glacier_platform::hid::execute(identity, &hooks, command)
+fn read_peq_file(path: &str) -> Result<PEQData, String> {
+    let (peq, _, warnings) = read_peq(path)?;
+    print_warnings(&warnings);
+    Ok(peq)
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 fn execute_hardware(action: HardwareAction, selector: Option<&str>) -> Result<String, String> {
-    let action = match action {
-        HardwareAction::Raw(signal) => return execute_raw_signal(signal, selector),
-        other => other,
-    };
-    if action == HardwareAction::List {
-        let mut output = String::from("path,usb_id,device\n");
-        for device in found_devices()? {
-            output.push_str(&format!(
-                "{},{:04x}:{:04x},{}\n",
-                device.display_path, device.vendor, device.product, device.name
-            ));
+    match action {
+        HardwareAction::Raw(signal) => execute_raw_signal(signal, selector),
+        HardwareAction::List => {
+            let mut output = String::from(
+                "path,usb_id,device
+",
+            );
+            for device in dac::scan()? {
+                output.push_str(&format!(
+                    "{},{:04x}:{:04x},{}
+",
+                    device.path, device.vendor_id, device.product_id, device.profile.name
+                ));
+            }
+            Ok(output)
         }
-        return Ok(output);
-    }
-    with_identity(selector, |identity| match action {
-        HardwareAction::Pull => match execute_command(identity, DeviceCommand::Pull)? {
-            DeviceOutcome::Read(read) => {
-                print_warnings(&read.warnings);
-                Ok(peq_to_autoeq(&read.peq))
-            }
-            _ => Err("Unexpected outcome from device read".into()),
-        },
-        HardwareAction::Push(file) => {
-            let (peq, _, warnings) = read_peq(&file)?;
-            for warning in warnings {
-                eprintln!("warning: {warning}");
-            }
-            match execute_command(
-                identity,
-                DeviceCommand::Push {
-                    peq,
-                    skip_verification: false,
-                    melody_slot: None,
-                    fiio_slot: None,
-                },
-            )? {
-                DeviceOutcome::Write(write) => {
-                    print_warnings(&write.warnings);
-                    Ok(String::new())
+        HardwareAction::Pull => {
+            let (peq, warnings) = with_dac(selector, async |dac, _| dac.read_eq().await)?;
+            print_warnings(&warnings);
+            Ok(peq_to_autoeq(&peq))
+        }
+        HardwareAction::Push { file, bank } => {
+            let peq = read_peq_file(&file)?;
+            let (_, warnings) = with_dac(selector, async |dac, profile| {
+                if let Some(bank) = bank_id(profile, bank)? {
+                    dac.set_write_bank(bank)?;
                 }
-                _ => Err("Unexpected outcome from device write".into()),
-            }
+                dac.persistent_push(peq).await
+            })?;
+            print_warnings(&warnings);
+            Ok(String::new())
         }
         HardwareAction::Apply(file) => {
-            let (peq, _, warnings) = read_peq(&file)?;
-            for warning in warnings {
-                eprintln!("warning: {warning}");
-            }
-            match execute_command(identity, DeviceCommand::Apply { peq })? {
-                DeviceOutcome::Write(write) => {
-                    print_warnings(&write.warnings);
-                    Ok(String::new())
-                }
-                _ => Err("Unexpected outcome from device write".into()),
-            }
+            let peq = read_peq_file(&file)?;
+            let (_, warnings) = with_dac(selector, async |dac, _| dac.apply_ram(peq).await)?;
+            print_warnings(&warnings);
+            Ok(String::new())
         }
-        HardwareAction::Live(files) => {
-            let progress =
-                |message: &str, percentage: f32| eprintln!("{percentage:>3.0}% {message}");
-            let hooks = glacier_platform::hid::Hooks {
-                progress: Some(&progress),
-                on_elevated_spawn: None,
-            };
-            glacier_platform::hid::with_session(identity, &hooks, |session, _profile| {
-                for file in &files {
-                    let (peq, _, warnings) = read_peq(file)?;
-                    for warning in warnings {
-                        eprintln!("warning: {warning}");
-                    }
-                    let (_, applied) = glacier_core::device::block_on(session.live_apply(peq))?;
-                    print_warnings(&applied);
-                }
-                Ok(String::new())
-            })
-        }
-        HardwareAction::List | HardwareAction::Raw(_) => unreachable!(),
-    })
+        HardwareAction::Live { files, bank } => with_dac(selector, async |dac, profile| {
+            if let Some(bank) = bank_id(profile, bank)? {
+                dac.set_write_bank(bank)?;
+            }
+            for file in &files {
+                let (_, warnings) = dac.live_apply(read_peq_file(file)?).await?;
+                print_warnings(&warnings);
+            }
+            Ok(String::new())
+        }),
+    }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 fn execute_raw_signal(signal: RawSignal, selector: Option<&str>) -> Result<String, String> {
-    with_hid_device(selector, |selected, device| {
-        eprintln!("device: {}", selected.name);
-        let mut frame = Vec::with_capacity(signal.data.len() + 1);
-        frame.push(signal.report_id);
-        frame.extend_from_slice(&signal.data);
-        let mut output = String::new();
+    let devices = dac::scan()?;
+    let selected = select_device(&devices, selector)?;
+    eprintln!("device: {}", selected.profile.name);
+    let (mut device, _) = dac::open(&selected.identity())?;
+    let mut frame = Vec::with_capacity(signal.data.len() + 1);
+    frame.push(signal.report_id);
+    frame.extend_from_slice(&signal.data);
+    let mut output = String::new();
 
-        for attempt in 0..signal.count {
-            let written = device.write(&frame).map_err(|error| error.to_string())?;
-            ensure_complete_hid_write(frame.len(), written)?;
-            output.push_str(&format!(
-                "sent[{}/{}]: {}\n",
-                attempt + 1,
-                signal.count,
-                format_hex(&frame)
-            ));
+    for attempt in 0..signal.count {
+        device.write(&frame)?;
+        output.push_str(&format!(
+            "sent[{}/{}]: {}\n",
+            attempt + 1,
+            signal.count,
+            format_hex(&frame)
+        ));
 
-            if signal.read_ms > 0 {
-                let mut response = [0u8; 512];
-                let length = device
-                    .read_timeout(&mut response, signal.read_ms as i32)
-                    .map_err(|error| error.to_string())?;
-                if length == 0 {
-                    output.push_str("response: timeout\n");
-                } else {
-                    output.push_str(&format!("response: {}\n", format_hex(&response[..length])));
-                }
-            }
-            if attempt + 1 < signal.count && signal.delay_ms > 0 {
-                std::thread::sleep(std::time::Duration::from_millis(signal.delay_ms));
+        if signal.read_ms > 0 {
+            let response = device.read(signal.read_ms as i32)?;
+            if response.is_empty() {
+                output.push_str("response: timeout\n");
+            } else {
+                output.push_str(&format!("response: {}\n", format_hex(&response)));
             }
         }
-        Ok(output)
-    })
+        if attempt + 1 < signal.count && signal.delay_ms > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(signal.delay_ms));
+        }
+    }
+    Ok(output)
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 fn format_hex(bytes: &[u8]) -> String {
     bytes
         .iter()
@@ -1024,114 +927,75 @@ fn format_hex(bytes: &[u8]) -> String {
         .join(" ")
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-fn execute_dawn_pro(action: DawnProAction, selector: Option<&str>) -> Result<String, String> {
-    use glacier_core::device::dawn_pro::{PRODUCT_ID, VENDOR_ID};
-    with_identity(selector.or(Some("2fc6:f06a")), |identity| {
-        if identity.vendor_id != VENDOR_ID || identity.product_id != PRODUCT_ID {
-            return Err("dawn-pro commands require the original Dawn Pro (2FC6:F06A)".into());
-        }
-        let hooks = glacier_platform::hid::Hooks::default();
-        match action {
-            DawnProAction::Status => {
-                let status = glacier_platform::hid::dawn_status(identity, &hooks)?;
-                Ok(format!(
-                    "filter,gain,led,volume_step,attenuation_code\n{},{},{},{},0x{:02X}\n",
-                    status.filter,
-                    if status.high_gain { "high" } else { "low" },
-                    status.led,
-                    status.volume_step,
-                    status.volume_raw,
-                ))
-            }
-            DawnProAction::Filter(value) => {
-                glacier_platform::hid::dawn_set(identity, &hooks, "filter", value)?;
-                Ok("applied and verified by readback\n".into())
-            }
-            DawnProAction::Gain(high) => {
-                glacier_platform::hid::dawn_set(identity, &hooks, "gain", u8::from(high))?;
-                Ok("applied and verified by readback\n".into())
-            }
-            DawnProAction::Volume(step) => {
-                glacier_platform::hid::dawn_set(identity, &hooks, "volume", step)?;
-                Ok("applied and verified by readback\n".into())
-            }
-            DawnProAction::Led(value) => {
-                glacier_platform::hid::dawn_set(identity, &hooks, "led", value)?;
-                Ok("applied and verified by readback\n".into())
-            }
-        }
-    })
+fn execute_dawn_pro(change: Option<DawnChange>, selector: Option<&str>) -> Result<String, String> {
+    let original = format!("{:04x}:{:04x}", dawn_pro::VENDOR_ID, dawn_pro::PRODUCT_ID);
+    let selector = selector.unwrap_or(&original);
+    let Some(change) = change else {
+        let state = with_dac(Some(selector), async |dac, _| dac.dawn_state().await)?;
+        return Ok(format!(
+            "filter,gain,led,volume_step,attenuation_code
+{},{},{},{},0x{:02X}
+",
+            state.filter,
+            if state.high_gain { "high" } else { "low" },
+            state.led,
+            state.volume_step,
+            state.volume_raw,
+        ));
+    };
+    with_dac(Some(selector), async |dac, _| {
+        dac.set_dawn_control(change).await
+    })?;
+    Ok("applied and verified by readback
+"
+    .into())
 }
 
-#[cfg(any(target_os = "android", target_os = "ios", target_arch = "wasm32"))]
-fn execute_dawn_pro(_: DawnProAction, _: Option<&str>) -> Result<String, String> {
-    Err("direct Dawn Pro HID is available only on desktop".into())
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 fn execute_controls(action: ControlAction, selector: Option<&str>) -> Result<String, String> {
-    with_identity(selector, |identity| match action {
-        ControlAction::Status => match execute_command(identity, DeviceCommand::UtilityStatus)? {
-            DeviceOutcome::Utility(status) => Ok(format!(
-                "supported,filter_mode,amp_mode,gain_mode,mic_db,balance\n{},{},{},{},{},{}\n",
-                status.supported,
-                status.filter_mode,
-                if status.amp_mode_class_ab { "ab" } else { "h" },
-                if status.high_gain_mode { "high" } else { "low" },
-                status.mic_volume_db,
-                status.channel_balance
-            )),
-            _ => Err("Unexpected outcome from device control".into()),
-        },
-        ControlAction::Filter(mode) => {
-            execute_command(identity, DeviceCommand::FilterMode { mode })?;
-            Ok(String::new())
+    with_dac(selector, async |dac, profile| {
+        match action {
+            ControlAction::Status => {
+                let status = dac.utility_status().await?;
+                return Ok(format!(
+                    "supported,filter_mode,amp_mode,gain_mode,mic_db,balance
+{},{},{},{},{},{}
+",
+                    status.supported,
+                    status.filter_mode.name(),
+                    if status.amp_mode_class_ab { "ab" } else { "h" },
+                    if status.high_gain_mode { "high" } else { "low" },
+                    status.mic_volume_db,
+                    status.channel_balance
+                ));
+            }
+            ControlAction::Filter(mode) => {
+                dac.set_filter_mode(mode).await?;
+            }
+            ControlAction::Amp(class_ab) => {
+                dac.set_amp_mode(class_ab).await?;
+            }
+            ControlAction::Gain(high) => {
+                dac.set_gain_mode(high).await?;
+            }
+            ControlAction::Balance(value) => {
+                dac.set_balance(value).await?;
+            }
+            ControlAction::Mic(value) => {
+                dac.set_mic_volume(value).await?;
+            }
+            ControlAction::ResetEq { bank } => {
+                if let Some(bank) = bank_id(profile, bank)? {
+                    dac.set_write_bank(bank)?;
+                }
+                dac.reset_eq().await?;
+            }
+            ControlAction::ResetControls => {
+                dac.reset_controls().await?;
+            }
+            ControlAction::FactoryReset => dac.factory_reset().await?,
         }
-        ControlAction::Amp(ab) => {
-            execute_command(identity, DeviceCommand::AmpMode { class_ab: ab })?;
-            Ok(String::new())
-        }
-        ControlAction::Gain(high) => {
-            execute_command(identity, DeviceCommand::GainMode { high })?;
-            Ok(String::new())
-        }
-        ControlAction::Balance(value) => {
-            execute_command(identity, DeviceCommand::Balance { balance: value })?;
-            Ok(String::new())
-        }
-        ControlAction::Mic(value) => {
-            execute_command(identity, DeviceCommand::MicVolume { db: value })?;
-            Ok(String::new())
-        }
-        ControlAction::Reset(kind) if kind == "eq" => {
-            execute_command(
-                identity,
-                DeviceCommand::ResetEq {
-                    melody_slot: None,
-                    fiio_slot: None,
-                },
-            )?;
-            Ok(String::new())
-        }
-        ControlAction::Reset(kind) if kind == "controls" => {
-            execute_command(identity, DeviceCommand::ResetControls)?;
-            Ok(String::new())
-        }
-        ControlAction::Reset(_) => {
-            execute_command(identity, DeviceCommand::FactoryReset)?;
-            Ok(String::new())
-        }
+        Ok(String::new())
     })
-}
-
-#[cfg(any(target_os = "android", target_os = "ios", target_arch = "wasm32"))]
-fn execute_hardware(_: HardwareAction, _: Option<&str>) -> Result<String, String> {
-    Err("direct HID is available only on desktop".into())
-}
-#[cfg(any(target_os = "android", target_os = "ios", target_arch = "wasm32"))]
-fn execute_controls(_: ControlAction, _: Option<&str>) -> Result<String, String> {
-    Err("direct HID is available only on desktop".into())
 }
 
 #[cfg(test)]
@@ -1158,7 +1022,10 @@ mod tests {
     #[test]
     fn device_options_may_appear_anywhere() {
         let expected = Ok(Command::Hardware {
-            action: HardwareAction::Push("eq.txt".into()),
+            action: HardwareAction::Push {
+                file: "eq.txt".into(),
+                bank: None,
+            },
             selector: Some("3302:43e6".into()),
             yes: true,
         });
@@ -1218,6 +1085,9 @@ mod tests {
             "hardware raw --report-id 4b --data 80 --count 0",
             "hardware raw --report-id 100 --data 80",
             "autoeq only-one.txt",
+            "hardware push eq.txt --bank 0",
+            "hardware pull --bank 1",
+            "controls filter LOUD",
             "bogus",
         ] {
             assert!(parse_line(line).is_err(), "{line}");

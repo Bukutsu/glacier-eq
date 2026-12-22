@@ -8,7 +8,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
-use crate::i18n::Translator;
+use crate::i18n::{t, tr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
@@ -276,7 +276,11 @@ pub fn iso_timestamp_now() -> String {
     iso_from_epoch(duration.as_secs() as i64, duration.subsec_millis())
 }
 
-pub fn format_report(events: &[Event], context: &ReportContext, translator: &Translator) -> String {
+fn text(key: &str, args: &[(&str, &str)]) -> String {
+    tr(key, args).to_string()
+}
+
+pub fn format_report(events: &[Event], context: &ReportContext) -> String {
     let platform = match &context.architecture {
         Some(architecture) => format!("{} ({})", context.platform, architecture),
         None => context.platform.clone(),
@@ -286,41 +290,42 @@ pub fn format_report(events: &[Event], context: &ReportContext, translator: &Tra
             Some(id) => format!("{name} ({id})"),
             None => name.clone(),
         },
-        None => translator
-            .t("editor:diagnostics.report.notConnected")
-            .to_string(),
+        None => t("editor:diagnostics.report.notConnected").to_string(),
     };
     let mut lines = vec![
-        translator.t("editor:diagnostics.report.title").to_string(),
-        translator.text(
+        t("editor:diagnostics.report.title").to_string(),
+        text(
             "editor:diagnostics.report.generated",
             &[("value", &context.generated_at)],
         ),
-        translator.text(
+        text(
             "editor:diagnostics.report.app",
             &[("value", &context.app_version)],
         ),
-        translator.text(
+        text(
             "editor:diagnostics.report.runtime",
             &[("value", &context.runtime)],
         ),
-        translator.text(
+        text(
             "editor:diagnostics.report.platform",
             &[("value", &platform)],
         ),
-        translator.text("editor:diagnostics.report.device", &[("value", &device)]),
+        text("editor:diagnostics.report.device", &[("value", &device)]),
     ];
     if let Some(protocol) = &context.protocol {
-        lines.push(translator.text("editor:diagnostics.report.protocol", &[("value", protocol)]));
+        lines.push(text(
+            "editor:diagnostics.report.protocol",
+            &[("value", protocol)],
+        ));
     }
     if let Some(transport) = &context.transport {
-        lines.push(translator.text(
+        lines.push(text(
             "editor:diagnostics.report.transport",
             &[("value", transport)],
         ));
     }
     lines.push(String::new());
-    lines.push(translator.text(
+    lines.push(text(
         "editor:diagnostics.report.events",
         &[("count", &events.len().to_string())],
     ));
@@ -375,7 +380,7 @@ mod tests {
             protocol: Some("test-protocol".to_string()),
             transport: Some("HIDAPI (direct)".to_string()),
         };
-        let report = format_report(&events, &context, &Translator::new("en"));
+        let report = format_report(&events, &context);
         assert!(report.contains("INFO"));
         assert!(report.contains("[test] hello"));
     }

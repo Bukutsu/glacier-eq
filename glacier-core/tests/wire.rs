@@ -14,7 +14,7 @@ use std::rc::Rc;
 use glacier_core::device::emulator::{demo_eq, Emulator};
 use glacier_core::device::session::DeviceCommand;
 use glacier_core::device::{block_on, DeviceIo, DeviceProfile, DeviceSession, SUPPORTED_DEVICES};
-use glacier_core::PEQData;
+use glacier_core::{DeviceError, PEQData};
 
 struct Recorder {
     dac: Emulator,
@@ -22,22 +22,22 @@ struct Recorder {
 }
 
 impl DeviceIo for Recorder {
-    async fn write(&mut self, data: &[u8]) -> Result<(), String> {
+    async fn write(&mut self, data: &[u8]) -> Result<(), DeviceError> {
         // Trailing zeros are frame padding; keep the length instead.
         let used = data
             .iter()
             .rposition(|byte| *byte != 0)
             .map_or(0, |i| i + 1);
-        let mut log = self.log.borrow_mut();
-        let _ = write!(log, "  {:>2} ", data.len());
+        let mut line = String::new();
+        let _ = write!(line, "  {:>2} ", data.len());
         for byte in &data[..used] {
-            let _ = write!(log, "{byte:02x}");
+            let _ = write!(line, "{byte:02x}");
         }
-        log.push('\n');
+        let _ = writeln!(self.log.borrow_mut(), "{line}");
         DeviceIo::write(&mut self.dac, data).await
     }
 
-    async fn read(&mut self, timeout_ms: i32) -> Result<Vec<u8>, String> {
+    async fn read(&mut self, timeout_ms: i32) -> Result<Vec<u8>, DeviceError> {
         self.dac.read(timeout_ms).await
     }
 
@@ -78,8 +78,7 @@ fn transcript(name: &str) -> String {
         let push = |skip_verification| DeviceCommand::Push {
             peq: eq(profile),
             skip_verification,
-            melody_slot: None,
-            fiio_slot: bank,
+            bank,
         };
         commands.extend([
             ("pull", DeviceCommand::Pull),
@@ -91,14 +90,14 @@ fn transcript(name: &str) -> String {
                 "live apply",
                 DeviceCommand::LiveApply {
                     peq: eq(profile),
-                    melody_slot: bank.filter(|slot| *slot >= 160),
+                    bank,
                 },
             ));
         }
         if profile.controls != Some(glacier_core::device::Controls::Melody) {
             commands.push(("apply", DeviceCommand::Apply { peq: eq(profile) }));
-            if let Some(slot) = bank {
-                commands.push(("select bank", DeviceCommand::UserEqBank { slot }));
+            if let Some(bank) = bank {
+                commands.push(("select bank", DeviceCommand::SelectBank { bank }));
             }
         }
     }
@@ -176,8 +175,7 @@ fn every_profile_round_trips_through_the_emulator() {
         let pushed = block_on(session.execute(DeviceCommand::Push {
             peq: eq(profile),
             skip_verification: false,
-            melody_slot: None,
-            fiio_slot: bank,
+            bank,
         }));
         if let Err(error) = pushed {
             panic!("{}: {error}", profile.name);

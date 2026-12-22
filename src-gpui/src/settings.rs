@@ -11,7 +11,7 @@ use serde_json::{Map as JsonMap, Value as JsonValue};
 #[cfg_attr(not(target_family = "wasm"), path = "settings/native.rs")]
 mod imp;
 
-#[cfg(test)]
+#[cfg(all(test, not(target_family = "wasm")))]
 pub use imp::settings_path;
 pub use imp::{load, save};
 

@@ -29,6 +29,7 @@ use crate::device::timing::WriteTiming;
 use crate::eq::{Filter, FilterType, PEQData};
 
 mod controls;
+mod session;
 
 pub use controls::Ru3Control;
 pub(crate) use controls::{firmware_request, parse_firmware, save_to_flash_packet};

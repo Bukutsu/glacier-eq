@@ -11,6 +11,8 @@ use super::{
 use crate::device::profile::Controls;
 use crate::device::session::{DeviceIo, DeviceSession};
 use crate::device::Packet;
+use crate::error::{DeviceError, ErrorKind};
+use serde::{Deserialize, Serialize};
 
 const UTILITY_READ_ATTEMPTS: usize = 25;
 const UTILITY_READ_RETRIES: usize = 3;
@@ -19,10 +21,53 @@ const UTILITY_READ_RETRIES: usize = 3;
 /// was dropped, one 100 ms after it landed). Nothing may be sent sooner.
 const FLASH_SETTLE_MS: u64 = 250;
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+/// Reconstruction filters, by their register value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DacFilterMode {
+    #[serde(rename = "FAST-LL")]
+    FastLowLatency = 1,
+    #[serde(rename = "FAST-PC")]
+    FastPhaseCompensated = 2,
+    #[serde(rename = "Slow-LL")]
+    SlowLowLatency = 3,
+    #[serde(rename = "Slow-PC")]
+    SlowPhaseCompensated = 4,
+    #[serde(rename = "NON-OS")]
+    NonOversampling = 5,
+}
+
+impl DacFilterMode {
+    pub const ALL: [Self; 5] = [
+        Self::FastLowLatency,
+        Self::FastPhaseCompensated,
+        Self::SlowLowLatency,
+        Self::SlowPhaseCompensated,
+        Self::NonOversampling,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::FastLowLatency => "FAST-LL",
+            Self::FastPhaseCompensated => "FAST-PC",
+            Self::SlowLowLatency => "Slow-LL",
+            Self::SlowPhaseCompensated => "Slow-PC",
+            Self::NonOversampling => "NON-OS",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.name() == name)
+    }
+
+    fn from_wire(value: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| *mode as u8 == value)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DacUtilityState {
     pub supported: bool,
-    pub filter_mode: String,
+    pub filter_mode: DacFilterMode,
     pub amp_mode_class_ab: bool,
     pub high_gain_mode: bool,
     pub mic_volume_db: i8,
@@ -37,7 +82,7 @@ impl DacUtilityState {
     fn factory() -> Self {
         Self {
             supported: true,
-            filter_mode: "FAST-LL".into(),
+            filter_mode: DacFilterMode::FastLowLatency,
             amp_mode_class_ab: true,
             high_gain_mode: false,
             mic_volume_db: 0,
@@ -50,7 +95,7 @@ impl Default for DacUtilityState {
     fn default() -> Self {
         Self {
             supported: false,
-            filter_mode: "FAST-LL".into(),
+            filter_mode: DacFilterMode::FastLowLatency,
             amp_mode_class_ab: false,
             high_gain_mode: false,
             mic_volume_db: 0,
@@ -70,7 +115,7 @@ enum UtilityField {
 }
 
 enum UtilityChange {
-    FilterMode(String),
+    FilterMode(DacFilterMode),
     AmpMode(bool),
     GainMode(bool),
     MicVolume(i8),
@@ -90,23 +135,12 @@ impl UtilityChange {
 
     fn apply_to(&self, state: &mut DacUtilityState) {
         match self {
-            Self::FilterMode(value) => state.filter_mode.clone_from(value),
+            Self::FilterMode(value) => state.filter_mode = *value,
             Self::AmpMode(value) => state.amp_mode_class_ab = *value,
             Self::GainMode(value) => state.high_gain_mode = *value,
             Self::MicVolume(value) => state.mic_volume_db = *value,
             Self::Balance(value) => state.channel_balance = *value,
         }
-    }
-}
-
-fn filter_mode_value(mode: &str) -> Result<u8, String> {
-    match mode {
-        "FAST-LL" => Ok(1),
-        "FAST-PC" => Ok(2),
-        "Slow-LL" => Ok(3),
-        "Slow-PC" => Ok(4),
-        "NON-OS" => Ok(5),
-        _ => Err("Invalid filter mode".into()),
     }
 }
 
@@ -129,14 +163,9 @@ fn utility_state_matches(
 }
 
 impl<I: DeviceIo> DeviceSession<'_, I> {
-    pub async fn firmware_version(&mut self) -> Result<Option<String>, String> {
-        match self.profile.controls {
-            Some(Controls::Walkplay) => {}
-            Some(Controls::Melody) => return self.melody_firmware().await,
-            Some(Controls::Cayin) => return self.cayin_firmware().await,
-            _ => return Ok(None),
-        }
-        let mut last_err = "Firmware version read timeout".to_string();
+    pub(crate) async fn walkplay_firmware(&mut self) -> Result<Option<String>, DeviceError> {
+        let mut last_err =
+            DeviceError::new(ErrorKind::ReadTimeout, "Firmware version read timeout");
         for attempt in 1..=UTILITY_READ_RETRIES {
             self.send(&Packet::new(
                 WalkplayProtocol::report_id(),
@@ -161,7 +190,7 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
                     return Ok((!version.is_empty()).then_some(version));
                 }
                 Err(err) => {
-                    last_err = err.into();
+                    last_err = err;
                     if attempt < UTILITY_READ_RETRIES {
                         self.drain().await;
                         self.io.sleep_ms(35).await;
@@ -172,45 +201,35 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
         Err(last_err)
     }
 
-    pub async fn utility_status(&mut self) -> Result<DacUtilityState, String> {
-        if self.profile.controls != Some(Controls::Walkplay) {
-            return Ok(DacUtilityState::default());
-        }
+    pub(crate) async fn walkplay_status(&mut self) -> Result<DacUtilityState, DeviceError> {
         self.drain().await;
         let filter = self.read_utility(CMD_FILTER_MODE).await?;
-        let filter_mode = match filter
+        let filter_mode = filter
             .get(3)
             .copied()
-            .ok_or_else(|| "Filter mode response was incomplete".to_string())?
-        {
-            1 => "FAST-LL",
-            2 => "FAST-PC",
-            3 => "Slow-LL",
-            4 => "Slow-PC",
-            5 => "NON-OS",
-            value => return Err(format!("Unknown filter mode value: {value}")),
-        }
-        .to_string();
+            .ok_or("Filter mode response was incomplete")?;
+        let filter_mode = DacFilterMode::from_wire(filter_mode)
+            .ok_or_else(|| format!("Unknown filter mode value: {filter_mode}"))?;
         let amp_mode_class_ab = self
             .read_utility(CMD_AMP_MODE)
             .await?
             .get(3)
             .copied()
-            .ok_or_else(|| "Amp mode response was incomplete".to_string())?
+            .ok_or("Amp mode response was incomplete")?
             == 1;
         let high_gain_mode = self
             .read_utility(CMD_GAIN_MODE)
             .await?
             .get(3)
             .copied()
-            .ok_or_else(|| "Gain mode response was incomplete".to_string())?
+            .ok_or("Gain mode response was incomplete")?
             == 1;
-        let mic_volume_db =
-            self.read_utility(CMD_MIC_VOLUME)
-                .await?
-                .get(4)
-                .copied()
-                .ok_or_else(|| "Mic volume response was incomplete".to_string())? as i8;
+        let mic_volume_db = self
+            .read_utility(CMD_MIC_VOLUME)
+            .await?
+            .get(4)
+            .copied()
+            .ok_or("Mic volume response was incomplete")? as i8;
         let left = decode_attenuation(self.read_balance(0).await?)?;
         let right = decode_attenuation(self.read_balance(1).await?)?;
         Ok(DacUtilityState {
@@ -227,43 +246,47 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
         })
     }
 
-    pub async fn set_filter_mode(&mut self, mode: &str) -> Result<DacUtilityState, String> {
+    pub async fn set_filter_mode(
+        &mut self,
+        mode: DacFilterMode,
+    ) -> Result<DacUtilityState, DeviceError> {
         self.require_walkplay()?;
-        filter_mode_value(mode)?;
-        self.mutate_utility(UtilityChange::FilterMode(mode.to_string()))
-            .await
+        self.mutate_utility(UtilityChange::FilterMode(mode)).await
     }
 
-    pub async fn set_amp_mode(&mut self, class_ab: bool) -> Result<DacUtilityState, String> {
+    pub async fn set_amp_mode(&mut self, class_ab: bool) -> Result<DacUtilityState, DeviceError> {
         self.require_walkplay()?;
         self.mutate_utility(UtilityChange::AmpMode(class_ab)).await
     }
 
-    pub async fn set_gain_mode(&mut self, high: bool) -> Result<DacUtilityState, String> {
+    pub async fn set_gain_mode(&mut self, high: bool) -> Result<DacUtilityState, DeviceError> {
         self.require_walkplay()?;
         self.mutate_utility(UtilityChange::GainMode(high)).await
     }
 
-    pub async fn set_mic_volume(&mut self, db: i8) -> Result<DacUtilityState, String> {
+    pub async fn set_mic_volume(&mut self, db: i8) -> Result<DacUtilityState, DeviceError> {
         self.require_walkplay()?;
         validate_control_range("Mic volume", db)?;
         self.mutate_utility(UtilityChange::MicVolume(db)).await
     }
 
-    pub async fn set_balance(&mut self, balance: i8) -> Result<DacUtilityState, String> {
+    pub async fn set_balance(&mut self, balance: i8) -> Result<DacUtilityState, DeviceError> {
         self.require_walkplay()?;
         validate_control_range("Balance", balance)?;
         self.mutate_utility(UtilityChange::Balance(balance)).await
     }
 
-    async fn mutate_utility(&mut self, change: UtilityChange) -> Result<DacUtilityState, String> {
+    async fn mutate_utility(
+        &mut self,
+        change: UtilityChange,
+    ) -> Result<DacUtilityState, DeviceError> {
         let field = change.field();
-        let previous = self.utility_status().await?;
+        let previous = self.walkplay_status().await?;
         let mut expected = previous.clone();
         change.apply_to(&mut expected);
 
         let staged = match &change {
-            UtilityChange::FilterMode(mode) => self.stage_filter_mode(mode).await,
+            UtilityChange::FilterMode(mode) => self.stage_filter_mode(*mode).await,
             UtilityChange::AmpMode(value) => {
                 self.stage(WalkplayProtocol::build_amp_mode_write_packet(*value))
                     .await
@@ -279,25 +302,26 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
             UtilityChange::Balance(value) => self.stage_balance(*value).await,
         };
         if let Err(error) = staged {
-            return Err(self.restore_utilities(&previous, &error, field).await);
+            return Err(self.restore_utilities(&previous, error, field).await);
         }
         if let Err(error) = self.commit_controls().await {
-            return Err(self.restore_utilities(&previous, &error, field).await);
+            return Err(self.restore_utilities(&previous, error, field).await);
         }
 
-        let actual = match self.utility_status().await {
+        let actual = match self.walkplay_status().await {
             Ok(actual) => actual,
-            Err(error) => return Err(self.restore_utilities(&previous, &error, field).await),
+            Err(error) => return Err(self.restore_utilities(&previous, error, field).await),
         };
         if !utility_state_matches(&expected, &actual, field) {
             let error =
-                format!("Control verification failed: expected {expected:?}, got {actual:?}");
-            return Err(self.restore_utilities(&previous, &error, field).await);
+                format!("Control verification failed: expected {expected:?}, got {actual:?}")
+                    .into();
+            return Err(self.restore_utilities(&previous, error, field).await);
         }
         Ok(actual)
     }
 
-    pub async fn reset_controls(&mut self) -> Result<DacUtilityState, String> {
+    pub(crate) async fn walkplay_reset_controls(&mut self) -> Result<DacUtilityState, DeviceError> {
         self.require_walkplay()?;
         // Every register is written first and one flash commit follows. A
         // commit between registers makes the DAC drop the next write, which
@@ -305,14 +329,14 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
         // part-way still leaves earlier registers changed, so capture what is
         // there now and put it back, the way persistent_push and apply_ram
         // roll back a failed EQ write.
-        let previous = self.utility_status().await?;
+        let previous = self.walkplay_status().await?;
         match self
             .apply_and_verify_utilities(&DacUtilityState::factory())
             .await
         {
             Ok(state) => Ok(state),
             Err(error) => Err(self
-                .restore_utilities(&previous, &error, UtilityField::All)
+                .restore_utilities(&previous, error, UtilityField::All)
                 .await),
         }
     }
@@ -322,12 +346,14 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
     async fn restore_utilities(
         &mut self,
         previous: &DacUtilityState,
-        cause: &str,
+        cause: DeviceError,
         changed: UtilityField,
-    ) -> String {
+    ) -> DeviceError {
         match self.apply_and_verify_utilities_for(previous, changed).await {
-            Ok(_) => format!("{cause}; previous settings restored"),
-            Err(restore) => format!("{cause}; restoring the previous settings failed: {restore}"),
+            Ok(_) => cause.note("previous settings restored"),
+            Err(restore) => {
+                cause.note(format!("restoring the previous settings failed: {restore}"))
+            }
         }
     }
 
@@ -336,7 +362,7 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
     async fn apply_and_verify_utilities(
         &mut self,
         state: &DacUtilityState,
-    ) -> Result<DacUtilityState, String> {
+    ) -> Result<DacUtilityState, DeviceError> {
         self.apply_and_verify_utilities_for(state, UtilityField::All)
             .await
     }
@@ -345,8 +371,8 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
         &mut self,
         state: &DacUtilityState,
         changed: UtilityField,
-    ) -> Result<DacUtilityState, String> {
-        self.stage_filter_mode(&state.filter_mode).await?;
+    ) -> Result<DacUtilityState, DeviceError> {
+        self.stage_filter_mode(state.filter_mode).await?;
         self.stage(WalkplayProtocol::build_amp_mode_write_packet(
             state.amp_mode_class_ab,
         ))
@@ -361,11 +387,11 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
         .await?;
         self.stage_balance(state.channel_balance).await?;
         self.commit_controls().await?;
-        let actual = self.utility_status().await?;
+        let actual = self.walkplay_status().await?;
         if !utility_state_matches(state, &actual, changed) {
-            return Err(format!(
-                "Control verification failed: expected {state:?}, got {actual:?}"
-            ));
+            return Err(
+                format!("Control verification failed: expected {state:?}, got {actual:?}").into(),
+            );
         }
         Ok(actual)
     }
@@ -373,7 +399,7 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
     /// The official app's RESET control step: `01 17 00` restores filter, amp
     /// mode and balance to the DAC's defaults. That command leaves gain mode
     /// and mic volume alone, so those are written too.
-    pub(crate) async fn walkplay_factory_reset_controls(&mut self) -> Result<(), String> {
+    pub(crate) async fn walkplay_factory_reset_controls(&mut self) -> Result<(), DeviceError> {
         self.require_walkplay()?;
         self.stage(WalkplayProtocol::build_restore_defaults_packet())
             .await?;
@@ -383,20 +409,24 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
             .map(|_| ())
     }
 
-    fn require_walkplay(&self) -> Result<(), String> {
+    fn require_walkplay(&self) -> Result<(), DeviceError> {
         if self.profile.controls == Some(Controls::Walkplay) {
             Ok(())
         } else {
             Err(format!(
                 "{} does not support Walkplay utility controls",
                 self.profile.name
-            ))
+            )
+            .into())
         }
     }
 
-    async fn read_utility(&mut self, cmd: u8) -> Result<Vec<u8>, String> {
+    async fn read_utility(&mut self, cmd: u8) -> Result<Vec<u8>, DeviceError> {
         let min_len = if cmd == CMD_MIC_VOLUME { 5 } else { 4 };
-        let mut last_err = format!("Utility register {cmd} read timeout");
+        let mut last_err = DeviceError::new(
+            ErrorKind::ReadTimeout,
+            format!("Utility register {cmd} read timeout"),
+        );
         for attempt in 1..=UTILITY_READ_RETRIES {
             self.send(&Packet::new(
                 WalkplayProtocol::report_id(),
@@ -411,7 +441,7 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
             {
                 Ok(data) => return Ok(data),
                 Err(err) => {
-                    last_err = err.into();
+                    last_err = err;
                     if attempt < UTILITY_READ_RETRIES {
                         self.drain().await;
                         self.io.sleep_ms(35).await;
@@ -422,8 +452,11 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
         Err(last_err)
     }
 
-    async fn read_balance(&mut self, channel: u8) -> Result<u8, String> {
-        let mut last_err = format!("Balance register {channel} read timeout");
+    async fn read_balance(&mut self, channel: u8) -> Result<u8, DeviceError> {
+        let mut last_err = DeviceError::new(
+            ErrorKind::ReadTimeout,
+            format!("Balance register {channel} read timeout"),
+        );
         for attempt in 1..=UTILITY_READ_RETRIES {
             self.send(&Packet::new(
                 WalkplayProtocol::report_id(),
@@ -441,7 +474,7 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
             {
                 Ok(data) => return Ok(data[5]),
                 Err(err) => {
-                    last_err = err.into();
+                    last_err = err;
                     if attempt < UTILITY_READ_RETRIES {
                         self.drain().await;
                         self.io.sleep_ms(35).await;
@@ -454,20 +487,19 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
 
     /// Sends one register write and waits one HID interval, like the official
     /// app. It does not commit: the caller commits after the last write.
-    async fn stage(&mut self, payload: Vec<u8>) -> Result<(), String> {
+    async fn stage(&mut self, payload: Vec<u8>) -> Result<(), DeviceError> {
         self.send(&Packet::new(WalkplayProtocol::report_id(), payload))
             .await?;
         self.io.sleep_ms(HID_INTERVAL_MS).await;
         Ok(())
     }
 
-    async fn stage_filter_mode(&mut self, mode: &str) -> Result<(), String> {
-        let value = filter_mode_value(mode)?;
-        self.stage(WalkplayProtocol::build_filter_mode_write_packet(value))
+    async fn stage_filter_mode(&mut self, mode: DacFilterMode) -> Result<(), DeviceError> {
+        self.stage(WalkplayProtocol::build_filter_mode_write_packet(mode as u8))
             .await
     }
 
-    async fn stage_balance(&mut self, balance: i8) -> Result<(), String> {
+    async fn stage_balance(&mut self, balance: i8) -> Result<(), DeviceError> {
         validate_control_range("Balance", balance)?;
         for payload in WalkplayProtocol::build_balance_write_packets(balance) {
             self.stage(payload).await?;
@@ -477,7 +509,7 @@ impl<I: DeviceIo> DeviceSession<'_, I> {
 
     /// Persists the staged writes. The DAC then ignores everything for
     /// `FLASH_SETTLE_MS`, so the next request must wait.
-    async fn commit_controls(&mut self) -> Result<(), String> {
+    async fn commit_controls(&mut self) -> Result<(), DeviceError> {
         self.send(&Packet::new(
             WalkplayProtocol::report_id(),
             vec![WRITE, CMD_FLASH_EQ, 0],

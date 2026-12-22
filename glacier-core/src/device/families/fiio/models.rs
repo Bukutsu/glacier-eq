@@ -19,6 +19,7 @@ pub(super) const JA11_EQ: FiioProtocol = FiioProtocol {
     // send 0x18 = 1 after bands and preamp, then save last.
     sends_filter_count: false,
     apply_after_write: true,
+    requires_eq_switch: false,
     quirks: Quirks {
         save_resets_device: true,
         set_report_writes: false,
@@ -43,6 +44,7 @@ pub(super) const KA_SERIES_EQ: FiioProtocol = FiioProtocol {
     command_interval_ms: None,
     sends_filter_count: true,
     apply_after_write: false,
+    requires_eq_switch: false,
     quirks: Quirks {
         save_resets_device: false,
         set_report_writes: false,
@@ -64,6 +66,7 @@ pub(super) const KA17_EQ: FiioProtocol = FiioProtocol {
     command_interval_ms: None,
     sends_filter_count: true,
     apply_after_write: false,
+    requires_eq_switch: false,
     quirks: Quirks {
         save_resets_device: false,
         set_report_writes: false,
@@ -85,6 +88,7 @@ pub(super) const MELODY_EQ: FiioProtocol = FiioProtocol {
     command_interval_ms: None,
     sends_filter_count: false,
     apply_after_write: false,
+    requires_eq_switch: false,
     quirks: Quirks {
         save_resets_device: false,
         set_report_writes: false,

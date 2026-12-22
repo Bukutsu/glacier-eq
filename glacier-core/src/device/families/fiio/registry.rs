@@ -41,10 +41,18 @@ const fn hid_with_user_slots(
         command_interval_ms: Some(interval),
         sends_filter_count: false,
         apply_after_write: false,
+        requires_eq_switch: false,
         quirks: Quirks {
             save_resets_device: false,
             set_report_writes: false,
         },
+    }
+}
+
+const fn requiring_eq_switch(protocol: FiioProtocol) -> FiioProtocol {
+    FiioProtocol {
+        requires_eq_switch: true,
+        ..protocol
     }
 }
 
@@ -55,7 +63,12 @@ pub static BTR13: Protocol = Protocol {
 
 pub static BTR15: Protocol = Protocol {
     id: "FIIO BTR15",
-    eq: Some(&hid_with_user_slots(10, 7, 1000, &[7, 8, 9])),
+    eq: Some(&requiring_eq_switch(hid_with_user_slots(
+        10,
+        7,
+        1000,
+        &[7, 8, 9],
+    ))),
 };
 
 pub static BTR17: Protocol = Protocol {
@@ -70,17 +83,17 @@ pub static BTR17: Protocol = Protocol {
 
 pub static BTR19: Protocol = Protocol {
     id: "FIIO BTR19",
-    eq: Some(&hid(10, 160, 1000)),
+    eq: Some(&requiring_eq_switch(hid(10, 160, 1000))),
 };
 
 pub static BTR25: Protocol = Protocol {
     id: "FIIO BTR25",
-    eq: Some(&hid(10, 160, 1000)),
+    eq: Some(&requiring_eq_switch(hid(10, 160, 1000))),
 };
 
 pub static QX13: Protocol = Protocol {
     id: "FIIO QX13",
-    eq: Some(&hid(10, 160, 200)),
+    eq: Some(&requiring_eq_switch(hid(10, 160, 200))),
 };
 
 pub static QX11: Protocol = Protocol {

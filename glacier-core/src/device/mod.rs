@@ -22,17 +22,17 @@ pub mod udev;
 pub use capabilities::{DeviceCapabilities, EditorCapabilities};
 pub use catalog::{get_supported_device, get_supported_device_with_name, SUPPORTED_DEVICES};
 pub use families::dawn_pro;
-pub use families::walkplay::DacUtilityState;
 pub use families::walkplay::WalkplayProtocol;
-pub use identity::DeviceIdentity;
+pub use families::walkplay::{DacFilterMode, DacUtilityState};
+pub use identity::{Device, DeviceIdentity};
 pub(crate) use normalization::validate_peq_for_capabilities;
 pub use normalization::{
     is_default_peq_for_device, normalize_peq_for_capabilities, normalize_peq_for_device,
     normalize_peq_for_profile, validate_peq,
 };
 pub use packet::Packet;
-pub use profile::{Controls, DacSpec, DeviceInfo, DeviceProfile, SupportedDeviceInfo};
+pub use profile::{Controls, DacSpec, DeviceProfile, SupportedDeviceInfo};
 pub use protocol::{EqProtocol, GainEncoding, Protocol, Quirks, UNKNOWN};
-pub use session::{block_on, BlockingDeviceIo, DeviceIo, DeviceSession, HID_READ_BUFFER_BYTES};
+pub use session::{block_on, DeviceIo, DeviceSession, Progress, HID_READ_BUFFER_BYTES};
 
 pub use timing::WriteTiming;

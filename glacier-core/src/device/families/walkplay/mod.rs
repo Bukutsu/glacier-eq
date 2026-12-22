@@ -7,7 +7,7 @@ mod controls;
 mod iir;
 mod packets;
 
-pub use controls::DacUtilityState;
+pub use controls::{DacFilterMode, DacUtilityState};
 pub use iir::compute_iir_filter;
 pub(crate) use iir::decode_q30_biquad;
 pub use packets::*;

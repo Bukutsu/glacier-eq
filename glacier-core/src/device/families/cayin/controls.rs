@@ -10,7 +10,7 @@ use super::{command, READ, WRITE};
 use crate::device::Packet;
 use serde::Deserialize;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ru3Control {
     /// 0 off, 1-7 built-in presets, 8 custom GEQ, 9 custom PEQ.
@@ -38,6 +38,21 @@ pub enum Ru3Control {
 }
 
 impl Ru3Control {
+    /// Every control, in read order.
+    pub const ALL: [Self; 11] = [
+        Self::EqMode,
+        Self::Volume,
+        Self::WorkMode,
+        Self::OutputMode,
+        Self::Gain,
+        Self::Balance,
+        Self::Filter,
+        Self::Brightness,
+        Self::AutoOff,
+        Self::Theme,
+        Self::Uac,
+    ];
+
     fn opcode(self) -> u8 {
         match self {
             Self::EqMode => 0x1A,
@@ -54,7 +69,7 @@ impl Ru3Control {
         }
     }
 
-    fn range(self) -> (i16, i16) {
+    pub fn range(self) -> (i16, i16) {
         match self {
             Self::EqMode => (0, 9),
             Self::Volume => (0, 100),

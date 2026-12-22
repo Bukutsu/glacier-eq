@@ -2194,7 +2194,6 @@ version = "0.2.0"
 dependencies = [
  "glacier-core",
  "glacier-platform",
- "hidapi",
 ]
 
 [[package]]
@@ -2212,6 +2211,7 @@ version = "0.21.0"
 dependencies = [
  "base64 0.22.1",
  "fs2",
+ "futures",
  "glacier-app",
  "glacier-core",
  "glacier-platform",
@@ -2237,9 +2237,13 @@ dependencies = [
  "fs2",
  "glacier-core",
  "hidapi",
+ "js-sys",
  "libc",
+ "log",
  "serde",
  "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
  "web-time",
 ]

@@ -54,7 +54,7 @@ fn resolve_unix_data_dir(identifier: &str) -> Result<PathBuf, String> {
     resolve_unix_data_dir_from(identifier, xdg.as_deref(), home.as_deref())
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(any(test, all(not(target_os = "windows"), not(target_family = "wasm"))))]
 fn resolve_unix_data_dir_from(
     identifier: &str,
     xdg: Option<&std::ffi::OsStr>,
