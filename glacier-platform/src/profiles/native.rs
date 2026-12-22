@@ -3,7 +3,7 @@
 
 //! Filesystem profile store: one text file per profile.
 
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -209,35 +209,8 @@ impl ProfileStore {
                 "A different profile already occupies this filesystem name: {name}"
             ));
         }
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let temporary = self.dir.join(format!(".glacier-eq-profile-{nonce}.tmp"));
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)
-            .map_err(|error| {
-                format!(
-                    "Failed to create temporary profile {}: {error}",
-                    temporary.display()
-                )
-            })?;
-        if let Err(error) = file
-            .write_all(content.as_bytes())
-            .and_then(|_| file.sync_all())
-        {
-            let _ = std::fs::remove_file(&temporary);
-            return Err(format!(
-                "Failed to write temporary profile {}: {error}",
-                temporary.display()
-            ));
-        }
-        replace_file(&temporary, &path).map_err(|error| {
-            let _ = std::fs::remove_file(&temporary);
-            format!("Failed to save profile {}: {error}", path.display())
-        })?;
+        crate::storage::atomic_write(&path, content.as_bytes())
+            .map_err(|error| format!("Failed to save profile {}: {error}", path.display()))?;
         // Collapse case-variant siblings so one identity never leaves a stale
         // shadow file behind for `list()` to show or `load()` to read. This is
         // hygiene, not correctness: `list()` already folds an identity to a
@@ -317,7 +290,7 @@ impl ProfileStore {
                 })?;
             }
         }
-        replace_file(&source, &destination)
+        crate::storage::replace_file(&source, &destination)
             .map_err(|error| format!("Failed to rename profile {}: {error}", source.display()))
     }
 
@@ -389,24 +362,6 @@ fn has_profile_extension(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
 }
 
-fn replace_file(temporary: &Path, destination: &Path) -> std::io::Result<()> {
-    // std::fs::rename replaces an existing destination on Windows
-    // (MoveFileExW with MOVEFILE_REPLACE_EXISTING), so no pre-delete is
-    // needed: deleting first would leave the destination missing if we crash
-    // before the rename.
-    std::fs::rename(temporary, destination)?;
-    // Persist the rename: without a directory fsync, power loss can silently
-    // revert the destination to its previous contents.
-    #[cfg(unix)]
-    if let Some(parent) = destination.parent()
-        && let Ok(dir) = std::fs::File::open(parent)
-    {
-        let _ = dir.sync_all();
-    }
-    Ok(())
-}
-
-/// consumers see it without extra plumbing.
 fn skip(path: &Path, reason: &str) -> Vec<String> {
     let message = format!(
         "Skipped profile {}: {reason}",

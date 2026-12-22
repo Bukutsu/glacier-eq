@@ -10,4 +10,6 @@ mod atomic;
 mod imp;
 
 pub use atomic::AtomicFile;
+#[cfg(not(target_family = "wasm"))]
+pub(crate) use atomic::replace_file;
 pub use imp::*;

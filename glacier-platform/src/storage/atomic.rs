@@ -100,18 +100,29 @@ impl AtomicFile {
         }
         #[cfg(not(unix))]
         let _ = executable;
-        fs::rename(&self.temporary, &self.destination).map_err(|error| {
+        replace_file(&self.temporary, &self.destination).map_err(|error| {
             format!("Failed to replace {}: {error}", self.destination.display())
         })?;
         self.committed = true;
-        #[cfg(unix)]
-        if let Some(parent) = self.destination.parent()
-            && let Ok(directory) = File::open(parent)
-        {
-            let _ = directory.sync_all();
-        }
         Ok(())
     }
+}
+
+pub(crate) fn replace_file(temporary: &Path, destination: &Path) -> std::io::Result<()> {
+    // std::fs::rename replaces an existing destination on Windows
+    // (MoveFileExW with MOVEFILE_REPLACE_EXISTING), so no pre-delete is
+    // needed: deleting first would leave the destination missing if we crash
+    // before the rename.
+    std::fs::rename(temporary, destination)?;
+    // Persist the rename: without a directory fsync, power loss can silently
+    // revert the destination to its previous contents.
+    #[cfg(unix)]
+    if let Some(parent) = destination.parent()
+        && let Ok(dir) = std::fs::File::open(parent)
+    {
+        let _ = dir.sync_all();
+    }
+    Ok(())
 }
 
 impl Drop for AtomicFile {
