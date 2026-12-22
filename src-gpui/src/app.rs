@@ -712,14 +712,8 @@ impl GlacierShell {
             translator.t("device:deviceView.filterSlowPhaseCompensated"),
             translator.t("device:deviceView.filterNonOversampling"),
         ];
-        let utility_filter_select = cx.new(|cx| {
-            SelectState::new(
-                utility_filter_items,
-                Some(IndexPath::default().row(0)),
-                window,
-                cx,
-            )
-        });
+        let utility_filter_select =
+            cx.new(|cx| SelectState::new(utility_filter_items, None, window, cx));
         let device_balance_slider = cx.new(|_| {
             SliderState::new()
                 .min(-15.0)
@@ -2261,6 +2255,7 @@ impl GlacierShell {
             }
             ActiveTab::Device => {
                 self.active_tab = ActiveTab::Device;
+                self.refresh_utility_controls(cx);
             }
             ActiveTab::Settings => {
                 self.active_tab = ActiveTab::Settings;

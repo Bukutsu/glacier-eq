@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 #[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
-use glacier_app::sim::SimDevice;
+use glacier_app::sim::{SimDevice, UtilityState};
 use glacier_core::device::families::cayin::Ru3Control;
 use glacier_core::device::session::{DeviceCommand, DeviceOutcome};
 
@@ -33,15 +33,6 @@ pub use glacier_app::progress::OpProgress;
 pub use glacier_core::device::DeviceIdentity;
 #[cfg(target_family = "wasm")]
 static NONCE: AtomicU8 = AtomicU8::new(0);
-
-pub struct UtilitySnapshot {
-    pub supported: bool,
-    pub filter_mode: String,
-    pub amp_mode_class_ab: bool,
-    pub high_gain_mode: bool,
-    pub mic_volume_db: i32,
-    pub channel_balance: i32,
-}
 
 pub struct PushOutcome {
     pub committed: PEQData,
@@ -108,6 +99,8 @@ pub fn scan_devices() -> Result<Vec<SimDevice>, String> {
             let mut device = SimDevice::from_profile(found.profile);
             device.path = found.path;
             device.is_dummy = false;
+            // Preview defaults are not this DAC's settings.
+            device.utility = None;
             device.manufacturer = found.manufacturer;
             device.product_string = found.product_string;
             device.profile_name = found.profile_name;
@@ -137,15 +130,14 @@ pub async fn probe(identity: &DeviceIdentity) -> Result<(), String> {
     }
 }
 
-fn to_snapshot(state: glacier_core::device::DacUtilityState) -> UtilitySnapshot {
-    UtilitySnapshot {
-        supported: state.supported,
+fn to_utility_state(state: glacier_core::device::DacUtilityState) -> Option<UtilityState> {
+    state.supported.then(|| UtilityState {
         filter_mode: state.filter_mode,
         amp_mode_class_ab: state.amp_mode_class_ab,
         high_gain_mode: state.high_gain_mode,
         mic_volume_db: i32::from(state.mic_volume_db),
         channel_balance: i32::from(state.channel_balance),
-    }
+    })
 }
 
 fn into_read(outcome: DeviceOutcome) -> Result<(PEQData, Vec<String>), String> {
@@ -166,9 +158,9 @@ fn into_write(outcome: DeviceOutcome) -> Result<PushOutcome, String> {
     }
 }
 
-fn into_utility(outcome: DeviceOutcome) -> Result<UtilitySnapshot, String> {
+fn into_utility(outcome: DeviceOutcome) -> Result<Option<UtilityState>, String> {
     match outcome {
-        DeviceOutcome::Utility(state) => Ok(to_snapshot(state)),
+        DeviceOutcome::Utility(state) => Ok(to_utility_state(state)),
         _ => Err("Unexpected outcome from device control".into()),
     }
 }
@@ -268,14 +260,14 @@ pub async fn firmware_version(identity: &DeviceIdentity) -> Result<Option<String
     into_firmware(execute(identity, None, DeviceCommand::Firmware).await?)
 }
 
-pub async fn utility_status(identity: &DeviceIdentity) -> Result<UtilitySnapshot, String> {
+pub async fn utility_status(identity: &DeviceIdentity) -> Result<Option<UtilityState>, String> {
     into_utility(execute(identity, None, DeviceCommand::UtilityStatus).await?)
 }
 
 pub async fn set_filter_mode(
     identity: &DeviceIdentity,
     mode: &str,
-) -> Result<UtilitySnapshot, String> {
+) -> Result<Option<UtilityState>, String> {
     into_utility(
         execute(
             identity,
@@ -291,25 +283,28 @@ pub async fn set_filter_mode(
 pub async fn set_amp_mode(
     identity: &DeviceIdentity,
     class_ab: bool,
-) -> Result<UtilitySnapshot, String> {
+) -> Result<Option<UtilityState>, String> {
     into_utility(execute(identity, None, DeviceCommand::AmpMode { class_ab }).await?)
 }
 
 pub async fn set_gain_mode(
     identity: &DeviceIdentity,
     high: bool,
-) -> Result<UtilitySnapshot, String> {
+) -> Result<Option<UtilityState>, String> {
     into_utility(execute(identity, None, DeviceCommand::GainMode { high }).await?)
 }
 
-pub async fn set_mic_volume(identity: &DeviceIdentity, db: i8) -> Result<UtilitySnapshot, String> {
+pub async fn set_mic_volume(
+    identity: &DeviceIdentity,
+    db: i8,
+) -> Result<Option<UtilityState>, String> {
     into_utility(execute(identity, None, DeviceCommand::MicVolume { db }).await?)
 }
 
 pub async fn set_balance(
     identity: &DeviceIdentity,
     balance: i8,
-) -> Result<UtilitySnapshot, String> {
+) -> Result<Option<UtilityState>, String> {
     into_utility(execute(identity, None, DeviceCommand::Balance { balance }).await?)
 }
 
@@ -331,7 +326,7 @@ pub async fn reset_eq(
     )
 }
 
-pub async fn reset_controls(identity: &DeviceIdentity) -> Result<UtilitySnapshot, String> {
+pub async fn reset_controls(identity: &DeviceIdentity) -> Result<Option<UtilityState>, String> {
     into_utility(execute(identity, None, DeviceCommand::ResetControls).await?)
 }
 
@@ -783,6 +778,8 @@ pub fn scan_devices() -> Result<Vec<SimDevice>, String> {
         let mut device = SimDevice::from_profile(profile);
         device.path = format!("webhid:{vendor_id:04x}:{product_id:04x}:{index}");
         device.is_dummy = false;
+        // Preview defaults are not this DAC's settings.
+        device.utility = None;
         device.product_string = product_name;
         device.profile_name = SupportedDeviceInfo::from(profile).name.to_string();
         devices.push(device);

@@ -16,7 +16,6 @@ pub const DEV_DUMMY_DEVICE_PATH: &str = "glacier-dev://dummy-dac";
 
 #[derive(Clone, Debug)]
 pub struct UtilityState {
-    pub supported: bool,
     pub filter_mode: String,
     pub amp_mode_class_ab: bool,
     pub high_gain_mode: bool,
@@ -90,7 +89,8 @@ pub struct SimDevice {
     pub response_model: EqResponseModel,
     pub peq: PEQData,
     pub saved_peq: PEQData,
-    pub utility: UtilityState,
+    /// None until read from the DAC, or when the device has no such controls.
+    pub utility: Option<UtilityState>,
     pub ja11: Ja11State,
     pub cayin: CayinState,
     pub melody: MelodyState,
@@ -201,16 +201,23 @@ pub fn normalize_to_caps(mut peq: PEQData, caps: &DeviceCapabilities) -> PEQData
     peq
 }
 
-fn initial_state(device: &SimDevice) -> (PEQData, UtilityState, Ja11State, MelodyState, DawnState) {
+fn initial_state(
+    device: &SimDevice,
+) -> (
+    PEQData,
+    Option<UtilityState>,
+    Ja11State,
+    MelodyState,
+    DawnState,
+) {
     let peq = default_peq(&device.capabilities);
-    let utility = UtilityState {
-        supported: device.controls == Some(Controls::Walkplay),
+    let utility = (device.controls == Some(Controls::Walkplay)).then(|| UtilityState {
         filter_mode: "FAST-LL".to_string(),
         amp_mode_class_ab: false,
         high_gain_mode: false,
         mic_volume_db: 0,
         channel_balance: 0,
-    };
+    });
     let ja11 = Ja11State {
         microphone: 1,
         uac: 1,
@@ -257,14 +264,7 @@ impl SimDevice {
             response_model: EqResponseModel::CanonicalQ,
             peq: PEQData::default(),
             saved_peq: PEQData::default(),
-            utility: UtilityState {
-                supported: false,
-                filter_mode: String::new(),
-                amp_mode_class_ab: false,
-                high_gain_mode: false,
-                mic_volume_db: 0,
-                channel_balance: 0,
-            },
+            utility: None,
             ja11: Ja11State {
                 microphone: 0,
                 uac: 0,
@@ -340,14 +340,7 @@ impl SimDevice {
                 .unwrap_or_default(),
             peq: PEQData::default(),
             saved_peq: PEQData::default(),
-            utility: UtilityState {
-                supported: false,
-                filter_mode: String::new(),
-                amp_mode_class_ab: false,
-                high_gain_mode: false,
-                mic_volume_db: 0,
-                channel_balance: 0,
-            },
+            utility: None,
             ja11: Ja11State {
                 microphone: 0,
                 uac: 0,
@@ -466,46 +459,42 @@ impl SimDevice {
         normalized
     }
 
+    fn utility_mut(&mut self) -> Result<&mut UtilityState, String> {
+        self.utility
+            .as_mut()
+            .ok_or_else(|| "walkplay controls required".into())
+    }
+
     pub fn set_filter_mode(&mut self, mode: &str) -> Result<(), String> {
-        if !self.utility.supported {
-            return Err("walkplay controls required".into());
-        }
+        let utility = self.utility_mut()?;
         if !["FAST-LL", "FAST-PC", "Slow-LL", "Slow-PC", "NON-OS"].contains(&mode) {
             return Err("unknown reconstruction filter".into());
         }
-        self.utility.filter_mode = mode.to_string();
+        utility.filter_mode = mode.to_string();
         Ok(())
     }
 
     pub fn set_amp_mode(&mut self, class_ab: bool) -> Result<(), String> {
-        if !self.utility.supported {
-            return Err("walkplay controls required".into());
-        }
-        self.utility.amp_mode_class_ab = class_ab;
+        let utility = self.utility_mut()?;
+        utility.amp_mode_class_ab = class_ab;
         Ok(())
     }
 
     pub fn set_output_gain(&mut self, high_gain: bool) -> Result<(), String> {
-        if !self.utility.supported {
-            return Err("walkplay controls required".into());
-        }
-        self.utility.high_gain_mode = high_gain;
+        let utility = self.utility_mut()?;
+        utility.high_gain_mode = high_gain;
         Ok(())
     }
 
     pub fn set_mic_volume(&mut self, volume_db: i32) -> Result<(), String> {
-        if !self.utility.supported {
-            return Err("walkplay controls required".into());
-        }
-        self.utility.mic_volume_db = volume_db.clamp(-15, 15);
+        let utility = self.utility_mut()?;
+        utility.mic_volume_db = volume_db.clamp(-15, 15);
         Ok(())
     }
 
     pub fn set_channel_balance(&mut self, balance: i32) -> Result<(), String> {
-        if !self.utility.supported {
-            return Err("walkplay controls required".into());
-        }
-        self.utility.channel_balance = balance.clamp(-15, 15);
+        let utility = self.utility_mut()?;
+        utility.channel_balance = balance.clamp(-15, 15);
         Ok(())
     }
 
@@ -765,8 +754,7 @@ mod tests {
         assert_eq!(device.peq.filters.iter().filter(|f| f.enabled).count(), 8);
         assert_eq!(device.peq.filters[0].filter_type, FilterType::LowShelf);
         assert_eq!(device.peq.filters[9].filter_type, FilterType::HighShelf);
-        assert!(device.utility.supported);
-        assert_eq!(device.utility.filter_mode, "FAST-LL");
+        assert_eq!(device.utility.unwrap().filter_mode, "FAST-LL");
         assert_eq!(device.melody.preset, 160);
         assert_eq!(device.dawn.volume_step, 45);
         assert_eq!(device.dawn.volume_raw, 30);
@@ -797,15 +785,17 @@ mod tests {
         device.set_output_gain(true).unwrap();
         device.set_channel_balance(-4).unwrap();
         device.set_mic_volume(5).unwrap();
-        assert_eq!(device.utility.filter_mode, "NON-OS");
-        assert!(device.utility.amp_mode_class_ab);
-        assert!(device.utility.high_gain_mode);
-        assert_eq!(device.utility.channel_balance, -4);
-        assert_eq!(device.utility.mic_volume_db, 5);
+        let utility = device.utility.clone().unwrap();
+        assert_eq!(utility.filter_mode, "NON-OS");
+        assert!(utility.amp_mode_class_ab);
+        assert!(utility.high_gain_mode);
+        assert_eq!(utility.channel_balance, -4);
+        assert_eq!(utility.mic_volume_db, 5);
         device.reset_controls();
-        assert_eq!(device.utility.filter_mode, "FAST-LL");
-        assert!(!device.utility.amp_mode_class_ab);
-        assert_eq!(device.utility.channel_balance, 0);
+        let utility = device.utility.unwrap();
+        assert_eq!(utility.filter_mode, "FAST-LL");
+        assert!(!utility.amp_mode_class_ab);
+        assert_eq!(utility.channel_balance, 0);
     }
 
     #[test]

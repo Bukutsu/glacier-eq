@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- The Device page re-reads a Walkplay DAC's settings when you open it, and no longer shows default settings for a DAC it hasn't read.
+
 ## [0.21.0] - 2026-12-20
 
 ### Added
