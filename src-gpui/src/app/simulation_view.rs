@@ -4,7 +4,7 @@
 //! Simulated DAC connection, controls and chooser UI.
 
 use super::*;
-use glacier_app::sim::{SimDevice, normalize_to_caps};
+use glacier_app::sim::{SimDevice, UtilityState, normalize_to_caps};
 use glacier_core::device::capabilities::{DESKTOP_DAC_CAPS, DeviceCapabilities};
 use glacier_core::eq::graph::{format_db, q_to_slider_range, slider_to_q_range};
 
@@ -137,7 +137,7 @@ enum RealConnectFailure {
 
 struct RealConnectData {
     raw: Option<(PEQData, Vec<String>)>,
-    utility: Result<crate::hardware::UtilitySnapshot, String>,
+    utility: Result<Option<UtilityState>, String>,
     firmware: Option<String>,
     firmware_error: bool,
 }
@@ -148,7 +148,7 @@ struct ResetEqOutcome {
 }
 
 struct FactoryResetOutcome {
-    utility: Option<crate::hardware::UtilitySnapshot>,
+    utility: Option<UtilityState>,
     read: Result<(PEQData, Vec<String>), String>,
 }
 
@@ -524,24 +524,23 @@ impl GlacierShell {
             self.t("device:deviceView.filterSlowPhaseCompensated"),
             self.t("device:deviceView.filterNonOversampling"),
         ];
-        let mode_label = self
+        let utility = self
             .selected_sim_device()
-            .map(|device| utility_filter_label(&device.utility.filter_mode, &self.translator))
-            .unwrap_or_else(|| self.t("device:deviceView.filterFastLowLatency"));
+            .and_then(|device| device.utility.clone());
+        let mode_label = utility
+            .as_ref()
+            .map(|utility| utility_filter_label(&utility.filter_mode, &self.translator));
         self.device_panel
             .utility_filter_select
             .update(cx, |select, cx| {
                 select.set_items(utility_filter_items, window, cx);
-                select.set_selected_value(&mode_label, window, cx);
+                match &mode_label {
+                    Some(label) => select.set_selected_value(label, window, cx),
+                    None => select.set_selected_index(None, window, cx),
+                }
             });
-        let (balance, mic) = self
-            .selected_sim_device()
-            .map(|device| {
-                (
-                    device.utility.channel_balance as f32,
-                    device.utility.mic_volume_db as f32,
-                )
-            })
+        let (balance, mic) = utility
+            .map(|utility| (utility.channel_balance as f32, utility.mic_volume_db as f32))
             .unwrap_or((0.0, 0.0));
         self.device_panel.balance_slider.update(cx, |slider, cx| {
             slider.set_value(balance, window, cx);
@@ -1224,7 +1223,7 @@ impl GlacierShell {
         let mut utility_warning = None;
         match data.utility {
             Ok(utility) => {
-                Self::apply_utility_from_ref(&mut self.device_panel.real_devices, index, &utility)
+                self.device_panel.real_devices[index].utility = utility;
             }
             Err(error) => {
                 crate::diagnostics::record(
@@ -1232,7 +1231,7 @@ impl GlacierShell {
                     "device",
                     format!("Failed to read controls from DAC {path}: {error}"),
                 );
-                self.device_panel.real_devices[index].utility.supported = false;
+                self.device_panel.real_devices[index].utility = None;
                 utility_warning = Some(());
             }
         }
@@ -1395,18 +1394,10 @@ impl GlacierShell {
         cx.notify();
     }
 
-    fn apply_utility_from_ref(
-        devices: &mut [SimDevice],
-        index: usize,
-        snapshot: &crate::hardware::UtilitySnapshot,
-    ) {
-        if let Some(record) = devices.get_mut(index) {
-            record.utility.supported = snapshot.supported;
-            record.utility.filter_mode = snapshot.filter_mode.clone();
-            record.utility.amp_mode_class_ab = snapshot.amp_mode_class_ab;
-            record.utility.high_gain_mode = snapshot.high_gain_mode;
-            record.utility.mic_volume_db = snapshot.mic_volume_db;
-            record.utility.channel_balance = snapshot.channel_balance;
+    /// Stores what the DAC reported; None means its settings are not known.
+    fn set_real_utility(&mut self, utility: Option<UtilityState>) {
+        if let Some(index) = self.selected_real_device_index() {
+            self.device_panel.real_devices[index].utility = utility;
         }
     }
 
@@ -1478,6 +1469,7 @@ impl GlacierShell {
         self.connection.connected = false;
         self.connection.generation = self.connection.generation.wrapping_add(1);
         self.connection.reconnecting = None;
+        self.set_real_utility(None);
         let had_confirm = self.confirm_dialog.is_some();
         if self
             .confirm_dialog
@@ -1943,17 +1935,24 @@ impl GlacierShell {
         cx.notify();
     }
 
-    pub(super) fn refresh_utility_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Reads the Walkplay controls from the DAC, hiding the old values until
+    /// it answers. A busy DAC keeps showing the values last read from it.
+    pub(super) fn refresh_utility_controls(&mut self, cx: &mut Context<Self>) {
         if self.hardware_busy || !self.connection.connected {
             return;
         }
-        let Some(identity) = self.selected_real_identity() else {
+        let Some(index) = self.selected_real_device_index() else {
             return;
         };
+        let device = &mut self.device_panel.real_devices[index];
+        if device.controls != Some(glacier_core::device::Controls::Walkplay) {
+            return;
+        }
+        device.utility = None;
+        let identity = crate::hardware::DeviceIdentity::from(&*device);
         let identity_done = identity.clone();
         let generation = self.connection.generation;
-        self.run_hardware_task(
-            window,
+        self.spawn_hardware_task(
             cx,
             move || async move { crate::hardware::utility_status(&identity).await },
             move |this, result, window, cx| {
@@ -1966,7 +1965,7 @@ impl GlacierShell {
         &mut self,
         identity: &crate::hardware::DeviceIdentity,
         generation: u64,
-        result: Result<crate::hardware::UtilitySnapshot, String>,
+        result: Result<Option<UtilityState>, String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1974,14 +1973,8 @@ impl GlacierShell {
             return;
         }
         match result {
-            Ok(snapshot) => {
-                if let Some(index) = self.selected_real_device_index() {
-                    Self::apply_utility_from_ref(
-                        &mut self.device_panel.real_devices,
-                        index,
-                        &snapshot,
-                    );
-                }
+            Ok(utility) => {
+                self.set_real_utility(utility);
                 self.sync_sim_controls(window, cx);
             }
             Err(error) => {
@@ -1992,6 +1985,7 @@ impl GlacierShell {
                     window,
                     cx,
                 );
+                self.sync_sim_controls(window, cx);
             }
         }
     }
@@ -2375,14 +2369,8 @@ impl GlacierShell {
                         return;
                     }
                     match result {
-                        Ok(snapshot) => {
-                            if let Some(index) = this.selected_real_device_index() {
-                                Self::apply_utility_from_ref(
-                                    &mut this.device_panel.real_devices,
-                                    index,
-                                    &snapshot,
-                                );
-                            }
+                        Ok(utility) => {
+                            this.set_real_utility(utility);
                             this.reload_controls_after_reset(true, cx);
                             this.sync_sim_controls(window, cx);
                             let message = this.t("device:deviceView.controlsReset");
@@ -2436,7 +2424,10 @@ impl GlacierShell {
                 cx,
                 move || async move {
                     crate::hardware::factory_reset(&identity).await?;
-                    let utility = crate::hardware::utility_status(&identity).await.ok();
+                    let utility = crate::hardware::utility_status(&identity)
+                        .await
+                        .ok()
+                        .flatten();
                     let read = crate::hardware::read_eq(&identity, None).await;
                     Ok::<FactoryResetOutcome, String>(FactoryResetOutcome { utility, read })
                 },
@@ -2446,16 +2437,8 @@ impl GlacierShell {
                     }
                     match result {
                         Ok(outcome) => {
-                            if let Some(snapshot) = outcome.utility
-                                && let Some(index) = this.selected_real_device_index()
-                            {
-                                Self::apply_utility_from_ref(
-                                    &mut this.device_panel.real_devices,
-                                    index,
-                                    &snapshot,
-                                );
-                                this.sync_sim_controls(window, cx);
-                            }
+                            this.set_real_utility(outcome.utility);
+                            this.sync_sim_controls(window, cx);
                             this.reload_controls_after_reset(true, cx);
                             match outcome.read {
                                 Ok((raw, warnings)) => {
@@ -2946,8 +2929,22 @@ impl GlacierShell {
         let Some(device) = self.selected_sim_device() else {
             return div().into_any_element();
         };
-        if !device.utility.supported {
+        let Some(utility) = &device.utility else {
             let simulated = self.is_simulated_selected();
+            if !simulated && self.hardware_busy {
+                return v_flex()
+                    .w_full()
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(design::border())
+                    .bg(design::card())
+                    .p(px(24.))
+                    .items_center()
+                    .text_size(px(TYPE_LABEL))
+                    .text_color(muted)
+                    .child(self.t("device:deviceView.readingSettingsFromTheDac"))
+                    .into_any_element();
+            }
             let mut card = v_flex()
                 .w_full()
                 .rounded(px(10.))
@@ -2990,15 +2987,14 @@ impl GlacierShell {
                         .px(px(12.))
                         .rounded(px(6.))
                         .accessibility_label(retry_label.clone())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.refresh_utility_controls(window, cx);
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.refresh_utility_controls(cx);
                         }))
                         .child(retry_label),
                 );
             }
             return card.into_any_element();
-        }
-        let utility = &device.utility;
+        };
         let filter_title = self.t("device:deviceView.reconstructionFilter");
         let filter_desc = self.t("device:deviceView.filterDescription");
         let filter_row = h_flex()

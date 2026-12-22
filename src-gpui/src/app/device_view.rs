@@ -72,6 +72,14 @@ impl GlacierShell {
             .child(body)
     }
 
+    fn select_device_section(&mut self, section: DeviceSection, cx: &mut Context<Self>) {
+        self.device_panel.section = section;
+        if section == DeviceSection::Controls {
+            self.refresh_utility_controls(cx);
+        }
+        cx.notify();
+    }
+
     fn render_device_nav_compact(&self, cx: &mut Context<Self>) -> Div {
         let sections = [
             (
@@ -107,8 +115,7 @@ impl GlacierShell {
                     .rounded(px(6.))
                     .accessibility_label(label.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.device_panel.section = section;
-                        cx.notify();
+                        this.select_device_section(section, cx);
                     }))
                     .child(
                         h_flex()
@@ -171,8 +178,7 @@ impl GlacierShell {
                     .rounded(px(6.))
                     .accessibility_label(label.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.device_panel.section = section;
-                        cx.notify();
+                        this.select_device_section(section, cx);
                     }))
                     .child(
                         h_flex()
@@ -256,15 +262,14 @@ impl GlacierShell {
             Some(glacier_core::device::Controls::DawnPro) => {
                 Some(self.t("device:deviceView.volumeGainFilterLed"))
             }
-            _ if record.utility.supported => {
-                let key = if record.utility.high_gain_mode {
+            _ => record.utility.as_ref().map(|utility| {
+                let key = if utility.high_gain_mode {
                     "device:deviceView.highGainSummary"
                 } else {
                     "device:deviceView.lowGainSummary"
                 };
-                Some(self.tr_args(key, &[("mode", &record.utility.filter_mode)]))
-            }
-            _ => None,
+                self.tr_args(key, &[("mode", &utility.filter_mode)])
+            }),
         });
         let controls_line = controls_summary.map_or_else(
             || div().into_any_element(),
@@ -776,8 +781,10 @@ impl GlacierShell {
             return div().into_any_element();
         };
         let has_eq = device.hardware_eq;
-        let has_controls = device.utility.supported
-            || device.controls == Some(glacier_core::device::Controls::Cayin);
+        let has_controls = matches!(
+            device.controls,
+            Some(glacier_core::device::Controls::Walkplay | glacier_core::device::Controls::Cayin)
+        );
         if !has_eq && !has_controls {
             return div()
                 .text_size(px(TYPE_SMALL))
