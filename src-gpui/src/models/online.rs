@@ -14,7 +14,7 @@ use crate::online_db::{self, DownloadProgress, OnlineDatabase};
 use crate::ui::Notice;
 
 pub enum Online {
-    /// Nothing is cached.
+    /// No usable database. A download can replace an unreadable cache.
     Missing,
     /// Cached on disk but not read yet.
     Cached,
@@ -61,13 +61,10 @@ impl Online {
                         Ok(Some(database)) => Self::Ready(Rc::new(database)),
                         Ok(None) => Self::Missing,
                         Err(error) => {
-                            // A cache that cannot be read is useless; the next
-                            // download starts clean.
-                            let _ = online_db::clear_cache();
                             record(
                                 Level::Warn,
                                 "storage",
-                                format!("Discarded unreadable online database cache: {error}"),
+                                format!("Could not read online database cache: {error}"),
                             );
                             cx.emit(Notice::error(tr(
                                 "library:onlineDatabase.failedToLoadOnlineSearchManifest",
@@ -84,7 +81,7 @@ impl Online {
     }
 
     pub fn download(&mut self, cx: &mut Context<Self>) {
-        if matches!(self, Self::Downloading { .. }) {
+        if !matches!(self, Self::Missing) {
             return;
         }
         let progress = DownloadProgress::new();
@@ -105,11 +102,18 @@ impl Online {
                 cx.notify();
             });
         });
+        let observed = progress.clone();
         let redraw = cx.spawn(async move |this, cx| {
+            let mut previous = None;
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(120))
                     .await;
+                let current = observed.percent();
+                if current == previous {
+                    continue;
+                }
+                previous = current;
                 if this.update(cx, |_, cx| cx.notify()).is_err() {
                     return;
                 }
@@ -151,7 +155,7 @@ impl Online {
                     "library:addTraceModal.couldNotDownloadDatabase",
                     &[("error", &error), ("err", &error)],
                 )));
-                *self = Self::new();
+                *self = Self::Missing;
             }
         }
     }

@@ -449,14 +449,21 @@ impl OnlineDatabase {
 
     #[cfg(test)]
     pub fn from_json_bytes(bytes: &[u8]) -> Result<Self, String> {
-        let raw: RawDatabase = serde_json::from_slice(bytes)
-            .map_err(|error| invalid("curves", format!("invalid JSON: {error}")))?;
-        Self::from_raw(raw)
+        Self::from_reader(bytes)
     }
 
-    pub fn from_reader<R: Read>(reader: R) -> Result<Self, String> {
-        let raw: RawDatabase = serde_json::from_reader(reader)
-            .map_err(|error| invalid("curves", format!("invalid JSON: {error}")))?;
+    pub fn from_reader(reader: impl Read) -> Result<Self, String> {
+        Self::read_bounded(reader, MAX_DATABASE_BYTES)
+    }
+
+    fn read_bounded(reader: impl Read, max: u64) -> Result<Self, String> {
+        // Probe one byte past the limit so a valid JSON prefix isn't accepted.
+        let mut reader = reader.take(max + 1);
+        let result = serde_json::from_reader(&mut reader);
+        if reader.limit() == 0 {
+            return Err(invalid("curves", format!("exceeds {max} bytes")));
+        }
+        let raw = result.map_err(|error| invalid("curves", format!("invalid JSON: {error}")))?;
         Self::from_raw(raw)
     }
 
@@ -620,6 +627,16 @@ pub fn fuzzy_match(query: &str, target: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn database_limit_includes_trailing_whitespace() {
+        let mut bytes = serde_json::to_vec(&sample_database()).unwrap();
+        let max = bytes.len() as u64;
+        OnlineDatabase::read_bounded(bytes.as_slice(), max).unwrap();
+        bytes.push(b' ');
+        let error = OnlineDatabase::read_bounded(bytes.as_slice(), max).unwrap_err();
+        assert!(error.contains("exceeds"));
+    }
 
     fn sample_database() -> Value {
         serde_json::json!({
