@@ -106,7 +106,7 @@ jobs:
           printf 'Glacier EQ updater key check\n' > "$challenge"
           cargo run --quiet --locked --features signer --manifest-path src-gpui/Cargo.toml --bin glacier-eq-update-sign -- "$challenge"
           base64 --decode "$challenge.sig" > "$signature"
-          public_key=$(grep 'const UPDATE_PUBLIC_KEY' src-gpui/src/updater.rs | cut -d'"' -f2)
+          public_key=$(grep 'const UPDATE_PUBLIC_KEY' src-gpui/src/updater/native.rs | cut -d'"' -f2)
           minisign -Vm "$challenge" -x "$signature" -P "$public_key"
 
       - name: Verify Rust workspace
@@ -384,7 +384,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          public_key=$(grep 'const UPDATE_PUBLIC_KEY' src-gpui/src/updater.rs | cut -d'"' -f2)
+          public_key=$(grep 'const UPDATE_PUBLIC_KEY' src-gpui/src/updater/native.rs | cut -d'"' -f2)
           decoded_signature=$(mktemp)
           trap 'rm -f "$decoded_signature"' EXIT
           shopt -s nullglob

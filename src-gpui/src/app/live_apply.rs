@@ -193,7 +193,7 @@ impl GlacierShell {
                 move || async move {
                     crate::hardware::live_apply(&identity, bypassed_write, melody_slot).await
                 },
-                move |this, result, window, cx| {
+                move |this, result, _window, cx| {
                     if !this.is_current_real(&identity_done, generation) {
                         return;
                     }
@@ -209,7 +209,7 @@ impl GlacierShell {
                             );
                             if this.compare.pending_end {
                                 this.compare.pending_end = false;
-                                this.end_compare(window, cx);
+                                this.end_compare(cx);
                             }
                         }
                         Err(error) => {
@@ -243,7 +243,7 @@ impl GlacierShell {
         self.enter_compare_held(playing, bypassed, was_live_active, generation, cx);
     }
 
-    pub(super) fn end_compare(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn end_compare(&mut self, cx: &mut Context<Self>) {
         let Some(held) = self.compare.held.take() else {
             // Only a hold whose start is still in flight needs a deferred
             // end; a stray release must not wedge future holds.

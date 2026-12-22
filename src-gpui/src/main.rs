@@ -52,6 +52,30 @@ fn agent_window() -> AgentWindow {
     }
 }
 
+/// On AMD-only machines, stop the Vulkan loader from mapping every installed
+/// driver. Any other GPU (or an explicit user choice) leaves it alone.
+#[cfg(target_os = "linux")]
+fn prefer_only_vulkan_driver() {
+    const RADEON: &str = "/usr/share/vulkan/icd.d/radeon_icd.x86_64.json";
+    const AMD: &str = "0x1002";
+    let user_choice = ["VK_ICD_FILENAMES", "VK_DRIVER_FILES"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some());
+    if user_choice || !std::path::Path::new(RADEON).exists() {
+        return;
+    }
+    let vendors: Vec<String> = std::fs::read_dir("/sys/class/drm")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| std::fs::read_to_string(entry.path().join("device/vendor")).ok())
+        .collect();
+    if !vendors.is_empty() && vendors.iter().all(|vendor| vendor.trim() == AMD) {
+        // SAFETY: called at process start, before any threads exist.
+        unsafe { std::env::set_var("VK_ICD_FILENAMES", RADEON) };
+    }
+}
+
 fn main() {
     // Privileged helper mode: same binary, no UI, no diagnostics file log.
     // Intercepted before anything else can write into the user data dir
@@ -65,28 +89,8 @@ fn main() {
     diagnostics::install_panic_hook();
     diagnostics::install_core_logger();
     diagnostics::enable_file_log();
-    // Avoid loading every Vulkan ICD (incl. the software stack) when an
-    // AMD GPU is present; the loader otherwise maps several driver libs.
     #[cfg(target_os = "linux")]
-    if std::env::var_os("VK_ICD_FILENAMES").is_none()
-        && std::path::Path::new("/usr/share/vulkan/icd.d/radeon_icd.x86_64.json").exists()
-        && std::fs::read_dir("/sys/class/drm")
-            .map(|entries| {
-                entries.flatten().any(|entry| {
-                    std::fs::read_to_string(entry.path().join("device/vendor"))
-                        .is_ok_and(|vendor| vendor.trim() == "0x1002")
-                })
-            })
-            .unwrap_or(false)
-    {
-        // SAFETY: process start, before any threads exist.
-        unsafe {
-            std::env::set_var(
-                "VK_ICD_FILENAMES",
-                "/usr/share/vulkan/icd.d/radeon_icd.x86_64.json",
-            );
-        }
-    }
+    prefer_only_vulkan_driver();
     let application = {
         #[cfg(target_family = "wasm")]
         {

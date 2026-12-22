@@ -88,9 +88,9 @@ impl AtomicFile {
 
     pub fn commit(mut self, executable: bool) -> Result<(), String> {
         if let Some(file) = self.file.take() {
+            // The handle closes here: Windows cannot rename an open file.
             file.sync_all()
                 .map_err(|error| format!("Failed to sync temporary file: {error}"))?;
-            drop(file);
         }
         #[cfg(unix)]
         if executable {
@@ -117,9 +117,8 @@ impl AtomicFile {
 impl Drop for AtomicFile {
     fn drop(&mut self) {
         if !self.committed {
-            if let Some(file) = self.file.take() {
-                drop(file);
-            }
+            // Close before removing: Windows cannot delete an open file.
+            self.file = None;
             let _ = fs::remove_file(&self.temporary);
         }
     }

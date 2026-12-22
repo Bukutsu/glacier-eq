@@ -22,6 +22,7 @@ mod tuning_view;
 mod update_view;
 
 use glacier_platform::clock::{Duration, Instant};
+use glacier_platform::udev;
 use std::borrow::BorrowMut as _;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -399,7 +400,7 @@ pub(super) struct DevicePanelState {
     filter_response_open: bool,
     filter_response_freq: bool,
     filter_response_hover: Option<f32>,
-    udev_status: settings::UdevStatus,
+    udev_status: udev::UdevStatus,
     udev_note: Option<String>,
 }
 
@@ -603,8 +604,7 @@ pub struct GlacierShell {
     input_edit: Option<NumField>,
     slider_gesture: Option<NumField>,
     last_wheel: Option<(usize, Instant)>,
-    last_activity: Instant,
-    idle_reclaimed: bool,
+    idle_reclaim: Option<Task<()>>,
     snap_to_iso: bool,
     translator: Translator,
     pub(super) graph_bounds: Rc<Cell<Bounds<Pixels>>>,
@@ -670,7 +670,11 @@ impl GlacierShell {
         }
     }
 
-    pub fn new(window: &mut Window, mut settings: AppSettings, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        window: &mut Window,
+        #[cfg_attr(target_family = "wasm", expect(unused_mut))] mut settings: AppSettings,
+        cx: &mut Context<Self>,
+    ) -> Self {
         crate::diagnostics::record(
             crate::diagnostics::Level::Info,
             "app",
@@ -1085,7 +1089,7 @@ impl GlacierShell {
                 filter_response_open: false,
                 filter_response_freq: false,
                 filter_response_hover: None,
-                udev_status: settings::udev_status(),
+                udev_status: udev::status(),
                 udev_note: None,
             },
             connection: Connection {
@@ -1199,8 +1203,7 @@ impl GlacierShell {
             input_edit: None,
             slider_gesture: None,
             last_wheel: None,
-            last_activity: Instant::now(),
-            idle_reclaimed: false,
+            idle_reclaim: None,
             snap_to_iso,
             translator,
             graph_bounds: Rc::new(Cell::new(Bounds::default())),
@@ -1271,13 +1274,6 @@ impl GlacierShell {
             let message = this.tr_args(key, &[("key", "traces")]);
             this.show_toast(message, ToastKind::Error, cx);
         }
-        // Return startup transient allocations (font/catalog parsing) to
-        // the OS instead of retaining them in glibc arenas.
-        #[cfg(unix)]
-        unsafe {
-            libc::malloc_trim(0);
-        }
-
         let mut subscriptions = Vec::new();
         let inputs = [
             (NumField::Frequency, this.editor_inputs.freq_input.clone()),
@@ -1847,12 +1843,8 @@ impl GlacierShell {
             this.show_toast(message, ToastKind::Error, cx);
         }
         if !cx.is_test() {
-            #[cfg(not(target_family = "wasm"))]
-            {
-                this.start_initial_device_scan(window, cx);
-                this.start_device_poll(cx);
-                this.start_idle_reclaim(cx);
-            }
+            this.start_initial_device_scan(window, cx);
+            this.start_device_poll(cx);
         }
         // gpui-kit's wasm asset source fetches icons on demand and has no
         // completion signal, so the first frame can draw before they arrive.
@@ -2076,10 +2068,8 @@ impl GlacierShell {
                     self.live_apply.diverged = false;
                     self.schedule_live_apply(cx);
                 } else if !self.melody_experimental() {
-                    if self.compare.held.take().is_some() {
-                        self.hardware_busy = false;
-                    }
-                    self.compare.pending_end = false;
+                    // A held A/B owns the DAC's RAM: put the EQ back first.
+                    self.end_compare(cx);
                     self.stop_live_apply();
                 }
             }
@@ -2229,6 +2219,8 @@ impl GlacierShell {
     }
 
     fn select_tab(&mut self, tab: ActiveTab, cx: &mut Context<Self>) {
+        // The A/B button unmounts with the EQ tab, so its key-up never arrives.
+        self.end_compare(cx);
         match tab {
             ActiveTab::Eq => self.active_tab = ActiveTab::Eq,
             ActiveTab::Profiles => {
@@ -2273,7 +2265,7 @@ impl GlacierShell {
     }
 
     fn refresh_udev_status(&mut self) {
-        self.device_panel.udev_status = settings::udev_status();
+        self.device_panel.udev_status = udev::status();
     }
 
     pub(super) fn persist_traces(&mut self) -> Result<(), String> {
@@ -2766,7 +2758,7 @@ impl GlacierShell {
         self.run_hardware_task(
             window,
             cx,
-            move || async move { settings::install_udev_rules() },
+            move || async move { udev::install() },
             |this, result, window, cx| {
                 this.refresh_udev_status();
                 this.device_panel.udev_note = Some(match result {
@@ -2805,7 +2797,7 @@ impl GlacierShell {
         self.run_hardware_task(
             window,
             cx,
-            move || async move { settings::uninstall_udev_rules() },
+            move || async move { udev::uninstall() },
             |this, result, _window, cx| {
                 this.refresh_udev_status();
                 this.device_panel.udev_note = Some(match result {
@@ -4502,7 +4494,7 @@ impl GlacierShell {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         let app: &mut App = cx.borrow_mut();
                                         app.write_to_clipboard(ClipboardItem::new_string(
-                                            crate::settings::UDEV_INSTALL_COMMAND.to_string(),
+                                            udev::INSTALL_COMMAND.to_string(),
                                         ));
                                         let message = this.t("device:linuxUdevGuide.copyComplete");
                                         this.show_toast(message, ToastKind::Success, cx);
@@ -4552,15 +4544,12 @@ impl GlacierShell {
                                             let Some(path) = paths.into_iter().next() else {
                                                 return;
                                             };
-                                            let written = cx
-                                                .background_executor()
-                                                .spawn(async move {
-                                                    std::fs::write(
-                                                        &path,
-                                                        crate::settings::UDEV_EXPECTED_RULES,
-                                                    )
-                                                })
-                                                .await;
+                                            let written =
+                                                cx.background_executor()
+                                                    .spawn(async move {
+                                                        std::fs::write(&path, udev::RULES)
+                                                    })
+                                                    .await;
                                             let _ = this.update_in(cx, |this, _window, cx| {
                                                 if written.is_err() {
                                                     let message =
@@ -5429,20 +5418,20 @@ impl GlacierShell {
                 )
                 .on_mouse_up(
                     MouseButton::Left,
-                    cx.listener(|this, _, window, cx| this.end_compare(window, cx)),
+                    cx.listener(|this, _, _, cx| this.end_compare(cx)),
                 )
                 .on_mouse_up_out(
                     MouseButton::Left,
-                    cx.listener(|this, _, window, cx| this.end_compare(window, cx)),
+                    cx.listener(|this, _, _, cx| this.end_compare(cx)),
                 )
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     if matches!(event.keystroke.key.as_str(), "space" | "enter") {
                         this.start_compare(window, cx);
                     }
                 }))
-                .on_key_up(cx.listener(|this, event: &KeyUpEvent, window, cx| {
+                .on_key_up(cx.listener(|this, event: &KeyUpEvent, _, cx| {
                     if matches!(event.keystroke.key.as_str(), "space" | "enter") {
-                        this.end_compare(window, cx);
+                        this.end_compare(cx);
                     }
                 }))
                 .child(
@@ -6639,8 +6628,7 @@ impl Render for GlacierShell {
         }
         self.flush_toast(window, cx);
         self.flush_confirm(window, cx);
-        self.last_activity = Instant::now();
-        self.idle_reclaimed = false;
+        self.schedule_idle_reclaim(cx);
         let compact = window.viewport_size().width < px(850.0);
         self.compact = compact;
         self.window_width = window.viewport_size().width;
@@ -6648,7 +6636,7 @@ impl Render for GlacierShell {
         if self.compare.held.is_some() && !window.is_window_active() {
             // Losing window activation mid-hold (Alt+Tab) must not leave the
             // DAC bypassed or the hardware gate stuck.
-            self.end_compare(window, cx);
+            self.end_compare(cx);
         }
         if self.diag_ui.open && self.diag_ui.follow {
             let count = crate::diagnostics::snapshot().len();

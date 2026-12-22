@@ -2217,7 +2217,6 @@ dependencies = [
  "glacier-platform",
  "gpui-kit",
  "js-sys",
- "libc",
  "log",
  "minisign",
  "minisign-verify",

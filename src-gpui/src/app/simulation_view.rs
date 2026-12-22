@@ -152,55 +152,6 @@ struct FactoryResetOutcome {
     read: Result<(PEQData, Vec<String>), String>,
 }
 
-/// Hand clean file-backed pages back to the OS while the app is idle
-/// (Zedless-style reclaim): read-only mappings (executable, driver libs)
-/// leave RSS but stay in page cache and re-fault instantly on use.
-fn reclaim_idle_pages() {
-    // Return free heap top pages first; the sweep below then pages out
-    // clean file-backed mappings.
-    #[cfg(unix)]
-    unsafe {
-        libc::malloc_trim(0);
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let Ok(maps) = std::fs::read_to_string("/proc/self/maps") else {
-            return;
-        };
-        for line in maps.lines() {
-            let mut parts = line.split_whitespace();
-            let Some(range) = parts.next() else { continue };
-            let Some(perms) = parts.next() else { continue };
-            if perms.starts_with('w') {
-                continue;
-            }
-            // File-backed mappings only: a pathname column must exist.
-            if parts.nth(3).is_none() {
-                continue;
-            }
-            let Some((start, end)) = range.split_once('-') else {
-                continue;
-            };
-            let (Ok(start), Ok(end)) = (
-                usize::from_str_radix(start, 16),
-                usize::from_str_radix(end, 16),
-            ) else {
-                continue;
-            };
-            if end > start {
-                // SAFETY: address range came from our own /proc/self/maps.
-                unsafe {
-                    libc::madvise(
-                        start as *mut std::ffi::c_void,
-                        end - start,
-                        libc::MADV_PAGEOUT,
-                    );
-                }
-            }
-        }
-    }
-}
-
 impl GlacierShell {
     pub(super) fn connection_link(&self) -> Option<glacier_app::connection::Link<'_>> {
         glacier_app::connection::resolve_link(
@@ -673,30 +624,16 @@ impl GlacierShell {
         )
     }
 
-    pub(super) fn start_idle_reclaim(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(1_000))
-                    .await;
-                let Ok(should_reclaim) = this.read_with(cx, |this, _| {
-                    !this.idle_reclaimed && this.last_activity.elapsed() >= Duration::from_secs(5)
-                }) else {
-                    break;
-                };
-                if should_reclaim {
-                    let _ = this.update(cx, |this, _cx| {
-                        if !this.idle_reclaimed
-                            && this.last_activity.elapsed() >= Duration::from_secs(5)
-                        {
-                            this.idle_reclaimed = true;
-                            reclaim_idle_pages();
-                        }
-                    });
-                }
+    /// Each frame restarts the countdown, so it only fires once the app
+    /// has been idle for a while.
+    pub(super) fn schedule_idle_reclaim(&mut self, cx: &mut Context<Self>) {
+        self.idle_reclaim = Some(cx.background_spawn({
+            let timer = cx.background_executor().timer(Duration::from_secs(5));
+            async move {
+                timer.await;
+                glacier_platform::memory::release_idle_pages();
             }
-        })
-        .detach();
+        }));
     }
 
     pub(super) fn start_device_poll(&mut self, cx: &mut Context<Self>) {
@@ -754,6 +691,10 @@ impl GlacierShell {
                 cx.background_executor()
                     .timer(Duration::from_millis(interval_ms))
                     .await;
+                // The browser's device list only exists on the main thread.
+                #[cfg(target_family = "wasm")]
+                let scan = crate::hardware::scan_devices();
+                #[cfg(not(target_family = "wasm"))]
                 let scan = cx
                     .background_executor()
                     .spawn(async move { crate::hardware::scan_devices() })

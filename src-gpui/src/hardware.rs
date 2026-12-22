@@ -694,7 +694,7 @@ async fn web_execute(
     command: DeviceCommand,
 ) -> Result<DeviceOutcome, String> {
     let profile = web_profile(identity)?;
-    let mut io = web_transport(identity)?;
+    let io = web_transport(identity)?;
     let mut progress_cb = move |message: &str, percentage: f32| {
         if let Some(shared) = &progress {
             shared.set(message, percentage);

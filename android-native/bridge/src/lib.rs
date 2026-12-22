@@ -264,7 +264,7 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_execute<'local>(
             serde_json::from_str(&string_arg(env, &command)?).map_err(|e| e.to_string())?;
         with_session(env, &this, io, profile, |session| {
             let outcome = block_on(session.execute(command))?;
-            Ok(serde_json::to_string(&outcome).map_err(|e| e.to_string())?)
+            serde_json::to_string(&outcome).map_err(|e| e.to_string())
         })
     })
 }
@@ -325,7 +325,7 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_catalog<'local>(
             .iter()
             .map(SupportedDeviceInfo::from)
             .collect();
-        Ok(serde_json::to_string(&devices).map_err(|e| e.to_string())?)
+        serde_json::to_string(&devices).map_err(|e| e.to_string())
     })
 }
 
@@ -362,7 +362,7 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_response<'local>(
             )
             .map_err(|e| e.to_string())?;
         }
-        Ok(serde_json::to_string(&values).map_err(|e| e.to_string())?)
+        serde_json::to_string(&values).map_err(|e| e.to_string())
     })
 }
 
@@ -446,7 +446,7 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_parseCurve<'local>(
 ) -> jstring {
     guarded(env, |env| {
         let points = parse_curve_text(&string_arg(env, &text)?)?;
-        Ok(serde_json::to_string(&points).map_err(|e| e.to_string())?)
+        serde_json::to_string(&points).map_err(|e| e.to_string())
     })
 }
 
@@ -654,6 +654,6 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_onlineRank<'local>(
         let curves: BTreeMap<String, Vec<f32>> =
             serde_json::from_str(&string_arg(env, &curves)?).map_err(|e| e.to_string())?;
         let ranked = glacier_app::online::rank_measurement_curves(&frequencies, &curves);
-        Ok(serde_json::to_string(&ranked).map_err(|e| e.to_string())?)
+        serde_json::to_string(&ranked).map_err(|e| e.to_string())
     })
 }

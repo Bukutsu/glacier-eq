@@ -6,7 +6,8 @@
 (() => {
   const hid = () => navigator.hid;
   const devices = [];
-  const transports = new Map();
+  // Keyed by device, not list index: a replugged DAC is a new HIDDevice.
+  const transports = new WeakMap();
 
   const refresh = async () => {
     if (!hid()) return;
@@ -20,7 +21,6 @@
   };
 
   function createTransport(device) {
-    let opened = false;
     let opening = null;
     let queue = [];
     let resolvers = [];
@@ -44,16 +44,19 @@
     };
 
     const ensureOpen = async () => {
-      if (opened) return;
+      if (device.opened && listenerAttached) return;
       opening ??= (async () => {
-        await device.open();
+        if (!device.opened) await device.open();
         if (!listenerAttached) {
           device.addEventListener("inputreport", onInputReport);
           listenerAttached = true;
         }
-        opened = true;
       })();
-      await opening;
+      try {
+        await opening;
+      } finally {
+        opening = null;
+      }
     };
 
     return {
@@ -85,8 +88,8 @@
   function transportFor(index) {
     const device = devices[index];
     if (!device) throw new Error("WebHID device is no longer authorized");
-    if (!transports.has(index)) transports.set(index, createTransport(device));
-    return transports.get(index);
+    if (!transports.has(device)) transports.set(device, createTransport(device));
+    return transports.get(device);
   }
 
   window.glacierHid = {

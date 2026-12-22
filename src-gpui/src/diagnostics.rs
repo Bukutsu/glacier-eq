@@ -25,14 +25,6 @@ impl Level {
             Self::Info => "INFO",
         }
     }
-
-    pub fn lower(self) -> &'static str {
-        match self {
-            Self::Error => "error",
-            Self::Warn => "warn",
-            Self::Info => "info",
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -47,18 +39,10 @@ const MAX_EVENTS: usize = 3_000;
 const MAX_MESSAGE_CHARS: usize = 2_000;
 static EVENTS: LazyLock<Mutex<Vec<Event>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
-// wasm32-unknown-unknown has no clock; GPUI's own web build uses web-time.
-fn now_duration() -> std::time::Duration {
-    #[cfg(target_family = "wasm")]
-    return std::time::Duration::ZERO;
-    #[cfg(not(target_family = "wasm"))]
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-}
-
 fn timestamp_now() -> String {
-    let duration = now_duration();
+    let duration = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     let total_seconds = duration.as_secs();
     let millis = duration.subsec_millis();
     let seconds_of_day = total_seconds % 86_400;
@@ -222,7 +206,7 @@ pub fn record(level: Level, source: &str, message: impl Into<String>) {
     #[cfg(not(target_family = "wasm"))]
     eprintln!(
         "glacier-eq-gpui [{}:{}] {}",
-        event.level.lower(),
+        event.level.label(),
         event.source,
         event.message
     );
@@ -286,7 +270,9 @@ fn iso_from_epoch(secs: i64, millis: u32) -> String {
 }
 
 pub fn iso_timestamp_now() -> String {
-    let duration = now_duration();
+    let duration = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     iso_from_epoch(duration.as_secs() as i64, duration.subsec_millis())
 }
 

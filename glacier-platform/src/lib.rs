@@ -15,5 +15,7 @@ pub mod files;
 pub mod hid;
 #[cfg(target_os = "linux")]
 pub mod hid_elevated;
+pub mod memory;
 pub mod profiles;
 pub mod storage;
+pub mod udev;

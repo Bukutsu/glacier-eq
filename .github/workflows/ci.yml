@@ -1,0 +1,46 @@
+name: CI
+
+# Fast gate for every change: formatting, lints on every target the code
+# ships to, and the workspace tests. Packaging stays in release.yml.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
+        with:
+          workspaces: |
+            .
+            android-native/bridge
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libudev-dev libwayland-dev libxkbcommon-dev libfontconfig1-dev pkg-config
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Lint the web build
+        run: cargo clippy --locked -p glacier-eq-gpui --target wasm32-unknown-unknown -- -D warnings
+      - name: Lint the Android bridge
+        working-directory: android-native/bridge
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked -- -D warnings
