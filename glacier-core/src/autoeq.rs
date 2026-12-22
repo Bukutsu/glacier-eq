@@ -1212,6 +1212,34 @@ const AUTOEQ_FILTER_TYPES: &[FilterType] = &[
     FilterType::HighShelf,
 ];
 
+impl AutoEqTarget<'_> {
+    /// Fit for export or editing and report any final device adjustments.
+    pub fn fit(
+        self,
+        measurement: &[(f64, f64)],
+        target: &[(f64, f64)],
+        bands: usize,
+        steps: usize,
+        smoothing: &str,
+        sample_rate: f32,
+    ) -> Result<(crate::eq::PEQData, Vec<String>), String> {
+        let mut eq = run_autoeq_with_target(
+            measurement,
+            target,
+            bands,
+            steps,
+            smoothing,
+            sample_rate,
+            self,
+        )?;
+        let warnings = match self.caps {
+            Some(caps) => eq.clamp_to_capabilities(caps),
+            None => Vec::new(),
+        };
+        Ok((eq, warnings))
+    }
+}
+
 pub fn run_autoeq(
     measurement_points: &[(f64, f64)],
     target_points: &[(f64, f64)],

@@ -1,8 +1,6 @@
 use glacier_core::device::session::DeviceCommand;
 use glacier_core::{
-    autoeq::{
-        parse_autoeq_text, parse_curve_text, peq_to_autoeq, run_autoeq_with_target, AutoEqTarget,
-    },
+    autoeq::{parse_autoeq_text, parse_curve_text, peq_to_autoeq, AutoEqTarget},
     device::{
         block_on, get_supported_device_with_name, DeviceIo, DeviceSession, SupportedDeviceInfo,
         SUPPORTED_DEVICES,
@@ -330,34 +328,13 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_autoEq<'local>(
         let bands = usize::try_from(bands).map_err(|_| "Invalid band count")?;
         let steps = usize::try_from(steps).map_err(|_| "Invalid step count")?;
         let fs = sample_rate as f32;
-        let (peq, warnings) = if vid == 0 {
-            let peq = run_autoeq_with_target(
-                &measurement,
-                &target,
-                bands,
-                steps,
-                &smooth,
-                fs,
-                AutoEqTarget::capabilities(None),
-            )?;
-            (peq, Vec::new())
+        let device = if vid == 0 {
+            AutoEqTarget::capabilities(None)
         } else {
             let profile = profile_for(env, vid, pid, &product)?.ok_or("Unknown USB device")?;
-            let mut peq = run_autoeq_with_target(
-                &measurement,
-                &target,
-                bands,
-                steps,
-                &smooth,
-                fs,
-                AutoEqTarget::device(&profile.caps, profile.protocol),
-            )?;
-            // Same final normalization as the desktop command: the fit is
-            // expressed on the device's real limits and the adjustments are
-            // reported instead of silently dropped.
-            let warnings = peq.clamp_to_capabilities(&profile.caps);
-            (peq, warnings)
+            AutoEqTarget::device(&profile.caps, profile.protocol)
         };
+        let (peq, warnings) = device.fit(&measurement, &target, bands, steps, &smooth, fs)?;
         let result = serde_json::json!({ "eq": peq, "warnings": warnings });
         Ok(result.to_string())
     })

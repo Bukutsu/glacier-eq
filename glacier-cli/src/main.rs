@@ -726,15 +726,9 @@ fn autoeq(
         glacier_core::autoeq::AutoEqTarget::capabilities(None),
         |p| glacier_core::autoeq::AutoEqTarget::device(&p.caps, p.protocol),
     );
-    let peq = glacier_core::autoeq::run_autoeq_with_target(
-        &measurement,
-        &target,
-        bands,
-        steps,
-        smooth,
-        sample_rate,
-        target_device,
-    )?;
+    let (peq, warnings) =
+        target_device.fit(&measurement, &target, bands, steps, smooth, sample_rate)?;
+    print_warnings(&warnings);
     Ok(peq_to_autoeq(&peq))
 }
 

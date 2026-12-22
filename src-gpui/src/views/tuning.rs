@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use glacier_app::traces::TraceData;
-use glacier_core::autoeq::{AutoEqTarget, parse_curve_text, run_autoeq_with_target};
+use glacier_core::autoeq::{AutoEqTarget, parse_curve_text};
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::base::Disableable as _;
 use gpui_kit::component::{
@@ -429,17 +429,14 @@ impl TuningView {
         let fit = cx.background_spawn({
             let inputs = inputs.clone();
             async move {
-                let mut eq = run_autoeq_with_target(
+                AutoEqTarget::device(&dac.caps, dac.protocol).fit(
                     &from,
                     &to,
                     inputs.bands,
                     inputs.steps,
                     inputs.smoothing,
                     inputs.sample_rate as f32,
-                    AutoEqTarget::device(&dac.caps, dac.protocol),
-                )?;
-                let warnings = eq.clamp_to_capabilities(&dac.caps);
-                Ok::<_, String>((eq, warnings))
+                )
             }
         });
         self.error = None;
