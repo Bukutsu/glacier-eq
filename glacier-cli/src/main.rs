@@ -10,7 +10,7 @@ use glacier_core::device::{
 use glacier_core::eq::iir_math::accumulate_response_values;
 use glacier_core::{DeviceError, PEQData, SUPPORTED_DEVICES};
 use glacier_platform::dac::{self, Session};
-use std::io::Read;
+use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
 const HELP: &str = "Glacier EQ CLI
@@ -148,8 +148,18 @@ enum ControlAction {
 fn main() -> ExitCode {
     match parse(std::env::args().skip(1).collect()).and_then(execute) {
         Ok(output) => {
-            print!("{output}");
-            ExitCode::SUCCESS
+            let mut stdout = io::stdout().lock();
+            match stdout
+                .write_all(output.as_bytes())
+                .and_then(|()| stdout.flush())
+            {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) if error.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("error: could not write stdout: {error}");
+                    ExitCode::FAILURE
+                }
+            }
         }
         Err(error) => {
             eprintln!("error: {error}");
@@ -615,9 +625,7 @@ fn inspect(path: &str) -> Result<String, String> {
             filter.q
         ));
     }
-    for warning in warnings {
-        eprintln!("warning: {warning}");
-    }
+    print_warnings(&warnings);
     Ok(output)
 }
 
@@ -642,9 +650,7 @@ fn normalize(path: &str, device_id: Option<&str>) -> Result<String, String> {
             normalized
         }
     };
-    for warning in warnings {
-        eprintln!("warning: {warning}");
-    }
+    print_warnings(&warnings);
     Ok(peq_to_autoeq(&normalized))
 }
 
@@ -669,9 +675,7 @@ fn parse_usb_id(id: &str) -> Result<(u16, u16), String> {
 fn response(path: &str, sample_rate: f64) -> Result<String, String> {
     glacier_core::eq::iir_math::validate_dsp_sample_rate(sample_rate)?;
     let (peq, _, warnings) = read_peq(path)?;
-    for warning in warnings {
-        eprintln!("warning: {warning}");
-    }
+    print_warnings(&warnings);
     let frequencies: Vec<f32> = (0..=200)
         .map(|index| 20.0_f32 * 1000.0_f32.powf(index as f32 / 200.0))
         .collect();
@@ -751,9 +755,7 @@ fn execute_profile(action: ProfileAction) -> Result<String, String> {
         ProfileAction::Show(name) => Ok(peq_to_autoeq(&store.load(&name)?.data)),
         ProfileAction::Save { name, file, yes } => {
             let (peq, _, warnings) = read_peq(&file)?;
-            for warning in warnings {
-                eprintln!("warning: {warning}");
-            }
+            print_warnings(&warnings);
             if yes {
                 store.save(&name, &peq)?;
             } else if !store.save_if_absent(&name, &peq)? {
