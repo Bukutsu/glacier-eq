@@ -1133,3 +1133,94 @@ fn execute_hardware(_: HardwareAction, _: Option<&str>) -> Result<String, String
 fn execute_controls(_: ControlAction, _: Option<&str>) -> Result<String, String> {
     Err("direct HID is available only on desktop".into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_line(line: &str) -> Result<Command, String> {
+        parse(line.split_whitespace().map(str::to_string).collect())
+    }
+
+    #[test]
+    fn filters_read_stdin_by_default() {
+        assert_eq!(parse_line("inspect"), Ok(Command::Inspect("-".into())));
+        assert_eq!(
+            parse_line("normalize"),
+            Ok(Command::Normalize("-".into(), None))
+        );
+        assert_eq!(
+            parse_line("response eq.txt 48000"),
+            Ok(Command::Response("eq.txt".into(), 48_000.0))
+        );
+    }
+
+    #[test]
+    fn device_options_may_appear_anywhere() {
+        let expected = Ok(Command::Hardware {
+            action: HardwareAction::Push("eq.txt".into()),
+            selector: Some("3302:43e6".into()),
+            yes: true,
+        });
+        assert_eq!(
+            parse_line("hardware push eq.txt --device 3302:43e6 --yes"),
+            expected
+        );
+        assert_eq!(
+            parse_line("hardware --yes --device 3302:43e6 push eq.txt"),
+            expected
+        );
+        assert!(parse_line("hardware push eq.txt --device").is_err());
+        assert!(parse_line("hardware pull --device a --device b").is_err());
+    }
+
+    #[test]
+    fn every_mutation_needs_yes() {
+        for line in [
+            "hardware push eq.txt",
+            "hardware apply eq.txt",
+            "hardware live a.txt b.txt",
+            "hardware raw --report-id 4b --data 80 0c",
+            "controls gain high",
+            "controls reset factory",
+            "dawn-pro led 1",
+            "profile delete Flat",
+        ] {
+            let command = parse_line(line).expect(line);
+            assert!(require_confirmation(&command).is_err(), "{line}");
+            let command = parse_line(&format!("{line} --yes")).expect(line);
+            assert!(require_confirmation(&command).is_ok(), "{line} --yes");
+        }
+        for line in ["hardware pull", "controls status", "dawn-pro status"] {
+            assert!(require_confirmation(&parse_line(line).unwrap()).is_ok());
+        }
+    }
+
+    #[test]
+    fn raw_data_accepts_common_hex_spellings() {
+        for spelling in ["800c00", "0x800c00", "80 0c 00", "80:0c:00", "80,0C,00"] {
+            assert_eq!(
+                parse_hex_bytes(spelling),
+                Ok(vec![0x80, 0x0c, 0]),
+                "{spelling}"
+            );
+        }
+        assert!(parse_hex_bytes("800").is_err());
+        assert!(parse_hex_bytes("8é0").is_err());
+    }
+
+    #[test]
+    fn out_of_range_values_are_rejected_before_any_io() {
+        for line in [
+            "dawn-pro volume 61",
+            "dawn-pro filter 5",
+            "controls gain medium",
+            "hardware raw --report-id 4b --data 80 --count 0",
+            "hardware raw --report-id 100 --data 80",
+            "autoeq only-one.txt",
+            "bogus",
+        ] {
+            assert!(parse_line(line).is_err(), "{line}");
+        }
+    }
+}

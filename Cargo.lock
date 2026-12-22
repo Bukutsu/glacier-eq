@@ -2202,8 +2202,8 @@ name = "glacier-core"
 version = "0.2.0"
 dependencies = [
  "log",
- "proptest",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

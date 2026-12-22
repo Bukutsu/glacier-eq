@@ -1,0 +1,177 @@
+firmware
+  = null
+
+pull
+  sleep 500
+   9 02bb0b0000170000ee
+  sleep 25
+  sleep 200
+  10 02bb0b000015010000ee
+  sleep 200
+  10 02bb0b000015010100ee
+  sleep 200
+  10 02bb0b000015010200ee
+  sleep 200
+  10 02bb0b000015010300ee
+  sleep 200
+  10 02bb0b000015010400ee
+  sleep 200
+  = {"filters":[{"index":0,"enabled":true,"freq":31,"gain":2.5,"q":1.0,"type":"PK"},{"index":1,"enabled":true,"freq":62,"gain":1.5,"q":1.0,"type":"PK"},{"index":2,"enabled":true,"freq":125,"gain":-1.5,"q":1.0,"type":"PK"},{"index":3,"enabled":true,"freq":250,"gain":-3.5,"q":1.0,"type":"PK"},{"index":4,"enabled":true,"freq":500,"gain":-2.0,"q":1.0,"type":"PK"}],"globalGain":-4.0,"warnings":[]}
+
+push
+  sleep 500
+   9 02bb0b0000170000ee
+  sleep 25
+  sleep 200
+  10 02bb0b000015010000ee
+  sleep 200
+  10 02bb0b000015010100ee
+  sleep 200
+  10 02bb0b000015010200ee
+  sleep 200
+  10 02bb0b000015010300ee
+  sleep 200
+  10 02bb0b000015010400ee
+  sleep 200
+  sleep 500
+  10 02aa0a000016010300ee
+  sleep 200
+  17 02aa0a0000150800fff1001f00500000ee
+  sleep 200
+  17 02aa0a0000150801fff6003e005a0000ee
+  sleep 200
+  17 02aa0a00001508020000007d00640000ee
+  sleep 200
+  17 02aa0a0000150803000000fa006e0000ee
+  sleep 200
+  17 02aa0a0000150804000501f400780000ee
+  sleep 200
+  sleep 200
+  11 02aa0a00001702ffe200ee
+  sleep 200
+  10 02aa0a000018010100ee
+  sleep 200
+  sleep 100
+  sleep 500
+   9 02bb0b0000170000ee
+  sleep 25
+  sleep 200
+  10 02bb0b000015010000ee
+  sleep 200
+  10 02bb0b000015010100ee
+  sleep 200
+  10 02bb0b000015010200ee
+  sleep 200
+  10 02bb0b000015010300ee
+  sleep 200
+  10 02bb0b000015010400ee
+  sleep 200
+  10 02aa0a000019010300ee
+  sleep 200
+  = {"filters":[{"index":0,"enabled":true,"freq":31,"gain":-1.5,"q":0.8,"type":"PK"},{"index":1,"enabled":true,"freq":62,"gain":-1.0,"q":0.9,"type":"PK"},{"index":2,"enabled":false,"freq":125,"gain":0.0,"q":1.0,"type":"PK"},{"index":3,"enabled":false,"freq":250,"gain":0.0,"q":1.1,"type":"PK"},{"index":4,"enabled":true,"freq":500,"gain":0.5,"q":1.2,"type":"PK"}],"globalGain":-3.0,"warnings":["Band 3: Set disabled band gain to 0 dB (device lacks per-band disable support)"],"restarts":true}
+
+push unverified
+  sleep 500
+   9 02bb0b0000170000ee
+  sleep 25
+  sleep 200
+  10 02bb0b000015010000ee
+  sleep 200
+  10 02bb0b000015010100ee
+  sleep 200
+  10 02bb0b000015010200ee
+  sleep 200
+  10 02bb0b000015010300ee
+  sleep 200
+  10 02bb0b000015010400ee
+  sleep 200
+  sleep 500
+  10 02aa0a000016010300ee
+  sleep 200
+  17 02aa0a0000150800fff1001f00500000ee
+  sleep 200
+  17 02aa0a0000150801fff6003e005a0000ee
+  sleep 200
+  17 02aa0a00001508020000007d00640000ee
+  sleep 200
+  17 02aa0a0000150803000000fa006e0000ee
+  sleep 200
+  17 02aa0a0000150804000501f400780000ee
+  sleep 200
+  sleep 200
+  11 02aa0a00001702ffe200ee
+  sleep 200
+  10 02aa0a000018010100ee
+  sleep 200
+  10 02aa0a000019010300ee
+  sleep 200
+  = {"filters":[{"index":0,"enabled":true,"freq":31,"gain":-1.5,"q":0.8,"type":"PK"},{"index":1,"enabled":true,"freq":62,"gain":-1.0,"q":0.9,"type":"PK"},{"index":2,"enabled":false,"freq":125,"gain":0.0,"q":1.0,"type":"PK"},{"index":3,"enabled":true,"freq":250,"gain":0.0,"q":1.1,"type":"PK"},{"index":4,"enabled":true,"freq":500,"gain":0.5,"q":1.2000000000000002,"type":"PK"}],"globalGain":-3.0,"warnings":["Band 3: Set disabled band gain to 0 dB (device lacks per-band disable support)","pushed without reading the DAC back, so its stored EQ was not verified"],"restarts":true}
+
+live apply
+  sleep 500
+  10 02aa0a000016010300ee
+  sleep 200
+  17 02aa0a0000150800fff1001f00500000ee
+  sleep 200
+  17 02aa0a0000150801fff6003e005a0000ee
+  sleep 200
+  17 02aa0a00001508020000007d00640000ee
+  sleep 200
+  17 02aa0a0000150803000000fa006e0000ee
+  sleep 200
+  17 02aa0a0000150804000501f400780000ee
+  sleep 200
+  sleep 200
+  11 02aa0a00001702ffe200ee
+  sleep 200
+  10 02aa0a000018010100ee
+  sleep 200
+  = {"filters":[{"index":0,"enabled":true,"freq":31,"gain":-1.5,"q":0.8,"type":"PK"},{"index":1,"enabled":true,"freq":62,"gain":-1.0,"q":0.9,"type":"PK"},{"index":2,"enabled":false,"freq":125,"gain":0.0,"q":1.0,"type":"PK"},{"index":3,"enabled":true,"freq":250,"gain":0.0,"q":1.1,"type":"PK"},{"index":4,"enabled":true,"freq":500,"gain":0.5,"q":1.2000000000000002,"type":"PK"}],"globalGain":-3.0,"warnings":["Band 3: Set disabled band gain to 0 dB (device lacks per-band disable support)"],"restarts":false}
+
+apply
+  sleep 500
+   9 02bb0b0000170000ee
+  sleep 25
+  sleep 200
+  10 02bb0b000015010000ee
+  sleep 200
+  10 02bb0b000015010100ee
+  sleep 200
+  10 02bb0b000015010200ee
+  sleep 200
+  10 02bb0b000015010300ee
+  sleep 200
+  10 02bb0b000015010400ee
+  sleep 200
+  sleep 500
+  10 02aa0a000016010300ee
+  sleep 200
+  17 02aa0a0000150800fff1001f00500000ee
+  sleep 200
+  17 02aa0a0000150801fff6003e005a0000ee
+  sleep 200
+  17 02aa0a00001508020000007d00640000ee
+  sleep 200
+  17 02aa0a0000150803000000fa006e0000ee
+  sleep 200
+  17 02aa0a0000150804000501f400780000ee
+  sleep 200
+  sleep 200
+  11 02aa0a00001702ffe200ee
+  sleep 200
+  10 02aa0a000018010100ee
+  sleep 200
+  = {"filters":[{"index":0,"enabled":true,"freq":31,"gain":-1.5,"q":0.8,"type":"PK"},{"index":1,"enabled":true,"freq":62,"gain":-1.0,"q":0.9,"type":"PK"},{"index":2,"enabled":false,"freq":125,"gain":0.0,"q":1.0,"type":"PK"},{"index":3,"enabled":true,"freq":250,"gain":0.0,"q":1.1,"type":"PK"},{"index":4,"enabled":true,"freq":500,"gain":0.5,"q":1.2000000000000002,"type":"PK"}],"globalGain":-3.0,"warnings":["Band 3: Set disabled band gain to 0 dB (device lacks per-band disable support)"],"restarts":false}
+
+utility status
+  = {"supported":false,"filter_mode":"FAST-LL","amp_mode_class_ab":false,"high_gain_mode":false,"mic_volume_db":0,"channel_balance":0}
+
+balance
+  = error: FiiO JA11 does not support Walkplay utility controls
+
+reset controls
+  = error: FiiO JA11 does not support Walkplay utility controls
+
+factory reset
+  = error: FiiO JA11 does not support factory reset
+

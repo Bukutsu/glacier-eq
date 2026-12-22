@@ -1,0 +1,231 @@
+firmware
+  = null
+
+pull
+  sleep 50
+  64 4b8023
+  sleep 25
+  sleep 50
+  64 4b800902
+  sleep 50
+  64 4b8009020001
+  sleep 50
+  64 4b8009020002
+  sleep 50
+  64 4b8009020003
+  sleep 50
+  64 4b8009020004
+  sleep 50
+  64 4b8009020005
+  sleep 50
+  64 4b8009020006
+  sleep 50
+  64 4b8009020007
+  sleep 50
+  = {"filters":[{"index":0,"enabled":true,"freq":31,"gain":2.5,"q":1.0,"type":"PK"},{"index":1,"enabled":true,"freq":62,"gain":1.5,"q":1.0,"type":"PK"},{"index":2,"enabled":true,"freq":125,"gain":-1.5,"q":1.0,"type":"PK"},{"index":3,"enabled":true,"freq":250,"gain":-3.5,"q":1.0,"type":"PK"},{"index":4,"enabled":true,"freq":500,"gain":-2.0,"q":1.0,"type":"PK"},{"index":5,"enabled":true,"freq":1000,"gain":0.5,"q":1.0,"type":"PK"},{"index":6,"enabled":true,"freq":2000,"gain":3.0,"q":1.0,"type":"PK"},{"index":7,"enabled":true,"freq":4000,"gain":2.0,"q":1.0,"type":"PK"}],"globalGain":-4.0,"warnings":[]}
+
+push
+  sleep 50
+  64 4b8023
+  sleep 25
+  sleep 50
+  64 4b800902
+  sleep 50
+  64 4b8009020001
+  sleep 50
+  64 4b8009020002
+  sleep 50
+  64 4b8009020003
+  sleep 50
+  64 4b8009020004
+  sleep 50
+  64 4b8009020005
+  sleep 50
+  64 4b8009020006
+  sleep 50
+  64 4b8009020007
+  sleep 50
+  sleep 50
+  64 4b01230200ee
+  64 4b010f0107
+  64 4b010921000000009d69fc3f154e2d808d59d63febb1d27fd63c2dc01f00cd0080fe020007
+  sleep 150
+  64 4b0109210001000062c1fb3fd2544e80b22eb63f2eabb17fec0f4ec03e00e60000ff020007
+  sleep 150
+  64 4b0109210002000000000000000000000000000000000000000000007d0000010000000007
+  sleep 150
+  64 4b01092100030000000000406941f68037190e3f97be097fc9e6f1c0fa001a010000020007
+  sleep 150
+  64 4b0109210004000001b10c40d6b0bd81cfee463e2a4f427e2f60acc1f40133018000020007
+  sleep 150
+  64 4b01092100050000d45f2e40b6a63c837c81d93c4a59c37cb11ef8c2e8034d010001020007
+  sleep 150
+  64 4b0109210006000063a57e40418c4c8630a5413abf73b3796db53fc5d00766018001020007
+  sleep 150
+  64 4b0109210007000027e62e419f7b308d4470ad356184cf7295a923c9a00f80010002020007
+  64 4b010a040000ffff
+  sleep 150
+  sleep 50
+  64 4b01230200fd
+  sleep 50
+  64 4b0101
+  sleep 200
+  64 4b0104
+  sleep 200
+  sleep 100
+  sleep 50
+  64 4b8023
+  sleep 25
+  sleep 50
+  64 4b800902
+  sleep 50
+  64 4b8009020001
+  sleep 50
+  64 4b8009020002
+  sleep 50
+  64 4b8009020003
+  sleep 50
+  64 4b8009020004
+  sleep 50
+  64 4b8009020005
+  sleep 50
+  64 4b8009020006
+  sleep 50
+  64 4b8009020007
+  sleep 50
+  = {"filters":[{"index":0,"enabled":true,"freq":31,"gain":-1.5,"q":0.8,"type":"PK"},{"index":1,"enabled":true,"freq":62,"gain":-1.0,"q":0.9,"type":"PK"},{"index":2,"enabled":false,"freq":125,"gain":0.0,"q":1.0,"type":"PK"},{"index":3,"enabled":true,"freq":250,"gain":0.0,"q":1.1,"type":"PK"},{"index":4,"enabled":true,"freq":500,"gain":0.5,"q":1.2,"type":"PK"},{"index":5,"enabled":true,"freq":1000,"gain":1.0,"q":1.3,"type":"PK"},{"index":6,"enabled":true,"freq":2000,"gain":1.5,"q":1.4,"type":"PK"},{"index":7,"enabled":true,"freq":4000,"gain":2.0,"q":1.5,"type":"PK"}],"globalGain":-3.0,"warnings":["Band 3: Set disabled band gain to 0 dB (device lacks per-band disable support)"],"restarts":false}
+
+push unverified
+  sleep 50
+  64 4b8023
+  sleep 25
+  sleep 50
+  64 4b800902
+  sleep 50
+  64 4b8009020001
+  sleep 50
+  64 4b8009020002
+  sleep 50
+  64 4b8009020003
+  sleep 50
+  64 4b8009020004
+  sleep 50
+  64 4b8009020005
+  sleep 50
+  64 4b8009020006
+  sleep 50
+  64 4b8009020007
+  sleep 50
+  sleep 50
+  64 4b01230200ee
+  64 4b010f0107
+  64 4b010921000000009d69fc3f154e2d808d59d63febb1d27fd63c2dc01f00cd0080fe020007
+  sleep 150
+  64 4b0109210001000062c1fb3fd2544e80b22eb63f2eabb17fec0f4ec03e00e60000ff020007
+  sleep 150
+  64 4b0109210002000000000000000000000000000000000000000000007d0000010000000007
+  sleep 150
+  64 4b01092100030000000000406941f68037190e3f97be097fc9e6f1c0fa001a010000020007
+  sleep 150
+  64 4b0109210004000001b10c40d6b0bd81cfee463e2a4f427e2f60acc1f40133018000020007
+  sleep 150
+  64 4b01092100050000d45f2e40b6a63c837c81d93c4a59c37cb11ef8c2e8034d010001020007
+  sleep 150
+  64 4b0109210006000063a57e40418c4c8630a5413abf73b3796db53fc5d00766018001020007
+  sleep 150
+  64 4b0109210007000027e62e419f7b308d4470ad356184cf7295a923c9a00f80010002020007
+  64 4b010a040000ffff
+  sleep 150
+  sleep 50
+  64 4b01230200fd
+  sleep 50
+  64 4b0101
+  sleep 200
+  64 4b0104
+  sleep 200
+  = {"filters":[{"index":0,"enabled":true,"freq":31,"gain":-1.5,"q":0.8,"type":"PK"},{"index":1,"enabled":true,"freq":62,"gain":-1.0,"q":0.9,"type":"PK"},{"index":2,"enabled":false,"freq":125,"gain":0.0,"q":1.0,"type":"PK"},{"index":3,"enabled":true,"freq":250,"gain":0.0,"q":1.1,"type":"PK"},{"index":4,"enabled":true,"freq":500,"gain":0.5,"q":1.2000000000000002,"type":"PK"},{"index":5,"enabled":true,"freq":1000,"gain":1.0,"q":1.3,"type":"PK"},{"index":6,"enabled":true,"freq":2000,"gain":1.5,"q":1.4000000000000001,"type":"PK"},{"index":7,"enabled":true,"freq":4000,"gain":2.0,"q":1.5,"type":"PK"}],"globalGain":-3.0,"warnings":["Band 3: Set disabled band gain to 0 dB (device lacks per-band disable support)","pushed without reading the DAC back, so its stored EQ was not verified"],"restarts":false}
+
+live apply
+  sleep 50
+  64 4b01230200ee
+  64 4b010f0107
+  64 4b010921000000009d69fc3f154e2d808d59d63febb1d27fd63c2dc01f00cd0080fe020007
+  sleep 150
+  64 4b0109210001000062c1fb3fd2544e80b22eb63f2eabb17fec0f4ec03e00e60000ff020007
+  sleep 150
+  64 4b0109210002000000000000000000000000000000000000000000007d0000010000000007
+  sleep 150
+  64 4b01092100030000000000406941f68037190e3f97be097fc9e6f1c0fa001a010000020007
+  sleep 150
+  64 4b0109210004000001b10c40d6b0bd81cfee463e2a4f427e2f60acc1f40133018000020007
+  sleep 150
+  64 4b01092100050000d45f2e40b6a63c837c81d93c4a59c37cb11ef8c2e8034d010001020007
+  sleep 150
+  64 4b0109210006000063a57e40418c4c8630a5413abf73b3796db53fc5d00766018001020007
+  sleep 150
+  64 4b0109210007000027e62e419f7b308d4470ad356184cf7295a923c9a00f80010002020007
+  64 4b010a040000ffff
+  sleep 150
+  sleep 50
+  64 4b01230200fd
+  sleep 50
+  = {"filters":[{"index":0,"enabled":true,"freq":31,"gain":-1.5,"q":0.8,"type":"PK"},{"index":1,"enabled":true,"freq":62,"gain":-1.0,"q":0.9,"type":"PK"},{"index":2,"enabled":false,"freq":125,"gain":0.0,"q":1.0,"type":"PK"},{"index":3,"enabled":true,"freq":250,"gain":0.0,"q":1.1,"type":"PK"},{"index":4,"enabled":true,"freq":500,"gain":0.5,"q":1.2000000000000002,"type":"PK"},{"index":5,"enabled":true,"freq":1000,"gain":1.0,"q":1.3,"type":"PK"},{"index":6,"enabled":true,"freq":2000,"gain":1.5,"q":1.4000000000000001,"type":"PK"},{"index":7,"enabled":true,"freq":4000,"gain":2.0,"q":1.5,"type":"PK"}],"globalGain":-3.0,"warnings":["Band 3: Set disabled band gain to 0 dB (device lacks per-band disable support)"],"restarts":false}
+
+apply
+  sleep 50
+  64 4b8023
+  sleep 25
+  sleep 50
+  64 4b800902
+  sleep 50
+  64 4b8009020001
+  sleep 50
+  64 4b8009020002
+  sleep 50
+  64 4b8009020003
+  sleep 50
+  64 4b8009020004
+  sleep 50
+  64 4b8009020005
+  sleep 50
+  64 4b8009020006
+  sleep 50
+  64 4b8009020007
+  sleep 50
+  sleep 50
+  64 4b01230200ee
+  64 4b010f0107
+  64 4b010921000000009d69fc3f154e2d808d59d63febb1d27fd63c2dc01f00cd0080fe020007
+  sleep 150
+  64 4b0109210001000062c1fb3fd2544e80b22eb63f2eabb17fec0f4ec03e00e60000ff020007
+  sleep 150
+  64 4b0109210002000000000000000000000000000000000000000000007d0000010000000007
+  sleep 150
+  64 4b01092100030000000000406941f68037190e3f97be097fc9e6f1c0fa001a010000020007
+  sleep 150
+  64 4b0109210004000001b10c40d6b0bd81cfee463e2a4f427e2f60acc1f40133018000020007
+  sleep 150
+  64 4b01092100050000d45f2e40b6a63c837c81d93c4a59c37cb11ef8c2e8034d010001020007
+  sleep 150
+  64 4b0109210006000063a57e40418c4c8630a5413abf73b3796db53fc5d00766018001020007
+  sleep 150
+  64 4b0109210007000027e62e419f7b308d4470ad356184cf7295a923c9a00f80010002020007
+  64 4b010a040000ffff
+  sleep 150
+  sleep 50
+  64 4b01230200fd
+  sleep 50
+  = {"filters":[{"index":0,"enabled":true,"freq":31,"gain":-1.5,"q":0.8,"type":"PK"},{"index":1,"enabled":true,"freq":62,"gain":-1.0,"q":0.9,"type":"PK"},{"index":2,"enabled":false,"freq":125,"gain":0.0,"q":1.0,"type":"PK"},{"index":3,"enabled":true,"freq":250,"gain":0.0,"q":1.1,"type":"PK"},{"index":4,"enabled":true,"freq":500,"gain":0.5,"q":1.2000000000000002,"type":"PK"},{"index":5,"enabled":true,"freq":1000,"gain":1.0,"q":1.3,"type":"PK"},{"index":6,"enabled":true,"freq":2000,"gain":1.5,"q":1.4000000000000001,"type":"PK"},{"index":7,"enabled":true,"freq":4000,"gain":2.0,"q":1.5,"type":"PK"}],"globalGain":-3.0,"warnings":["Band 3: Set disabled band gain to 0 dB (device lacks per-band disable support)"],"restarts":false}
+
+utility status
+  = {"supported":false,"filter_mode":"FAST-LL","amp_mode_class_ab":false,"high_gain_mode":false,"mic_volume_db":0,"channel_balance":0}
+
+balance
+  = error: Moondrop Dawn Pro 2 does not support Walkplay utility controls
+
+reset controls
+  = error: Moondrop Dawn Pro 2 does not support Walkplay utility controls
+
+factory reset
+  = error: Moondrop Dawn Pro 2 does not support factory reset
+

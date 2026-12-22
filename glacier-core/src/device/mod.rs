@@ -8,6 +8,7 @@
 pub mod android_usb;
 pub mod capabilities;
 pub mod catalog;
+pub mod emulator;
 pub mod families;
 pub mod identity;
 pub mod normalization;
