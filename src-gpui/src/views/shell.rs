@@ -295,26 +295,6 @@ impl Shell {
             .border_r_1()
             .border_color(design::border())
             .child(
-                h_flex()
-                    .w_full()
-                    .h(px(32.))
-                    .px(px(12.))
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        Icon::new(AssetIcon::AudioWaveform)
-                            .with_size(px(18.))
-                            .text_color(design::blue()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(14.))
-                            .font_semibold()
-                            .text_color(design::text())
-                            .child("Glacier EQ"),
-                    ),
-            )
-            .child(
                 v_flex()
                     .w_full()
                     .gap(px(4.))

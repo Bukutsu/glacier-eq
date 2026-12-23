@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The desktop sidebar no longer shows the Glacier EQ logo and name above the navigation, for a calmer look.
+
 ### Fixed
 
 - The Device page re-reads a Walkplay DAC's settings when you open it, and no longer shows default settings for a DAC it hasn't read.
