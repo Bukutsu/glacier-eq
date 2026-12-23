@@ -11,7 +11,7 @@ use gpui_kit::component::{
     Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants},
     h_flex,
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
     scroll::ScrollableElement as _,
     v_flex,
 };
@@ -23,6 +23,7 @@ use crate::design::{self, TYPE_CAPTION, TYPE_LABEL, TYPE_SMALL};
 use crate::graph::GraphTrace;
 use crate::i18n::{t, tr};
 use crate::models::{CurveKind, Models};
+use crate::ui;
 
 /// Measurements keep the color of their place in the library, wherever they
 /// are listed.
@@ -72,7 +73,7 @@ pub fn graph_traces(models: &Models, cx: &App) -> Vec<GraphTrace> {
         traces.push(GraphTrace {
             points: eq.iter().map(applied).collect(),
             color,
-            width: 3.0,
+            width: 2.5,
             dashed: false,
         });
     }
@@ -254,22 +255,16 @@ impl CurvesPanel {
         curve: &TraceData,
         cx: &Context<Self>,
     ) -> Div {
-        let (ids, name_key, color, badge, badge_color, badge_text) = match kind {
+        let (ids, name_key, color) = match kind {
             CurveKind::Measurement => (
                 ("curve-row-meas", "curve-delete-meas"),
                 "editor:curves.measurementName",
                 measurement_color(index),
-                "library:unifiedTraces.measurementBadge",
-                design::green(),
-                design::green(),
             ),
             CurveKind::Target => (
                 ("curve-row-target", "curve-delete-target"),
                 "editor:curves.targetName",
                 design::muted(),
-                "library:unifiedTraces.targetBadge",
-                design::yellow(),
-                design::warning_foreground(),
             ),
         };
         let curves = self.models.curves.read(cx);
@@ -296,23 +291,15 @@ impl CurvesPanel {
                         .text_color(design::primary_foreground()),
                 )
             });
-        let points = (kind == CurveKind::Measurement).then(|| {
-            let count = curve.points.len().to_string();
-            div()
-                .flex_none()
-                .text_size(px(TYPE_CAPTION))
-                .text_color(design::muted())
-                .child(tr("library:unifiedTraces.points", &[("count", &count)]))
-        });
         let id = curve.id.clone();
         let toggle = Button::new((ids.0, index))
             .ghost()
             .flex_1()
             .min_w(px(0.))
-            .h(px(36.))
+            .h(px(design::CONTROL))
             .px(px(8.))
             .py(px(6.))
-            .rounded(px(6.))
+            .rounded(px(design::RADIUS))
             .selected(checked)
             .accessibility_label(tr(name_key, &name))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -334,23 +321,8 @@ impl CurvesPanel {
                             .text_size(px(TYPE_SMALL))
                             .text_color(design::text())
                             .child(curve.name.clone()),
-                    )
-                    .children(points),
+                    ),
             );
-        let badge = h_flex()
-            .size(px(18.))
-            .flex_none()
-            .justify_center()
-            .mr(px(2.))
-            .rounded(px(2.))
-            .border_1()
-            .border_color(badge_color.opacity(0.28))
-            .bg(badge_color.opacity(0.14))
-            .text_size(px(10.))
-            .font_semibold()
-            .line_height(relative(1.0))
-            .text_color(badge_text)
-            .child(t(badge));
         let delete = removable.then(|| {
             let id = curve.id.clone();
             let label = tr("editor:curves.delete", &name);
@@ -359,7 +331,7 @@ impl CurvesPanel {
                 .size(px(28.))
                 .p(px(0.))
                 .mr(px(2.))
-                .rounded(px(6.))
+                .rounded(px(design::RADIUS))
                 .accessibility_label(label.clone())
                 .tooltip(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -376,10 +348,9 @@ impl CurvesPanel {
         h_flex()
             .w_full()
             .items_center()
-            .rounded(px(6.))
+            .rounded(px(design::RADIUS))
             .hover(|style| style.bg(design::accent()))
             .child(toggle)
-            .child(badge)
             .children(delete)
     }
 
@@ -412,7 +383,7 @@ impl CurvesPanel {
                 .text_size(px(TYPE_CAPTION))
                 .font_medium()
                 .text_color(muted)
-                .child(format!("{} {}", t(title), matches.len()));
+                .child(t(title));
             let rows = matches
                 .into_iter()
                 .map(|(index, curve)| self.render_row(kind, index, curve, cx));
@@ -435,58 +406,15 @@ impl CurvesPanel {
                     })),
             );
         }
-        let heading = div()
-            .px(px(14.))
-            .pt(px(14.))
-            .pb(px(10.))
-            .child(
-                div()
-                    .text_size(px(TYPE_LABEL))
-                    .font_semibold()
-                    .text_color(design::popover_foreground())
-                    .child(t("editor:curves.graphTitle")),
-            )
-            .child(
-                div()
-                    .mt(px(4.))
-                    .text_size(px(TYPE_SMALL))
-                    .text_color(muted)
-                    .child(t("editor:curves.description")),
-            );
         let search = div()
-            .mx(px(10.))
-            .mb(px(8.))
-            .h(px(36.))
-            .relative()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(design::input_border())
-            .bg(design::field())
-            .child(
-                div().absolute().left(px(10.)).top(px(10.)).child(
-                    Icon::new(AssetIcon::Search)
-                        .with_size(px(15.))
-                        .text_color(muted),
-                ),
-            )
-            .child(
-                Input::new(&self.search)
-                    .aria_label(t("editor:curves.search"))
-                    .appearance(false)
-                    .bordered(false)
-                    .focus_bordered(false)
-                    .size_full()
-                    .pl(px(32.))
-                    .pr(px(8.))
-                    .text_size(px(TYPE_LABEL))
-                    .text_color(design::popover_foreground()),
-            );
+            .p(px(8.))
+            .child(ui::search_field(&self.search, t("editor:curves.search")));
         let add = Button::new("curves-add-file")
             .ghost()
             .w_full()
             .h(px(32.))
             .px(px(8.))
-            .rounded(px(6.))
+            .rounded(px(design::RADIUS))
             .accessibility_label(t("editor:curves.add"))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.set_open(false, window, cx);
@@ -510,15 +438,12 @@ impl CurvesPanel {
                 .test_support()
                 .occlude()
                 .absolute()
-                .top(px(44.))
+                .top(px(36.))
                 .right(px(0.))
                 .w(px(300.))
-                .rounded(px(10.))
-                .border_1()
-                .border_color(design::border_medium())
+                .rounded(px(design::CARD_RADIUS))
                 .bg(design::popover())
-                .shadow_md()
-                .child(heading)
+                .shadow_lg()
                 .child(search)
                 .child(body.vertical_scrollbar(&self.popup_scroll))
                 .child(
@@ -537,9 +462,6 @@ impl Render for CurvesPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let cx = &*cx;
         let foreground = design::text();
-        let curves = self.models.curves.read(cx);
-        let count =
-            curves.shown(CurveKind::Measurement).count() + curves.shown(CurveKind::Target).count();
         let open = self.open;
         h_flex()
             .relative()
@@ -555,9 +477,9 @@ impl Render for CurvesPanel {
             .child(
                 Button::new("curves")
                     .ghost()
-                    .h(px(36.))
+                    .h(px(design::CONTROL))
                     .px(px(12.))
-                    .rounded(px(6.))
+                    .rounded(px(design::RADIUS))
                     .accessibility_label(t("editor:curves.title"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.set_open(!this.open, window, cx);
@@ -568,7 +490,7 @@ impl Render for CurvesPanel {
                             .gap(px(8.))
                             .child(
                                 Icon::new(AssetIcon::Layers)
-                                    .with_size(px(18.))
+                                    .with_size(px(16.))
                                     .text_color(foreground),
                             )
                             .child(
@@ -579,18 +501,6 @@ impl Render for CurvesPanel {
                                     .child(t("editor:curves.title")),
                             )
                             .child(
-                                h_flex()
-                                    .h(px(20.))
-                                    .min_w(px(20.))
-                                    .px(px(5.))
-                                    .justify_center()
-                                    .rounded(px(5.))
-                                    .bg(design::accent())
-                                    .text_size(px(TYPE_CAPTION))
-                                    .text_color(design::muted())
-                                    .child(count.to_string()),
-                            )
-                            .child(
                                 Icon::new(AssetIcon::ChevronDown)
                                     .with_size(px(12.))
                                     .text_color(design::muted()),
@@ -598,21 +508,11 @@ impl Render for CurvesPanel {
                     ),
             )
             .child(
-                Button::new("add-curve")
-                    .ghost()
-                    .size(px(36.))
-                    .p(px(0.))
-                    .rounded(px(6.))
-                    .accessibility_label(t("editor:curves.add"))
-                    .tooltip(t("editor:curves.add"))
+                ui::icon_button("add-curve", AssetIcon::Plus, t("editor:curves.add"))
+                    .size(px(design::CONTROL))
                     .on_click(cx.listener(|this, _, window, cx| {
                         AddCurve::open(Purpose::Any, &this.models, window, cx);
-                    }))
-                    .child(
-                        Icon::new(AssetIcon::Plus)
-                            .with_size(px(18.))
-                            .text_color(foreground.opacity(0.78)),
-                    ),
+                    })),
             )
             .when(open, |panel| panel.child(self.render_popup(cx)))
     }

@@ -11,9 +11,9 @@ use std::path::PathBuf;
 
 use glacier_platform::udev::{self, UdevStatus};
 use gpui_kit::assets::IconName as AssetIcon;
-use gpui_kit::base::{Disableable as _, Selectable as _};
+use gpui_kit::base::Disableable as _;
 use gpui_kit::component::{
-    ActiveTheme, Icon, Sizable as _, Size, StyledExt as _,
+    Icon, Sizable as _, Size,
     button::{Button, ButtonVariants},
     h_flex,
     progress::Progress,
@@ -21,11 +21,10 @@ use gpui_kit::component::{
     switch::Switch,
     v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::diagnostics::DiagnosticsView;
-use crate::design::{self, TYPE_BODY, TYPE_CAPTION, TYPE_LABEL, TYPE_SMALL};
+use crate::design;
 use crate::i18n::{LANGUAGES, SYSTEM_LANGUAGE, Translator, t, tr};
 use crate::models::{Models, UpdateState};
 use crate::theme;
@@ -58,24 +57,6 @@ impl Section {
             Self::About => "shell:sections.about.label",
         })
     }
-
-    fn title(self) -> SharedString {
-        t(match self {
-            Self::General => "settings:sections.generalTitle",
-            Self::Appearance => "settings:sections.appearanceTitle",
-            Self::Diagnostics => "settings:sections.diagnosticsTitle",
-            Self::About => "settings:sections.about",
-        })
-    }
-
-    fn icon(self) -> AssetIcon {
-        match self {
-            Self::General => AssetIcon::Settings,
-            Self::Appearance => AssetIcon::Palette,
-            Self::Diagnostics => AssetIcon::Bug,
-            Self::About => AssetIcon::Info,
-        }
-    }
 }
 
 fn theme_locale_key(theme_id: &str) -> &'static str {
@@ -88,7 +69,9 @@ fn theme_locale_key(theme_id: &str) -> &'static str {
         "gruvbox" => "settings:themes.gruvboxDark",
         "catppuccin-mocha" => "settings:themes.catppuccinMocha",
         "catppuccin-latte" => "settings:themes.catppuccinLatteLight",
-        _ => "settings:themes.tokyoNight",
+        "tokyo-night" => "settings:themes.tokyoNight",
+        "glacier-light" => "settings:themes.glacierLight",
+        _ => "settings:themes.glacier",
     }
 }
 
@@ -212,55 +195,6 @@ impl SettingsView {
         ui::card().px(px(16.))
     }
 
-    fn render_nav(&self, cx: &Context<Self>) -> Div {
-        let items = Section::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(index, section)| {
-                let active = self.section == section;
-                let color = if active {
-                    design::accent_foreground()
-                } else {
-                    design::muted()
-                };
-                Button::new(("settings-nav", index))
-                    .ghost()
-                    .selected(active)
-                    .h(px(38.))
-                    .w_full()
-                    .px(px(12.))
-                    .rounded(px(6.))
-                    .accessibility_label(section.label())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.section = section;
-                        cx.notify();
-                    }))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                Icon::new(section.icon())
-                                    .with_size(px(16.))
-                                    .text_color(color),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_LABEL))
-                                    .font_weight(if active {
-                                        FontWeight(600.)
-                                    } else {
-                                        FontWeight(400.)
-                                    })
-                                    .text_color(color)
-                                    .child(section.label()),
-                            ),
-                    )
-            });
-        v_flex().w(px(184.)).flex_none().gap(px(4.)).children(items)
-    }
-
     fn render_general(&self, cx: &Context<Self>) -> Div {
         let saved = self.models.settings(cx).get();
         let live_settings = self.models.settings.clone();
@@ -292,16 +226,16 @@ impl SettingsView {
                 },
             )
         };
-        Self::card()
-            .child(setting_row(
-                t("settings:language.title"),
-                t("settings:language.description"),
-                ui::select(&self.language, t("settings:language.title"), false).w(px(240.)),
-                false,
-            ))
+        let language = Self::card().child(setting_row(
+            t("settings:language.title"),
+            SharedString::default(),
+            ui::select(&self.language, t("settings:language.title"), false).w(px(220.)),
+            true,
+        ));
+        let dac = Self::card()
             .child(setting_row(
                 t("settings:general.autoRead"),
-                t("settings:general.autoReadDescription"),
+                SharedString::default(),
                 self.persisted_toggle(
                     "auto-pull",
                     t("settings:general.autoRead"),
@@ -325,17 +259,13 @@ impl SettingsView {
                 t("settings:general.liveApply"),
                 t("settings:general.liveApplyUnavailable"),
                 live_toggle,
-                false,
-            ))
+                true,
+            ));
+        let graph = Self::card()
             .child(setting_row(
-                t("settings:general.snapFrequency"),
-                t("settings:general.snapFrequencyDescription"),
-                self.persisted_toggle(
-                    "snap-iso",
-                    t("settings:general.snapFrequency"),
-                    saved.snap_to_iso_frequencies,
-                    |saved, on| saved.snap_to_iso_frequencies = on,
-                ),
+                t("settings:general.showGraph"),
+                SharedString::default(),
+                show_toggle,
                 false,
             ))
             .child(setting_row(
@@ -350,11 +280,22 @@ impl SettingsView {
                 false,
             ))
             .child(setting_row(
-                t("settings:general.showGraph"),
-                t("settings:general.showGraphDescription"),
-                show_toggle,
+                t("settings:general.snapFrequency"),
+                t("settings:general.snapFrequencyDescription"),
+                self.persisted_toggle(
+                    "snap-iso",
+                    t("settings:general.snapFrequency"),
+                    saved.snap_to_iso_frequencies,
+                    |saved, on| saved.snap_to_iso_frequencies = on,
+                ),
                 true,
-            ))
+            ));
+        v_flex()
+            .w_full()
+            .gap(px(12.))
+            .child(language)
+            .child(dac)
+            .child(graph)
     }
 
     fn render_appearance(&self, cx: &Context<Self>) -> Div {
@@ -379,21 +320,19 @@ impl SettingsView {
                 }
             },
         );
-        v_flex()
-            .w_full()
-            .gap(px(24.))
-            .child(Self::card().child(setting_row(
+        Self::card()
+            .child(setting_row(
                 t("settings:appearance.colorTheme"),
-                t("settings:appearance.colorThemeDescription"),
-                ui::select(&self.theme, t("settings:appearance.colorTheme"), false).w(px(240.)),
-                true,
-            )))
-            .child(Self::card().child(setting_row(
+                SharedString::default(),
+                ui::select(&self.theme, t("settings:appearance.colorTheme"), false).w(px(220.)),
+                false,
+            ))
+            .child(setting_row(
                 t("settings:appearance.graphMode"),
                 t("settings:appearance.graphModeDescription"),
-                segmented.w(px(240.)),
+                segmented,
                 true,
-            )))
+            ))
     }
 
     fn run_udev(&mut self, install: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -499,6 +438,7 @@ impl SettingsView {
                 },
                 action,
             )
+            .secondary()
             .disabled(busy)
             .on_click(cx.listener(|this, _, window, cx| this.ask_udev(true, window, cx))),
         );
@@ -507,182 +447,108 @@ impl SettingsView {
                 labeled_button("udev-remove", AssetIcon::Trash, t("settings:common.remove"))
                     .ghost()
                     .disabled(busy)
-                    .border_1()
-                    .border_color(design::destructive().opacity(0.9))
                     .text_color(design::destructive_foreground())
                     .on_click(cx.listener(|this, _, window, cx| this.ask_udev(false, window, cx))),
             );
         }
-        let badge = div()
-            .flex_none()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(design::input_border())
-            .px(px(8.))
-            .py(px(2.))
-            .text_size(px(TYPE_SMALL))
-            .font_medium()
-            .line_height(relative(1.6))
-            .text_color(design::muted())
-            .child(badge);
         let row = h_flex()
             .w_full()
             .flex_wrap()
-            .min_h(px(76.))
-            .py(px(16.))
-            .gap(px(24.))
             .items_center()
-            .justify_between()
-            .when(self.udev_note.is_some(), |row| {
-                row.border_b_1().border_color(design::border_medium())
-            })
+            .gap(px(12.))
+            .py(px(12.))
             .child(
                 v_flex()
-                    .flex_grow(1.)
-                    .flex_shrink(1.)
-                    .flex_basis(px(240.))
-                    .min_w(px(0.))
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_weight(FontWeight(500.))
-                            .line_height(relative(1.35))
-                            .text_color(design::text())
-                            .child(title),
-                    )
-                    .child(
-                        h_flex()
-                            .items_baseline()
-                            .gap(px(4.))
-                            .child(small(t("settings:permissions.target"), design::muted()))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(0.))
-                                    .font_family(cx.theme().mono_font_family.clone())
-                                    .text_size(px(TYPE_SMALL))
-                                    .text_color(design::muted())
-                                    .child(status.dest_path.clone()),
-                            ),
-                    ),
-            )
-            .child(controls);
-        #[allow(unused_mut)]
-        let mut section = v_flex()
-            .w_full()
-            .gap(px(4.))
-            .pt(px(4.))
-            .pb(px(2.))
-            .child(
-                h_flex()
-                    .w_full()
-                    .min_h(px(44.))
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_semibold()
-                            .text_color(design::text())
-                            .child(t("settings:permissions.title")),
-                    )
-                    .child(badge),
-            )
-            .child(small(t("settings:permissions.description"), design::muted()).max_w(px(400.)))
-            .child(row)
-            .children(
-                self.udev_note
-                    .clone()
-                    .map(|note| small(note, design::muted())),
-            );
-        #[cfg(target_os = "linux")]
-        {
-            section = section.child(
-                v_flex()
-                    .w_full()
-                    .gap(px(12.))
-                    .pt(px(16.))
-                    .child(small(
-                        tr(
-                            "device:linuxUdevGuide.introduction",
-                            &[("filename", "69-glacier-eq.rules")],
-                        ),
-                        design::muted(),
-                    ))
+                    .flex_1()
+                    .min_w(px(200.))
+                    .gap(px(2.))
                     .child(
                         h_flex()
                             .items_center()
-                            .gap(px(8.))
-                            .child(
-                                labeled_button(
-                                    "udev-copy-command",
-                                    AssetIcon::Copy,
-                                    t("device:linuxUdevGuide.copyInstallCommand"),
-                                )
-                                .ghost()
-                                .on_click(cx.listener(
-                                    |this, _, _, cx| {
-                                        let app: &mut App = cx.borrow_mut();
-                                        app.write_to_clipboard(ClipboardItem::new_string(
-                                            udev::INSTALL_COMMAND.to_string(),
-                                        ));
-                                        let _ = this;
-                                        cx.notify();
-                                    },
-                                )),
+                            .gap(px(6.))
+                            .child(ui::heading(title))
+                            .child(ui::help(t("settings:permissions.description")))
+                            .child(ui::badge(badge, design::muted())),
+                    )
+                    .child(small(status.dest_path.clone(), design::muted())),
+            )
+            .child(controls);
+        #[allow(unused_mut)]
+        let mut section = Self::card().child(row).children(
+            self.udev_note
+                .clone()
+                .map(|note| small(note, design::muted()).pb(px(12.))),
+        );
+        #[cfg(target_os = "linux")]
+        {
+            section = section.child(
+                v_flex().w_full().pb(px(12.)).child(
+                    h_flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            labeled_button(
+                                "udev-copy-command",
+                                AssetIcon::Copy,
+                                t("device:linuxUdevGuide.copyInstallCommand"),
                             )
-                            .child(
-                                labeled_button(
-                                    "udev-save-rules",
-                                    AssetIcon::Download,
-                                    t("device:linuxUdevGuide.saveRules"),
-                                )
-                                .ghost()
-                                .on_click(cx.listener(
-                                    |_this, _, window, cx| {
-                                        let home = ["HOME", "USERPROFILE"]
-                                            .iter()
-                                            .find_map(std::env::var_os)
-                                            .map_or_else(std::env::temp_dir, PathBuf::from);
-                                        let receiver = {
-                                            let app: &mut App = cx.borrow_mut();
-                                            app.prompt_for_new_path(
-                                                &home,
-                                                Some("69-glacier-eq.rules"),
-                                            )
+                            .ghost()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let app: &mut App = cx.borrow_mut();
+                                app.write_to_clipboard(ClipboardItem::new_string(
+                                    udev::INSTALL_COMMAND.to_string(),
+                                ));
+                                let _ = this;
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            labeled_button(
+                                "udev-save-rules",
+                                AssetIcon::Download,
+                                t("device:linuxUdevGuide.saveRules"),
+                            )
+                            .ghost()
+                            .on_click(cx.listener(
+                                |_this, _, window, cx| {
+                                    let home = ["HOME", "USERPROFILE"]
+                                        .iter()
+                                        .find_map(std::env::var_os)
+                                        .map_or_else(std::env::temp_dir, PathBuf::from);
+                                    let receiver = {
+                                        let app: &mut App = cx.borrow_mut();
+                                        app.prompt_for_new_path(&home, Some("69-glacier-eq.rules"))
+                                    };
+                                    cx.spawn_in(window, async move |this, cx| {
+                                        let Ok(Ok(Some(path))) = receiver.await else {
+                                            return;
                                         };
-                                        cx.spawn_in(window, async move |this, cx| {
-                                            let Ok(Ok(Some(path))) = receiver.await else {
-                                                return;
-                                            };
-                                            let written = cx
-                                                .background_spawn(async move {
-                                                    std::fs::write(&path, udev::RULES)
-                                                })
-                                                .await;
-                                            let _ = this.update_in(cx, |_this, window, cx| {
-                                                if written.is_err() {
-                                                    Notice::error(t(
-                                                        "device:linuxUdevGuide.saveFailed",
-                                                    ))
-                                                    .show(window, cx);
-                                                }
-                                            });
-                                        })
-                                        .detach();
-                                    },
-                                )),
-                            ),
-                    ),
+                                        let written = cx
+                                            .background_spawn(async move {
+                                                std::fs::write(&path, udev::RULES)
+                                            })
+                                            .await;
+                                        let _ = this.update_in(cx, |_this, window, cx| {
+                                            if written.is_err() {
+                                                Notice::error(t(
+                                                    "device:linuxUdevGuide.saveFailed",
+                                                ))
+                                                .show(window, cx);
+                                            }
+                                        });
+                                    })
+                                    .detach();
+                                },
+                            )),
+                        ),
+                ),
             );
         }
         section
     }
 
     fn render_diagnostics(&self, cx: &Context<Self>) -> Div {
-        let mut stack = v_flex().w_full().gap(px(24.));
+        let mut stack = v_flex().w_full().gap(px(12.));
         if self.udev_status.supported {
             stack = stack.child(self.render_udev(cx));
         }
@@ -710,42 +576,16 @@ impl SettingsView {
             ("Ctrl/⌘ Shift R", "settings:shortcuts.reset"),
             ("Ctrl/⌘ Enter", "settings:shortcuts.write"),
         ];
-        let rows = shortcuts
+        let shortcuts = shortcuts
             .into_iter()
-            .enumerate()
-            .map(|(index, (keys, action))| {
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.))
-                    .py(px(8.))
-                    .when(index > 0, |row| {
-                        row.border_t_1().border_color(design::border_subtle())
-                    })
-                    .child(
-                        div()
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .text_size(px(TYPE_CAPTION))
-                            .text_color(design::text())
-                            .child(keys),
-                    )
-                    .child(small(t(action), design::muted()))
-            });
+            .map(|(keys, action)| (t(action), keys.into()));
         stack.child(
             v_flex()
                 .w_full()
                 .gap(px(8.))
-                .pt(px(4.))
-                .pb(px(2.))
-                .child(
-                    div()
-                        .text_size(px(TYPE_LABEL))
-                        .font_semibold()
-                        .text_color(design::text())
-                        .child(t("settings:shortcuts.title")),
-                )
-                .child(v_flex().w_full().children(rows)),
+                .pt(px(12.))
+                .child(ui::heading(t("settings:shortcuts.title")).px(px(16.)))
+                .child(ui::facts(shortcuts)),
         )
     }
 
@@ -839,39 +679,18 @@ impl SettingsView {
         );
         let hardware_busy =
             matches!(state, UpdateState::Ready { .. }) && self.models.dac(cx).is_busy();
-        let title_row = h_flex()
-            .items_center()
-            .gap(px(8.))
-            .child(
-                div()
-                    .text_size(px(TYPE_LABEL))
-                    .font_medium()
-                    .line_height(relative(1.35))
-                    .text_color(if unsupported {
-                        design::muted()
-                    } else {
-                        design::text()
-                    })
-                    .child(t("settings:updates.title")),
-            )
-            .children(badge.map(|text| {
-                div()
-                    .flex_none()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(design::input_border())
-                    .px(px(8.))
-                    .py(px(2.))
-                    .text_size(px(TYPE_SMALL))
-                    .font_medium()
-                    .text_color(design::muted())
-                    .child(text)
-            }));
         let info = v_flex()
             .flex_1()
             .min_w(px(0.))
-            .gap(px(4.))
-            .child(title_row)
+            .gap(px(2.))
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(ui::heading(t("settings:updates.title")))
+                    .children((!unsupported).then(|| ui::help(t("settings:updates.privacy"))))
+                    .children(badge.map(|text| ui::badge(text, design::muted()))),
+            )
             .child(small(
                 description,
                 if error.is_some() {
@@ -925,48 +744,16 @@ impl SettingsView {
                 }
             }))
         });
-        let mut card = v_flex()
-            .w_full()
-            .gap(px(4.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(if unsupported {
-                design::border_subtle()
-            } else {
-                design::border()
-            })
-            .bg(design::card())
-            .px(px(16.))
-            .child(
-                h_flex()
-                    .w_full()
-                    .min_h(px(76.))
-                    .py(px(16.))
-                    .gap(px(12.))
-                    .items_center()
-                    .child(
-                        Icon::new(if unsupported {
-                            AssetIcon::Lock
-                        } else {
-                            AssetIcon::Download
-                        })
-                        .with_size(px(20.))
-                        .text_color(
-                            if matches!(
-                                state,
-                                UpdateState::Available(_)
-                                    | UpdateState::Ready { .. }
-                                    | UpdateState::Downloading { .. }
-                            ) {
-                                design::ring()
-                            } else {
-                                design::muted()
-                            },
-                        ),
-                    )
-                    .child(info)
-                    .children(button),
-            );
+        let mut card = Self::card().child(
+            h_flex()
+                .w_full()
+                .min_h(px(60.))
+                .py(px(10.))
+                .gap(px(12.))
+                .items_center()
+                .child(info)
+                .children(button),
+        );
         if let UpdateState::Downloading { progress, .. } = state {
             let (fraction, known) = progress.percent();
             if known {
@@ -985,12 +772,7 @@ impl SettingsView {
         {
             card = card.child(small(notes.clone(), design::muted()).pb(px(14.)));
         }
-        let mut section = v_flex().w_full().child(card);
-        if !unsupported {
-            section =
-                section.child(small(t("settings:updates.privacy"), design::muted()).pt(px(8.)));
-        }
-        section
+        card
     }
 
     fn render_about(&self, cx: &Context<Self>) -> Div {
@@ -1000,165 +782,81 @@ impl SettingsView {
                 format!("v{}", env!("CARGO_PKG_VERSION")).into(),
             ),
             (t("settings:about.platform"), t("settings:about.desktop")),
-            (t("settings:about.hardware"), "Savitech SA9312L DSP".into()),
             (t("settings:about.license"), "GPL-3.0-only".into()),
         ];
-        let count = rows.len();
-        let specs =
-            rows.into_iter()
-                .enumerate()
-                .fold(ui::card(), |list, (index, (label, value))| {
-                    list.child(
+        let links = [
+            (
+                "https://github.com/Bukutsu/glacier-eq",
+                "settings:about.source",
+                "settings:about.sourceDescription",
+            ),
+            (
+                "https://github.com/Bukutsu/glacier-eq/wiki/Supported-Devices",
+                "settings:about.devices",
+                "settings:about.devicesDescription",
+            ),
+            (
+                "https://github.com/Bukutsu/glacier-eq/wiki/Troubleshooting",
+                "settings:about.troubleshooting",
+                "settings:about.troubleshootingDescription",
+            ),
+            (
+                "https://github.com/Bukutsu/glacier-eq/issues",
+                "settings:about.reportIssue",
+                "settings:about.reportIssueDescription",
+            ),
+        ];
+        let links = links
+            .into_iter()
+            .enumerate()
+            .map(|(index, (href, title, description))| {
+                let title = t(title);
+                Button::new(("external-link", index))
+                    .ghost()
+                    .h(px(40.))
+                    .w_full()
+                    .px(px(10.))
+                    .rounded(px(design::RADIUS))
+                    .accessibility_label(title.clone())
+                    .tooltip(t(description))
+                    .on_click(move |_, _, cx| cx.open_url(href))
+                    .child(
                         h_flex()
                             .w_full()
-                            .items_baseline()
-                            .gap(px(16.))
-                            .py(px(12.))
-                            .px(px(16.))
-                            .text_size(px(TYPE_LABEL))
-                            .line_height(relative(1.5))
-                            .when(index + 1 < count, |row| {
-                                row.border_b_1().border_color(design::border_medium())
-                            })
+                            .items_center()
+                            .justify_between()
+                            .child(ui::heading(title))
                             .child(
-                                div()
-                                    .flex_1()
-                                    .flex_basis(px(0.))
-                                    .min_w(px(0.))
-                                    .text_color(design::muted())
-                                    .child(label),
-                            )
-                            .child(
-                                div()
-                                    .flex_basis(px(0.))
-                                    .flex_grow(1.5)
-                                    .flex_shrink(1.)
-                                    .min_w(px(0.))
-                                    .text_align(TextAlign::Right)
-                                    .text_color(design::text())
-                                    .child(value),
+                                Icon::new(AssetIcon::ExternalLink)
+                                    .with_size(px(16.))
+                                    .text_color(design::muted()),
                             ),
                     )
-                });
-        let link = |index: usize,
-                    href: &'static str,
-                    icon: AssetIcon,
-                    title: SharedString,
-                    desc: SharedString| {
-            Button::new(("external-link", index))
-                .ghost()
-                .h(px(56.))
-                .w_full()
-                .py(px(12.))
-                .rounded(px(0.))
-                .border_b_1()
-                .border_color(design::border_subtle())
-                .accessibility_label(format!("{title}: {desc}"))
-                .on_click(move |_, _, cx| cx.open_url(href))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .gap(px(12.))
-                        .child(
-                            Icon::new(icon)
-                                .with_size(px(22.))
-                                .text_color(design::muted()),
-                        )
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .gap(px(2.))
-                                .child(div().text_size(px(TYPE_LABEL)).font_medium().child(title))
-                                .child(small(desc, design::muted())),
-                        )
-                        .child(
-                            Icon::new(AssetIcon::ExternalLink)
-                                .with_size(px(20.))
-                                .text_color(design::muted()),
-                        ),
-                )
-        };
-        let links = v_flex()
-            .w_full()
-            .pt(px(4.))
-            .pb(px(2.))
-            .child(
-                div()
-                    .text_size(px(TYPE_LABEL))
-                    .font_semibold()
-                    .text_color(design::text())
-                    .child(t("settings:about.links")),
-            )
-            .child(link(
-                0,
-                "https://github.com/Bukutsu/glacier-eq",
-                AssetIcon::Code,
-                t("settings:about.source"),
-                t("settings:about.sourceDescription"),
-            ))
-            .child(link(
-                1,
-                "https://github.com/Bukutsu/glacier-eq/wiki/Supported-Devices",
-                AssetIcon::Cpu,
-                t("settings:about.devices"),
-                t("settings:about.devicesDescription"),
-            ))
-            .child(link(
-                2,
-                "https://github.com/Bukutsu/glacier-eq/wiki/Troubleshooting",
-                AssetIcon::Wrench,
-                t("settings:about.troubleshooting"),
-                t("settings:about.troubleshootingDescription"),
-            ))
-            .child(link(
-                3,
-                "https://github.com/Bukutsu/glacier-eq/issues",
-                AssetIcon::Bug,
-                t("settings:about.reportIssue"),
-                t("settings:about.reportIssueDescription"),
-            ));
+            });
         v_flex()
             .w_full()
-            .gap(px(24.))
-            .child(
-                v_flex()
-                    .w_full()
-                    .gap(px(4.))
-                    .pt(px(4.))
-                    .pb(px(2.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_semibold()
-                            .text_color(design::text())
-                            .child("Glacier EQ"),
-                    )
-                    .child(small(t("settings:about.description"), design::muted()).max_w(px(400.))),
-            )
+            .gap(px(12.))
             .child(self.render_updates(cx))
-            .child(specs)
-            .child(links)
-            .child(small(t("settings:about.howItWorks"), design::muted()))
+            .child(ui::facts(rows))
+            .child(ui::card().p(px(6.)).gap(px(2.)).children(links))
     }
 }
 
 impl Render for SettingsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut column = v_flex().w_full().child(
-            div()
-                .text_size(px(TYPE_BODY))
-                .font_semibold()
-                .line_height(relative(1.3))
-                .text_color(design::text())
-                .mb(px(8.))
-                .child(self.section.title()),
+        let view = cx.entity();
+        let sections = Section::ALL.map(|section| Choice::new(section.label(), section));
+        let tabs = ui::tabs(
+            "settings-nav",
+            sections,
+            self.section,
+            move |section, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.section = section;
+                    cx.notify();
+                });
+            },
         );
-        if matches!(self.section, Section::General | Section::Appearance) {
-            column =
-                column.child(small(t("settings:savedAutomatically"), design::muted()).mb(px(24.)));
-        }
         let content = match self.section {
             Section::General => self.render_general(cx),
             Section::Appearance => self.render_appearance(cx),
@@ -1168,13 +866,6 @@ impl Render for SettingsView {
         design::v_scroll("settings-content")
             .size_full()
             .min_h(px(0.))
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_start()
-                    .gap(px(32.))
-                    .child(self.render_nav(cx))
-                    .child(v_flex().flex_1().min_w(px(0.)).child(column.child(content))),
-            )
+            .child(super::reading_column().child(tabs).child(content))
     }
 }

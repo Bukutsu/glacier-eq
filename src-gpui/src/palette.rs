@@ -15,26 +15,20 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 use serde_json::Value;
 
-pub const DEFAULT_ID: &str = "tokyo-night";
+pub const DEFAULT_ID: &str = "glacier";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
     pub accent: u32,
-    pub accent_foreground: u32,
     pub background: u32,
     pub bg_dark: u32,
-    pub blue: u32,
     pub canvas_grid: u32,
     pub canvas_grid_strong: u32,
-    pub card: u32,
     pub cyan: u32,
-    pub destructive: u32,
     pub destructive_foreground: u32,
-    pub field_background: u32,
     pub foreground: u32,
     pub green: u32,
     pub input: u32,
-    pub line_medium: u32,
     pub line_soft: u32,
     pub line_subtle: u32,
     pub muted_foreground: u32,
@@ -111,21 +105,15 @@ impl Palette {
         }
         Self {
             accent: color(theme, colors, "accent.background"),
-            accent_foreground: color(theme, colors, "accent.foreground"),
             background: color(theme, colors, "background"),
             bg_dark: color(theme, colors, "glacier.bg_dark"),
-            blue: color(theme, colors, "base.blue"),
             canvas_grid: color(theme, colors, "chart.grid"),
             canvas_grid_strong: color(theme, colors, "glacier.canvas_grid_strong"),
-            card: color(theme, colors, "list.background"),
             cyan: color(theme, colors, "base.cyan"),
-            destructive: color(theme, colors, "base.red"),
             destructive_foreground: color(theme, colors, "danger.background"),
-            field_background: color(theme, colors, "glacier.field_background"),
             foreground: color(theme, colors, "foreground"),
             green: color(theme, colors, "base.green"),
             input: color(theme, colors, "input.border"),
-            line_medium: color(theme, colors, "glacier.line_medium"),
             line_soft: color(theme, colors, "glacier.line_soft"),
             line_subtle: color(theme, colors, "glacier.line_subtle"),
             muted_foreground: color(theme, colors, "muted.foreground"),
@@ -168,16 +156,9 @@ pub fn is_known(id: &str) -> bool {
     THEMES.iter().any(|theme| theme.id == id)
 }
 
-/// Resolve legacy aliases and known ids to the current theme id.
+/// The embedded copy of a known theme id.
 pub fn canonical_id(id: &str) -> Option<&'static str> {
-    match id {
-        "glacier" => Some("tokyo-night"),
-        "glacier-light" => Some("tokyo-night-day"),
-        other => THEMES
-            .iter()
-            .find(|theme| theme.id == other)
-            .map(|theme| theme.id.as_str()),
-    }
+    theme_ids().find(|known| *known == id)
 }
 
 #[cfg(test)]
@@ -193,9 +174,8 @@ mod tests {
     }
 
     #[test]
-    fn aliases_resolve_and_unknown_ids_do_not() {
-        assert_eq!(canonical_id("glacier"), Some("tokyo-night"));
-        assert_eq!(canonical_id("glacier-light"), Some("tokyo-night-day"));
+    fn known_ids_resolve_and_unknown_ids_do_not() {
+        assert_eq!(canonical_id("glacier"), Some("glacier"));
         assert_eq!(canonical_id("nord"), Some("nord"));
         assert_eq!(canonical_id("nope"), None);
         assert!(is_known(DEFAULT_ID));

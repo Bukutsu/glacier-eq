@@ -5,6 +5,7 @@
 //!
 //! Scope: desktop GPUI app (Linux/Windows); web and Android are separate apps.
 
+mod assets;
 mod design;
 
 mod diagnostics;
@@ -105,7 +106,7 @@ fn main() {
         }
     };
     application
-        .with_assets({
+        .with_assets(assets::Assets({
             #[cfg(target_family = "wasm")]
             {
                 // Icons are fetched from {origin}{base}/assets/icons/...; the
@@ -126,18 +127,12 @@ fn main() {
             {
                 gpui_kit::assets::AllAssets
             }
-        })
+        }))
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx| {
             gpui_kit::init(cx);
             views::bind_keys(cx);
-            // Browsers expose no system fonts; register one for the web build.
-            #[cfg(target_family = "wasm")]
-            cx.text_system()
-                .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
-                    "../assets/fonts/DejaVuSans.ttf"
-                ))])
-                .expect("font registration");
+            assets::register_fonts(cx);
             theme::load_theme_registry(cx);
             #[allow(unused_mut)]
             let mut settings = settings::load();
