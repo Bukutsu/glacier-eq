@@ -294,7 +294,7 @@ impl Shell {
             .h_full()
             .flex_none()
             .gap(px(16.))
-            .pt(px(12.))
+            .pt(px(36.))
             .px(px(12.))
             .pb(px(16.))
             .bg(design::sidebar())
