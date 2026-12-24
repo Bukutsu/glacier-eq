@@ -27,7 +27,7 @@ use self::compare::Compare;
 use super::{Editor, Profiles, Settings};
 use crate::diagnostics::{Level, record};
 use crate::i18n::{t, tr};
-use crate::ui::Notice;
+use crate::ui::{Notice, NoticeKind};
 
 /// How long to wait for a DAC that restarts after a save.
 const RECONNECT_LIMIT: Duration = Duration::from_secs(15);
@@ -483,13 +483,25 @@ impl Dac {
         let Some(connected) = self.connected() else {
             return;
         };
-        let message = if connected.is_emulated() {
-            t("device:useDeviceSession.disconnected")
+        let emulated = connected.is_emulated();
+        let name = if !connected.device.profile.name.is_empty() {
+            connected.device.profile.name.to_string()
         } else {
-            t("device:useDeviceSession.disconnectedFromDevice")
+            connected.device.product_string.clone()
+        };
+        let message = if emulated {
+            t("device:useDeviceSession.disconnected")
+        } else if !name.is_empty() {
+            format!(
+                "{} — {name}",
+                t("device:useDeviceSession.deviceDisconnected")
+            )
+            .into()
+        } else {
+            t("device:useDeviceSession.deviceDisconnected")
         };
         self.close(cx);
-        cx.emit(Notice::success(message));
+        cx.emit(Notice::new(NoticeKind::Info, message));
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {

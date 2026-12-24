@@ -22,7 +22,9 @@ fn migrate_theme(theme: &str) -> &str {
 }
 
 fn is_known_theme(theme: &str) -> bool {
-    theme == crate::theme::THEME_PREFERENCE_AUTO || crate::palette::is_known(theme)
+    theme == crate::theme::THEME_PREFERENCE_AUTO
+        || theme == crate::theme::THEME_PREFERENCE_CUSTOM
+        || crate::palette::is_known(theme)
 }
 
 /// Live apply became the default. Installs whose file carries the old explicit

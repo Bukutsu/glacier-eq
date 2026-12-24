@@ -72,7 +72,13 @@ impl Shell {
                 ));
                 {
                     let app: &mut App = cx.borrow_mut();
-                    theme::apply(&saved.theme, window.appearance(), app);
+                    let custom = crate::custom_theme::read_from_settings(&saved);
+                    theme::apply_with_custom(
+                        &saved.theme,
+                        custom.as_ref(),
+                        window.appearance(),
+                        app,
+                    );
                 }
                 let _ = this;
                 cx.notify();
@@ -265,7 +271,14 @@ impl Shell {
             "device:sidebarDevice.device",
             &[("name", title.as_ref()), ("status", status.as_ref())],
         );
-        let dot = div().size(px(6.)).flex_none().rounded_full().bg(color);
+        let icon = Icon::new(match self.models.dac(cx).link() {
+            Link::Connected(_) => AssetIcon::Link,
+            Link::Connecting | Link::Reconnecting { .. } => AssetIcon::RotateCw,
+            Link::Offline => AssetIcon::Unlink,
+        })
+        .with_size(px(14.))
+        .flex_none()
+        .text_color(color);
         let title = |color| {
             div()
                 .min_w(px(0.))
@@ -289,7 +302,7 @@ impl Shell {
                         .min_w(px(0.))
                         .items_center()
                         .gap(px(6.))
-                        .child(dot)
+                        .child(icon)
                         .child(
                             small(status, design::muted())
                                 .min_w(px(0.))
@@ -302,7 +315,7 @@ impl Shell {
                 .w_full()
                 .items_center()
                 .gap(px(8.))
-                .child(dot)
+                .child(icon)
                 .child(title(design::muted()))
         };
         Button::new("sidebar-device")

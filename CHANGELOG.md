@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- Make your own color theme: choose **Custom** under Settings > Appearance on desktop and web, or in the Android theme list. Set the accent, background and text colors, or start from one of four palettes. Thanks to @Javi-Quevedo.
+- On a DAC that uses whole-decibel preamp steps, the app tells you when it rounds the value you typed.
+- Android shows a short message when a DAC connects or disconnects.
+
 ### Changed
 
 - The desktop and web apps have a new design. The EQ page shows every band in a list beside a larger graph, with the selected band's controls below it. Tuning and Profiles use the same side panel, and **Generate EQ** always stays in view.

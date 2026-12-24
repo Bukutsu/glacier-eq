@@ -281,7 +281,7 @@ pub fn info_block(title: SharedString, description: SharedString, error: bool) -
             h_flex()
                 .items_center()
                 .gap(px(6.))
-                .child(heading(title))
+                .child(heading(title).min_w(px(0.)))
                 .children(help_text.map(help)),
         )
         .children(problem.map(|text| small(text, design::destructive_foreground())))

@@ -6,6 +6,7 @@
 //! Scope: desktop GPUI app (Linux/Windows); web and Android are separate apps.
 
 mod assets;
+mod custom_theme;
 mod design;
 
 mod diagnostics;
@@ -157,7 +158,8 @@ fn main() {
 
             gpui_kit::open_window(options, cx, move |window, cx| {
                 window.set_window_title("Glacier EQ");
-                theme::apply(&settings.theme, window.appearance(), cx);
+                let custom = custom_theme::read_from_settings(&settings);
+                theme::apply_with_custom(&settings.theme, custom.as_ref(), window.appearance(), cx);
                 cx.new(|cx| views::Shell::new(window, settings, cx))
             })
             .detach_and_log_err(cx);

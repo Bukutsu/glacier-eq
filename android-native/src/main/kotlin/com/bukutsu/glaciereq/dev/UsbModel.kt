@@ -66,6 +66,13 @@ internal class Connection(val dac: Dac, val id: Long) {
     }
 }
 
+internal data class ConnectionNotice(
+    val seq: Long,
+    val connected: Boolean,
+    val name: String,
+    val isError: Boolean = false,
+)
+
 internal class UsbModel @JvmOverloads constructor(
     private val app: Application,
     private val worker: ExecutorService = Executors.newSingleThreadExecutor(),
@@ -80,8 +87,19 @@ internal class UsbModel @JvmOverloads constructor(
         private set
     var notice by mutableStateOf("")
         private set
+    var connectionNotice by mutableStateOf<ConnectionNotice?>(null)
+        private set
+    private var noticeSeq = 0L
     var current by mutableStateOf<Connection?>(null)
         private set
+
+    private fun emitConnectionNotice(connected: Boolean, name: String, isError: Boolean = false) {
+        connectionNotice = ConnectionNotice(++noticeSeq, connected, name, isError)
+    }
+
+    fun consumeConnectionNotice(seq: Long) {
+        if (connectionNotice?.seq == seq) connectionNotice = null
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -165,6 +183,7 @@ internal class UsbModel @JvmOverloads constructor(
                 if (!cleared) {
                     current = session
                     AppStores.log("info", "usb", "Connected simulated ${dac.name}")
+                    emitConnectionNotice(connected = true, name = dac.name)
                 }
             }
             if (AppStores.settingsOrNull()?.autoRead == false) {
@@ -306,13 +325,19 @@ internal class UsbModel @JvmOverloads constructor(
         // are the point, and reading an EQ from it would fail.
         if (!session.dac.hardwareEq) {
             main.post {
-                if (current === session) session.status = "Connected. This device has no hardware EQ."
+                if (current === session) {
+                    session.status = "Connected. This device has no hardware EQ."
+                    emitConnectionNotice(connected = true, name = session.dac.name)
+                }
             }
             return@run
         }
         if (AppStores.settingsOrNull()?.autoRead == false) {
             main.post {
-                if (current === session) session.status = "Connected. Tap Read EQ to load its settings."
+                if (current === session) {
+                    session.status = "Connected. Tap Read EQ to load its settings."
+                    emitConnectionNotice(connected = true, name = session.dac.name)
+                }
             }
             return@run
         }
@@ -329,6 +354,7 @@ internal class UsbModel @JvmOverloads constructor(
                 session.edited = reading.bands
                 session.reading = reading
                 session.status = ""
+                emitConnectionNotice(connected = true, name = session.dac.name)
             }
         }
     }
@@ -638,6 +664,7 @@ internal class UsbModel @JvmOverloads constructor(
         session.cancelled = true
         current = null
         notice = message
+        emitConnectionNotice(connected = false, name = session.dac.name, isError = message.isNotEmpty())
         AppStores.log("info", "usb", "Disconnected ${session.dac.name}: $message")
         worker.execute { session.hid?.closeConnection() }
         scan()

@@ -37,6 +37,7 @@ internal val themeOptions = listOf(
     ThemeOption("gruvbox-dark", R.string.theme_gruvbox_dark, R.string.theme_gruvbox_dark_desc),
     ThemeOption("catppuccin-mocha", R.string.theme_catppuccin_mocha, R.string.theme_catppuccin_mocha_desc),
     ThemeOption("catppuccin-latte", R.string.theme_catppuccin_latte, R.string.theme_catppuccin_latte_desc),
+    ThemeOption("custom", R.string.theme_custom, R.string.theme_custom_desc),
 )
 
 /**
@@ -308,7 +309,7 @@ internal fun systemScheme(context: android.content.Context, dark: Boolean): Colo
 }
 
 @Composable
-internal fun glacierScheme(theme: String): ColorScheme {
+internal fun glacierScheme(theme: String, customTheme: CustomThemeData? = null): ColorScheme {
     val systemDark = isSystemInDarkTheme()
     val context = LocalContext.current
     val themes = remember(context) { loadDesktopThemes(context) }
@@ -324,6 +325,7 @@ internal fun glacierScheme(theme: String): ColorScheme {
         }
         "auto" -> desktopPalette(palette(if (systemDark) "tokyo-night" else "tokyo-night-day"))
         "gruvbox-dark" -> desktopPalette(palette("gruvbox"))
+        "custom" -> resolveCustomColorScheme(customTheme).scheme
         else -> desktopPalette(palette(theme))
     }
 }

@@ -10,6 +10,7 @@ mod banks;
 mod choose_device;
 mod controls;
 mod curves_panel;
+mod custom_theme;
 mod device;
 mod diagnostics;
 mod eq;

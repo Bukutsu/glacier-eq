@@ -33,7 +33,8 @@
     "showGain": "Show preamp gain",
     "hideGain": "Hide preamp gain",
     "manual": "Manual",
-    "autoPreamp": "Auto preamp"
+    "autoPreamp": "Auto preamp",
+    "roundedToWholeDb": "This DAC uses 1 dB steps. The editor is set to {{value, number}} dB."
   },
   "debug": {
     "warning": "Auto-discard EQ warning",

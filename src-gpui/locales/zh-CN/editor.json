@@ -33,7 +33,8 @@
     "autoPreamp": "自动前级增益",
     "showGain": "显示前级增益",
     "hideGain": "隐藏前级增益",
-    "manual": "手动"
+    "manual": "手动",
+    "roundedToWholeDb": "此 DAC 以 1 dB 为步长。编辑器中的设置为 {{value, number}} dB。"
   },
   "debug": {
     "warning": "自动丢弃 EQ 警告",

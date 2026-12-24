@@ -128,7 +128,8 @@
     "dracula": "Dracula",
     "gruvboxDark": "Gruvbox Dark",
     "catppuccinMocha": "Catppuccin Mocha",
-    "catppuccinLatteLight": "Catppuccin Latte (claro)"
+    "catppuccinLatteLight": "Catppuccin Latte (claro)",
+    "custom": "Personalizado"
   },
   "persistence": {
     "saveFailed": "No se han podido guardar los ajustes. Los cambios podrían perderse al reiniciar: {{error}}",
@@ -163,5 +164,31 @@
     "privacy": "Glacier EQ consulta las versiones de GitHub una vez al iniciar. Las descargas se verifican con la clave de firma de Glacier EQ antes de instalarse.",
     "availableToast": "Glacier EQ {{version}} está disponible. Abre Ajustes > Acerca de para actualizar.",
     "getLatestApk": "Obtener el APK más reciente"
+  },
+  "customTheme": {
+    "accent": "Acento",
+    "accentDescription": "Color de los botones y elementos seleccionados.",
+    "background": "Fondo",
+    "backgroundDescription": "Color de fondo de la aplicación.",
+    "foreground": "Texto",
+    "foregroundDescription": "Color principal del texto.",
+    "reset": "Restablecer colores",
+    "lowContrast": "Se aclara u oscurece el tono del texto para que se pueda leer.",
+    "chooseColor": "Elegir color para {{role}}",
+    "invalidHex": "Introduce un color HEX como #5370B5.",
+    "recent": "Colores recientes",
+    "quickPalettes": "Paletas rápidas",
+    "palettes": {
+      "mauve": "Malva",
+      "violet": "Violeta",
+      "midnight": "Azul noche",
+      "plum": "Ciruela"
+    },
+    "currentColor": "Actual",
+    "colorPlaneValues": "Saturación {{saturation}} %, brillo {{brightness}} %",
+    "hue": "Matiz",
+    "colorFormat": "Formato de color",
+    "colorValue": "Valor del color",
+    "invalidColor": "Introduce un color válido en el formato seleccionado."
   }
 }
