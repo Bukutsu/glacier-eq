@@ -119,6 +119,8 @@
   "themes": {
     "autoSystemTheme": "Automático (tema do sistema)",
     "systemMaterialYou": "Sistema (Material You)",
+    "glacier": "Glacier",
+    "glacierLight": "Glacier (claro)",
     "tokyoNight": "Tokyo Night",
     "tokyoNightStorm": "Tokyo Night Storm",
     "tokyoNightDayLight": "Tokyo Night Day (claro)",

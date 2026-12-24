@@ -22,12 +22,13 @@ use super::header::{HeaderView, Tab};
 use super::profiles::ProfilesView;
 use super::settings::SettingsView;
 use super::tuning::TuningView;
-use crate::design::{self, TYPE_CAPTION, TYPE_LABEL};
+use super::window_frame;
+use crate::design::{self, TYPE_LABEL};
 use crate::i18n::{self, t, tr};
 use crate::models::{Link, Models};
 use crate::settings::AppSettings;
 use crate::theme;
-use crate::ui::Notice;
+use crate::ui::{Notice, small};
 
 pub struct OpenEditor;
 
@@ -215,10 +216,10 @@ impl Shell {
         Button::new(id)
             .ghost()
             .selected(active)
-            .h(px(36.))
+            .h(px(30.))
             .w_full()
-            .px(px(12.))
-            .rounded(px(6.))
+            .px(px(8.))
+            .rounded(px(design::RADIUS))
             .accessibility_label(label.clone())
             .on_click(cx.listener(move |this, _, _, cx| this.select_tab(tab, cx)))
             .child(
@@ -230,152 +231,148 @@ impl Shell {
                     .child(
                         div()
                             .text_size(px(TYPE_LABEL))
-                            .font_weight(if active {
-                                FontWeight(500.)
-                            } else {
-                                FontWeight(400.)
-                            })
+                            .font_medium()
                             .text_color(color)
                             .child(label),
                     ),
             )
     }
 
-    fn render_sidebar(&self, cx: &Context<Self>) -> Div {
-        let dac = self.models.dac(cx);
-        let (dot, status, name) = match dac.link() {
-            Link::Reconnecting { target, .. } => (
-                design::yellow(),
-                t("device:deviceOperations.reconnecting"),
-                SharedString::from(target.profile_name.clone()),
+    /// The connected DAC and whether it holds the EQ in the editor.
+    fn render_device_status(&self, cx: &Context<Self>) -> Button {
+        let (color, status) = super::header::connection_status(&self.models, cx);
+        let name = match self.models.dac(cx).link() {
+            Link::Reconnecting { target, .. } => Some(target.profile_name.clone()),
+            Link::Connected(connected) => Some(
+                [
+                    connected.device.profile.name,
+                    connected.device.product_string.as_str(),
+                ]
+                .into_iter()
+                .find(|name| !name.is_empty())
+                .map_or_else(
+                    || t("device:sidebarDevice.connectedDac").to_string(),
+                    str::to_string,
+                ),
             ),
-            Link::Connected(connected) => {
-                let display = if connected.device.profile.name.is_empty() {
-                    if connected.device.product_string.is_empty() {
-                        t("device:sidebarDevice.connectedDac").to_string()
-                    } else {
-                        connected.device.product_string.clone()
-                    }
-                } else {
-                    connected.device.profile.name.to_string()
-                };
-                (
-                    if connected.is_emulated() {
-                        design::yellow()
-                    } else {
-                        design::green()
-                    },
-                    t(if connected.is_emulated() {
-                        "device:sidebarDevice.simulation"
-                    } else {
-                        "device:sidebarDevice.connected"
-                    }),
-                    SharedString::from(display),
-                )
-            }
-            Link::Offline | Link::Connecting => (
-                design::muted(),
-                t("device:sidebarDevice.offline"),
-                t("device:sidebarDevice.noDacConnected"),
-            ),
+            Link::Offline | Link::Connecting => None,
         };
-        let aria = tr(
-            "device:sidebarDevice.device",
-            &[("name", name.as_ref()), ("status", status.as_ref())],
+        let title = name.clone().map_or_else(
+            || t("device:sidebarDevice.noDacConnected"),
+            SharedString::from,
         );
+        let label = tr(
+            "device:sidebarDevice.device",
+            &[("name", title.as_ref()), ("status", status.as_ref())],
+        );
+        let dot = div().size(px(6.)).flex_none().rounded_full().bg(color);
+        let title = |color| {
+            div()
+                .min_w(px(0.))
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(px(TYPE_LABEL))
+                .font_medium()
+                .text_color(color)
+                .child(title.clone())
+        };
+        let content = if name.is_some() {
+            v_flex()
+                .w_full()
+                .min_w(px(0.))
+                .items_start()
+                .gap(px(2.))
+                .child(title(design::text()))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .min_w(px(0.))
+                        .items_center()
+                        .gap(px(6.))
+                        .child(dot)
+                        .child(
+                            small(status, design::muted())
+                                .min_w(px(0.))
+                                .whitespace_nowrap()
+                                .text_ellipsis(),
+                        ),
+                )
+        } else {
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap(px(8.))
+                .child(dot)
+                .child(title(design::muted()))
+        };
+        Button::new("sidebar-device")
+            .ghost()
+            .w_full()
+            .h_auto()
+            .justify_start()
+            .p(px(8.))
+            .rounded(px(design::RADIUS))
+            .accessibility_label(label)
+            .on_click(cx.listener(|this, _, _, cx| this.select_tab(Tab::Device, cx)))
+            .child(content)
+    }
+
+    fn render_sidebar(&self, cx: &Context<Self>) -> Div {
+        let items = |tabs: &[(&'static str, Tab, AssetIcon, &str)]| {
+            v_flex().w_full().gap(px(2.)).children(
+                tabs.iter()
+                    .map(|(id, tab, icon, key)| self.nav_item(id, t(key), *icon, *tab, cx)),
+            )
+        };
         v_flex()
-            .w(px(192.))
+            .w(px(208.))
             .h_full()
             .flex_none()
-            .gap(px(16.))
-            .pt(px(12.))
-            .px(px(12.))
-            .pb(px(16.))
+            .px(px(10.))
+            .pb(px(10.))
             .bg(design::sidebar())
-            .border_r_1()
-            .border_color(design::border())
             .child(
-                v_flex()
+                window_frame::drag_area("sidebar-drag-top")
                     .w_full()
-                    .gap(px(4.))
-                    .child(self.nav_item(
-                        "eq",
-                        t("shell:sections.eq.label"),
-                        AssetIcon::SlidersHorizontal,
-                        Tab::Eq,
-                        cx,
-                    ))
-                    .child(self.nav_item(
-                        "tuning",
-                        t("shell:sections.tuning.label"),
-                        AssetIcon::Target,
-                        Tab::Tuning,
-                        cx,
-                    ))
-                    .child(self.nav_item(
-                        "profiles",
-                        t("shell:sections.profiles.label"),
-                        AssetIcon::Folder,
-                        Tab::Profiles,
-                        cx,
-                    ))
-                    .child(div().w_full().h(px(1.)).my(px(12.)).bg(design::border()))
-                    .child(self.nav_item(
-                        "device",
-                        t("shell:sections.device.label"),
-                        AssetIcon::Cpu,
-                        Tab::Device,
-                        cx,
-                    ))
-                    .child(self.nav_item(
-                        "settings",
-                        t("shell:sections.settings.label"),
-                        AssetIcon::Settings,
-                        Tab::Settings,
-                        cx,
-                    )),
+                    .h(px(12.)),
             )
-            .child(
-                Button::new("sidebar-device")
-                    .ghost()
-                    .mt_auto()
-                    .w_full()
-                    .h_auto()
-                    .justify_start()
-                    .px(px(8.))
-                    .py(px(8.))
-                    .rounded(px(6.))
-                    .accessibility_label(aria)
-                    .on_click(cx.listener(|this, _, _, cx| this.select_tab(Tab::Device, cx)))
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .min_w(px(0.))
-                            .items_start()
-                            .gap(px(4.))
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .child(div().size(px(6.)).rounded_full().bg(dot))
-                                    .child(
-                                        div()
-                                            .text_size(px(TYPE_CAPTION))
-                                            .text_color(design::muted())
-                                            .child(status),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .w_full()
-                                    .min_w(px(0.))
-                                    .text_size(px(TYPE_LABEL))
-                                    .font_medium()
-                                    .text_color(design::text())
-                                    .child(name),
-                            ),
-                    ),
-            )
+            .child(items(&[
+                (
+                    "eq",
+                    Tab::Eq,
+                    AssetIcon::SlidersHorizontal,
+                    "shell:sections.eq.label",
+                ),
+                (
+                    "tuning",
+                    Tab::Tuning,
+                    AssetIcon::Target,
+                    "shell:sections.tuning.label",
+                ),
+                (
+                    "profiles",
+                    Tab::Profiles,
+                    AssetIcon::Folder,
+                    "shell:sections.profiles.label",
+                ),
+            ]))
+            .child(div().h(px(18.)))
+            .child(items(&[
+                (
+                    "device",
+                    Tab::Device,
+                    AssetIcon::Cpu,
+                    "shell:sections.device.label",
+                ),
+                (
+                    "settings",
+                    Tab::Settings,
+                    AssetIcon::Settings,
+                    "shell:sections.settings.label",
+                ),
+            ]))
+            .child(window_frame::drag_area("sidebar-drag").w_full().flex_1())
+            .child(self.render_device_status(cx))
     }
 
     fn render_compact_nav(&self, cx: &Context<Self>) -> Div {
@@ -409,13 +406,11 @@ impl Shell {
             .items_center()
             .justify_around()
             .px(px(8.))
-            .bg(design::background())
-            .border_t_1()
-            .border_color(design::border_medium());
+            .bg(design::sidebar());
         for (index, (tab, icon, key)) in tabs.into_iter().enumerate() {
             let active = self.tab == tab;
             let color = if active {
-                design::primary()
+                design::text()
             } else {
                 design::muted()
             };
@@ -426,7 +421,7 @@ impl Shell {
                     .selected(active)
                     .flex_1()
                     .h(px(48.))
-                    .rounded(px(6.))
+                    .rounded(px(design::RADIUS))
                     .accessibility_label(label.clone())
                     .on_click(cx.listener(move |this, _, _, cx| this.select_tab(tab, cx)))
                     .child(
@@ -451,109 +446,6 @@ impl Shell {
             );
         }
         nav
-    }
-
-    fn window_control_label(action: &str) -> SharedString {
-        let key = match action {
-            "minimize" => "window:minimize",
-            "maximize" => "window:maximize",
-            _ => "window:close",
-        };
-        let localized = t(key);
-        if localized.as_ref() != key {
-            return localized;
-        }
-        // The window controls have no catalog entries elsewhere.
-        let text = match (i18n::language().as_str(), action) {
-            ("de", "minimize") => "Minimieren",
-            ("de", "maximize") => "Maximieren",
-            ("de", "close") => "Schließen",
-            ("es", "minimize") => "Minimizar",
-            ("es", "maximize") => "Maximizar",
-            ("es", "close") => "Cerrar",
-            ("fr", "minimize") => "Réduire",
-            ("fr", "maximize") => "Agrandir",
-            ("fr", "close") => "Fermer",
-            ("pt-BR", "minimize") => "Minimizar",
-            ("pt-BR", "maximize") => "Maximizar",
-            ("pt-BR", "close") => "Fechar",
-            ("ja", "minimize") => "最小化",
-            ("ja", "maximize") => "最大化",
-            ("ja", "close") => "閉じる",
-            ("th", "minimize") => "ย่อ",
-            ("th", "maximize") => "ขยาย",
-            ("th", "close") => "ปิด",
-            ("zh-CN", "minimize") => "最小化",
-            ("zh-CN", "maximize") => "最大化",
-            ("zh-CN", "close") => "关闭",
-            (_, "minimize") => "Minimize",
-            (_, "maximize") => "Maximize",
-            _ => "Close",
-        };
-        text.into()
-    }
-
-    fn render_titlebar(&self) -> Div {
-        let muted = design::muted();
-        let control =
-            |id: &'static str, label: SharedString, icon: AssetIcon, click: fn(&mut Window)| {
-                Button::new(id)
-                    .ghost()
-                    .size(px(22.))
-                    .p(px(0.))
-                    .rounded_full()
-                    .accessibility_label(label)
-                    .on_click(move |_, window, _| click(window))
-                    .child(Icon::new(icon).with_size(px(14.)).text_color(muted))
-            };
-        h_flex()
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .h(px(32.))
-            .items_center()
-            .child(
-                div()
-                    .id("titlebar-drag")
-                    .window_control_area(WindowControlArea::Drag)
-                    .flex_1()
-                    .h_full()
-                    .on_mouse_down(MouseButton::Left, |event, window, _| {
-                        if event.click_count == 2 {
-                            window.zoom_window();
-                        } else {
-                            window.start_window_move();
-                        }
-                    })
-                    .on_mouse_down(MouseButton::Right, |event, window, _| {
-                        window.show_window_menu(event.position);
-                    }),
-            )
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .pr(px(12.))
-                    .child(control(
-                        "window-minimize",
-                        Self::window_control_label("minimize"),
-                        AssetIcon::Minus,
-                        |window| window.minimize_window(),
-                    ))
-                    .child(control(
-                        "window-maximize",
-                        Self::window_control_label("maximize"),
-                        AssetIcon::Square,
-                        |window| window.zoom_window(),
-                    ))
-                    .child(control(
-                        "window-close",
-                        Self::window_control_label("close"),
-                        AssetIcon::X,
-                        |window| window.remove_window(),
-                    )),
-            )
     }
 }
 
@@ -580,10 +472,6 @@ impl Render for Shell {
             .min_w(px(0.))
             .h_full()
             .bg(design::background())
-            .pt(px(56.))
-            .px(px(24.))
-            .pb(px(24.))
-            .gap(px(24.))
             .child(self.header.clone())
             .child(div().flex_1().min_h(px(0.)).min_w(px(0.)).child(page));
         let shell = if compact {
@@ -624,6 +512,5 @@ impl Render for Shell {
                 actions::write_to_dac(&this.models, window, cx);
             }))
             .child(shell)
-            .child(self.render_titlebar())
     }
 }

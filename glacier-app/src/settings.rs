@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
 fn default_theme() -> String {
-    "tokyo-night".to_string()
+    "glacier".to_string()
 }
 
 #[derive(Clone, Debug, Serialize)]

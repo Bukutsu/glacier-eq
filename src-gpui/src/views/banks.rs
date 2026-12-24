@@ -5,19 +5,15 @@
 //! save an EQ.
 
 use gpui_kit::assets::IconName as AssetIcon;
-use gpui_kit::base::{Disableable as _, Selectable as _};
+use gpui_kit::base::Disableable as _;
 use gpui_kit::component::{
-    Sizable as _, Size, StyledExt as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    switch::Switch,
-    v_flex,
+    Sizable as _, Size, WindowExt as _, button::ButtonVariants as _, h_flex, switch::Switch, v_flex,
 };
 use gpui_kit::*;
 
 use super::actions;
 use super::rename::{Labels, Problem, Rename};
-use crate::design::{self, TYPE_LABEL, TYPE_SMALL};
+use crate::design::{self, TYPE_LABEL};
 use crate::i18n::{t, tr};
 use crate::models::{Connected, Models};
 use crate::ui::{self, Choice, Choices, Confirm, button, heading, icon_button, small};
@@ -107,61 +103,54 @@ pub fn list(models: &Models, cx: &App) -> Option<Div> {
     let connected = dac.connected().filter(|c| !c.banks().is_empty())?;
     let busy = dac.is_busy() || models.editor.read(cx).has_pending_draft();
     let named = connected.live_needs_bank();
-    let heading = v_flex()
+    let heading = h_flex()
         .w_full()
-        .gap(px(4.))
-        .child(small(t("device:melodyBanks.title"), design::muted()).font_medium())
-        .child(small(t("device:melodyBanks.instructions"), design::muted()));
+        .items_center()
+        .gap(px(6.))
+        .px(px(12.))
+        .child(heading(t("device:melodyBanks.title")).text_color(design::muted()))
+        .child(ui::help(t("device:melodyBanks.instructions")));
     let rows = connected
         .banks()
         .iter()
-        .map(|bank| row(*bank, connected, busy, models));
+        .map(|bank| row(*bank, connected, busy, models, cx));
     let live = named.then(|| {
         let label = t("device:melodyBanks.live");
         let dac = models.dac.clone();
-        v_flex()
+        h_flex()
             .w_full()
-            .gap(px(8.))
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.))
-                    .child(small(label.clone(), design::muted()))
-                    .child(
-                        Switch::new("melody-live")
-                            .with_size(Size::Large)
-                            .checked(!connected.is_live_paused())
-                            .disabled(busy)
-                            .accessibility_label(label)
-                            .on_change(move |live, _, cx| {
-                                let paused = !*live;
-                                dac.update(cx, |dac, cx| dac.pause_live(paused, cx));
-                            }),
-                    ),
-            )
-            .child(small(
+            .items_center()
+            .gap(px(12.))
+            .px(px(12.))
+            .child(ui::info_block(
+                label.clone(),
                 t("device:melodyBanks.liveDescription"),
-                design::muted(),
+                false,
             ))
+            .child(
+                Switch::new("melody-live")
+                    .with_size(Size::Medium)
+                    .checked(!connected.is_live_paused())
+                    .disabled(busy)
+                    .accessibility_label(label)
+                    .on_change(move |live, _, cx| {
+                        let paused = !*live;
+                        dac.update(cx, |dac, cx| dac.pause_live(paused, cx));
+                    }),
+            )
     });
     Some(
         v_flex()
             .w_full()
-            .gap(px(8.))
-            .mt(px(12.))
-            .pb(px(12.))
-            .border_b_1()
-            .border_color(design::border_subtle())
+            .gap(px(6.))
             .child(heading)
-            .child(v_flex().w_full().gap(px(2.)).px(px(8.)).children(rows))
+            .child(v_flex().w_full().gap(px(2.)).children(rows))
             .children(live)
             .children(connected.problem.clone().map(ui::error_box)),
     )
 }
 
-fn row(bank: u8, connected: &Connected, busy: bool, models: &Models) -> Div {
+fn row(bank: u8, connected: &Connected, busy: bool, models: &Models, cx: &App) -> Div {
     let index = usize::from(bank);
     let current = connected.bank == Some(bank);
     let number = connected.bank_number(bank).to_string();
@@ -175,41 +164,19 @@ fn row(bank: u8, connected: &Connected, busy: bool, models: &Models) -> Div {
         let models = models.clone();
         move |_: &ClickEvent, window: &mut Window, cx: &mut App| run(bank, &models, window, cx)
     };
-    let open = Button::new(("melody-bank-open", index))
-        .ghost()
-        .flex_1()
-        .min_w(px(0.))
-        .h(px(52.))
-        .px(px(12.))
-        .py(px(8.))
-        .rounded(px(6.))
-        .selected(current)
+    let open = super::row_button(("melody-bank-open", index), cx)
         .disabled(busy)
         .accessibility_label(tr("device:melodyBanks.openLabel", &number))
         .on_click(action(open_bank))
         .child(
-            v_flex()
+            h_flex()
                 .w_full()
                 .min_w(px(0.))
-                .items_start()
-                .gap(px(2.))
+                .items_center()
+                .gap(px(12.))
                 .child(heading(tr("device:melodySave.userBank", &number)))
                 .child(small(name, design::muted())),
         );
-    let editing = current.then(|| {
-        div()
-            .flex_none()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(design::primary().opacity(0.4))
-            .bg(design::primary().opacity(0.08))
-            .px(px(8.))
-            .py(px(2.))
-            .text_size(px(TYPE_SMALL))
-            .font_medium()
-            .text_color(design::primary())
-            .child(t("device:melodyBanks.editing"))
-    });
     let save = (!current).then(|| {
         let label = tr("device:melodyBanks.saveEditorLabel", &number);
         icon_button(("melody-bank-save", index), AssetIcon::Save, label)
@@ -224,9 +191,7 @@ fn row(bank: u8, connected: &Connected, busy: bool, models: &Models) -> Div {
     });
     super::selectable_row(current)
         .child(open)
-        .children(editing)
-        .children(save)
-        .children(rename)
+        .child(super::row_actions(current).children(save).children(rename))
 }
 
 /// Asks which bank to save to, when none is open.
@@ -289,8 +254,6 @@ impl Render for BankChooser {
         v_flex()
             .w_full()
             .gap(px(16.))
-            .px(px(24.))
-            .pb(px(20.))
             .child(text(tr(
                 "device:pushEq.confirmWrite",
                 &[("count", &count), ("preamp", &preamp)],

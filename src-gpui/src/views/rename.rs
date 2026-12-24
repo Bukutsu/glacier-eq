@@ -111,9 +111,6 @@ impl Render for Rename {
         v_flex()
             .w_full()
             .gap(px(8.))
-            .pt(px(12.))
-            .px(px(24.))
-            .pb(px(24.))
             .child(heading(field.clone()))
             .child(text_field(&self.input, field, explained.is_some()))
             .children(
