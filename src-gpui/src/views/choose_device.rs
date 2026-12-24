@@ -6,7 +6,7 @@
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::base::{Disableable as _, Selectable as _};
 use gpui_kit::component::{
-    ActiveTheme, Icon, Sizable as _, StyledExt as _, WindowExt as _,
+    WindowExt as _,
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
@@ -17,10 +17,10 @@ use glacier_core::device::Device;
 use glacier_platform::dac::emulated;
 
 use super::actions;
-use crate::design::{self, TYPE_BODY, TYPE_CAPTION, TYPE_LABEL};
+use crate::design::{self};
 use crate::i18n::t;
 use crate::models::Models;
-use crate::ui::{self, heading, labeled_button, small};
+use crate::ui::{self, heading, icon_button, labeled_button, small};
 
 /// Where the web build lists every supported model.
 const CATALOG_URL: &str = "https://bukutsu.github.io/glacier-eq/#/supported-devices";
@@ -72,16 +72,10 @@ impl ChooseDevice {
             device.product_string.clone().into()
         };
         let badge = emulated.then(|| {
-            div()
-                .rounded(px(4.))
-                .border_1()
-                .border_color(design::orange().opacity(0.45))
-                .px(px(5.))
-                .py(px(1.))
-                .text_size(px(10.))
-                .font_semibold()
-                .text_color(design::orange())
-                .child(t("device:deviceChooser.devBadge"))
+            ui::badge(
+                t("device:deviceChooser.devBadge"),
+                design::warning_foreground(),
+            )
         });
         let radio = h_flex()
             .size(px(20.))
@@ -97,21 +91,18 @@ impl ChooseDevice {
             .when(chosen, |radio| {
                 radio.child(div().size(px(10.)).rounded_full().bg(design::primary()))
             });
-        let (border, background) = if chosen {
-            (design::primary(), design::primary().opacity(0.12))
+        let background = if chosen {
+            design::primary().opacity(0.16)
         } else {
-            (design::border(), design::bg_dark())
+            design::card()
         };
         let path = device.path.clone();
         Button::new(("device-choice", index))
             .ghost()
             .w_full()
-            .min_h(px(88.))
-            .px(px(16.))
-            .py(px(12.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(border)
+            .h(px(60.))
+            .px(px(14.))
+            .rounded(px(design::CARD_RADIUS))
             .bg(background)
             .selected(chosen)
             .accessibility_label(name.clone())
@@ -129,26 +120,22 @@ impl ChooseDevice {
                             .flex_1()
                             .min_w(px(0.))
                             .items_start()
-                            .gap(px(4.))
+                            .gap(px(2.))
                             .child(
                                 h_flex()
                                     .items_center()
                                     .flex_wrap()
                                     .gap(px(8.))
-                                    .child(heading(name).font_semibold())
+                                    .child(heading(name))
                                     .children(badge),
                             )
-                            .child(small(subtitle, design::muted()))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_CAPTION))
-                                    .font_family(cx.theme().mono_font_family.clone())
-                                    .text_color(design::muted())
-                                    .child(format!(
-                                        "VID {:04X} · PID {:04X}",
-                                        device.vendor_id, device.product_id
-                                    )),
-                            ),
+                            .child(small(
+                                format!(
+                                    "{subtitle}, {:04X}:{:04X}",
+                                    device.vendor_id, device.product_id
+                                ),
+                                design::muted(),
+                            )),
                     )
                     .child(radio),
             )
@@ -166,62 +153,35 @@ impl Render for ChooseDevice {
             .find(|device| Some(&device.path) == self.chosen.as_ref())
             .or(devices.first())
             .cloned();
-        let introduction = h_flex()
-            .w_full()
-            .items_start()
-            .gap(px(12.))
-            .child(
-                Icon::new(AssetIcon::Usb)
-                    .with_size(px(22.))
-                    .text_color(design::muted()),
-            )
-            .child(
-                div()
-                    .id("device-chooser-intro")
-                    .test_support()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .text_size(px(TYPE_BODY))
-                    .line_height(relative(1.5))
-                    .text_color(design::muted())
-                    .child(t("device:deviceChooser.introduction")),
-            );
-        let scan = labeled_button(
+        let introduction = small(t("device:deviceChooser.introduction"), design::muted())
+            .id("device-chooser-intro")
+            .test_support()
+            .w_full();
+        let scan = icon_button(
             "device-scan",
-            AssetIcon::Search,
+            AssetIcon::RotateCw,
             t("device:deviceChooser.scanForDevices"),
         )
-        .secondary()
-        .w_full()
-        .h(px(40.))
         .on_click(cx.listener(|this, _, _, cx| {
             this.models.dac.update(cx, |dac, cx| dac.scan(cx));
         }));
         let title = h_flex()
+            .w_full()
             .items_center()
-            .gap(px(8.))
-            .child(
-                div()
-                    .text_size(px(TYPE_BODY))
-                    .font_semibold()
-                    .text_color(design::text())
-                    .child(t("device:deviceChooser.availableDacs")),
-            )
-            .child(small(devices.len().to_string(), design::muted()));
+            .justify_between()
+            .child(heading(t("device:deviceChooser.availableDacs")))
+            .child(scan);
         let none = devices.is_empty().then(|| {
-            v_flex()
-                .w_full()
-                .p(px(16.))
-                .gap(px(8.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(design::border_subtle())
-                .bg(design::bg_dark())
-                .child(heading(t("device:deviceChooser.noSupportedDacFound")))
-                .child(small(
-                    t("device:deviceChooser.emptyDescription"),
-                    design::muted(),
-                ))
+            ui::empty_state(
+                AssetIcon::Usb,
+                t("device:deviceChooser.noSupportedDacFound"),
+            )
+            .py(px(20.))
+            .child(
+                small(t("device:deviceChooser.emptyDescription"), design::muted())
+                    .max_w(px(340.))
+                    .text_center(),
+            )
         });
         let list =
             v_flex()
@@ -238,65 +198,52 @@ impl Render for ChooseDevice {
             t("device:catalog.browse"),
         )
         .ghost()
-        .px(px(4.))
-        .text_color(design::blue())
+        .ml(px(-12.))
         .on_click(|_, _, cx| cx.open_url(CATALOG_URL));
-        let hint = |key| small(format!("• {}", t(key)), design::muted());
-        let help = v_flex()
-            .w_full()
-            .gap(px(4.))
-            .pt(px(12.))
-            .border_t_1()
-            .border_color(design::border_subtle())
-            .child(small(t("device:deviceChooser.connectionHelp"), design::muted()).font_medium())
-            .child(hint("device:deviceChooser.reconnectHelp"))
-            .child(hint("device:deviceChooser.linuxSettingsHelp"));
+        let help = ui::help(
+            [
+                "device:deviceChooser.reconnectHelp",
+                "device:deviceChooser.linuxSettingsHelp",
+            ]
+            .map(|key| t(key).to_string())
+            .join(" ")
+            .into(),
+        );
         let connect_label = t(if dac.connected().is_some() {
             "device:deviceChooser.switchToThisDevice"
         } else {
             "device:deviceChooser.connectDac"
         });
-        let connect_button = Button::new("device-chooser-connect")
+        let connect_button = ui::button("device-chooser-connect", connect_label)
             .primary()
             .disabled(chosen.is_none() || dac.is_busy())
-            .w_full()
-            .min_h(px(44.))
-            .rounded(px(6.))
-            .accessibility_label(connect_label.clone())
             .on_click(cx.listener(move |this, _, window, cx| {
                 window.close_dialog(cx);
                 if let Some(device) = &chosen {
                     connect(device.clone(), &this.models, window, cx);
                 }
-            }))
-            .child(div().text_size(px(TYPE_LABEL)).child(connect_label));
+            }));
         v_flex()
             .w_full()
             .max_h(px(560.))
+            .gap(px(16.))
             .child(
                 design::v_scroll("device-chooser-scroll")
                     .w_full()
                     .flex_1()
                     .min_h(px(0.))
-                    .pt(px(12.))
-                    .pb(px(24.))
-                    .px(px(24.))
-                    .gap(px(16.))
+                    .gap(px(12.))
                     .child(introduction)
-                    .child(scan)
                     .child(title)
-                    .child(list)
-                    .child(h_flex().child(browse))
-                    .child(help),
+                    .child(list),
             )
             .child(
                 h_flex()
                     .w_full()
-                    .py(px(12.))
-                    .px(px(16.))
-                    .border_t_1()
-                    .border_color(design::border_subtle())
-                    .bg(design::card())
+                    .items_center()
+                    .child(browse)
+                    .child(help)
+                    .child(div().flex_1())
                     .child(connect_button),
             )
     }

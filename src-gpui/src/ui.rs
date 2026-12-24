@@ -15,13 +15,14 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::searchable_list::SearchableListItem;
 use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     Icon, IndexPath, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::design::{self, TYPE_LABEL, TYPE_SMALL};
+use crate::design::{self, TYPE_BODY, TYPE_LABEL, TYPE_SMALL};
 use crate::i18n::t;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,7 +75,7 @@ impl Notice {
                     .ghost()
                     .h(px(28.))
                     .px(px(8.))
-                    .rounded(px(6.))
+                    .rounded(px(design::RADIUS))
                     .label(label.clone())
                     .on_click(move |_, _, cx| cx.open_url(&url))
             });
@@ -104,14 +105,6 @@ impl Confirm {
         let on_confirm: Handler = Rc::new(Cell::new(Some(Box::new(on_confirm))));
         window.open_dialog(cx, move |dialog, _, _| {
             let on_confirm = on_confirm.clone();
-            let button = |id: &'static str, label: SharedString| {
-                Button::new(id)
-                    .h(px(36.))
-                    .px(px(12.))
-                    .rounded(px(6.))
-                    .accessibility_label(label.clone())
-                    .child(label)
-            };
             let confirm =
                 button("confirm-action", self.action.clone()).on_click(move |_, window, cx| {
                     window.close_dialog(cx);
@@ -236,11 +229,11 @@ pub fn select<T: Clone + PartialEq + 'static>(
         .disabled(disabled)
         .accessibility_label(label)
         .w_full()
-        .h(px(36.))
+        .h(px(design::CONTROL))
         .px(px(10.))
-        .rounded(px(6.))
+        .rounded(px(design::RADIUS))
         .bg(design::field())
-        .border_color(design::input_border())
+        .border_color(transparent_black())
         .text_color(design::text())
         .text_size(px(TYPE_LABEL))
 }
@@ -248,61 +241,156 @@ pub fn select<T: Clone + PartialEq + 'static>(
 pub fn card() -> Div {
     v_flex()
         .w_full()
-        .rounded(px(10.))
-        .border_1()
-        .border_color(design::border())
+        .rounded(px(design::CARD_RADIUS))
         .bg(design::card())
         .overflow_hidden()
 }
 
-/// A setting's name above its description.
+/// An icon that explains its neighbor when pointed at.
+pub fn help(text: SharedString) -> Stateful<Div> {
+    div()
+        .id(text.clone())
+        .role(Role::Image)
+        .aria_label(text.clone())
+        .flex_none()
+        .child(
+            Icon::new(IconName::Info)
+                .with_size(px(14.))
+                .text_color(design::muted().opacity(0.7)),
+        )
+        .tooltip(move |window, cx| {
+            Tooltip::new(text.clone())
+                .max_w(px(300.))
+                .text_size(px(TYPE_SMALL))
+                .build(window, cx)
+        })
+}
+
+/// A setting's name, its explanation on hover, and what is wrong with it.
 pub fn info_block(title: SharedString, description: SharedString, error: bool) -> Div {
+    let (help_text, problem) = if error {
+        (None, Some(description))
+    } else {
+        (Some(description).filter(|text| !text.is_empty()), None)
+    };
     v_flex()
-        .flex_grow(1.)
-        .flex_shrink(1.)
-        .flex_basis(px(240.))
+        .flex_1()
         .min_w(px(0.))
-        .gap(px(4.))
+        .gap(px(2.))
+        .child(
+            h_flex()
+                .items_center()
+                .gap(px(6.))
+                .child(heading(title).min_w(px(0.)))
+                .children(help_text.map(help)),
+        )
+        .children(problem.map(|text| small(text, design::destructive_foreground())))
+}
+
+pub fn error_box(message: impl Into<SharedString>) -> Div {
+    small(message, design::destructive_foreground())
+        .w_full()
+        .rounded(px(design::RADIUS))
+        .bg(design::destructive_foreground().opacity(0.1))
+        .px(px(12.))
+        .py(px(8.))
+}
+
+/// A short state next to a name.
+pub fn badge(text: impl Into<SharedString>, color: Hsla) -> Div {
+    small(text, color)
+        .flex_none()
+        .font_medium()
+        .rounded(px(6.))
+        .bg(color.opacity(0.12))
+        .px(px(7.))
+        .py(px(1.))
+}
+
+/// Page sections, one of them shown.
+pub fn tabs<T: Copy + PartialEq + 'static>(
+    id: &'static str,
+    options: impl IntoIterator<Item = Choice<T>>,
+    current: T,
+    on_change: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
+) -> Div {
+    let tabs = options.into_iter().enumerate().map(|(index, option)| {
+        let active = option.value == current;
+        let on_change = on_change.clone();
+        button((id, index), option.label)
+            .ghost()
+            .h(px(30.))
+            .px(px(10.))
+            .selected(active)
+            .text_color(if active {
+                design::text()
+            } else {
+                design::muted()
+            })
+            .on_click(move |_, window, cx| on_change(option.value, window, cx))
+    });
+    h_flex().flex_none().gap(px(2.)).children(tabs)
+}
+
+/// Facts, one per line.
+pub fn facts(rows: impl IntoIterator<Item = (SharedString, SharedString)>) -> Div {
+    let rows = rows.into_iter().enumerate().map(|(index, (label, value))| {
+        h_flex()
+            .w_full()
+            .min_h(px(40.))
+            .py(px(8.))
+            .items_center()
+            .gap(px(16.))
+            .text_size(px(TYPE_LABEL))
+            .when(index > 0, |row| {
+                row.border_t_1().border_color(design::border())
+            })
+            .child(div().flex_none().text_color(design::muted()).child(label))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .text_align(TextAlign::Right)
+                    .text_color(design::text())
+                    .child(value),
+            )
+    });
+    card().px(px(16.)).children(rows)
+}
+
+/// What a page shows when there is nothing to work on.
+pub fn empty_state(icon: IconName, title: SharedString) -> Div {
+    v_flex()
+        .w_full()
+        .items_center()
+        .gap(px(12.))
+        .child(
+            h_flex()
+                .size(px(48.))
+                .justify_center()
+                .rounded(px(14.))
+                .bg(design::card())
+                .child(
+                    Icon::new(icon)
+                        .with_size(px(24.))
+                        .text_color(design::text()),
+                ),
+        )
         .child(
             div()
-                .text_size(px(TYPE_LABEL))
+                .text_size(px(TYPE_BODY))
                 .font_medium()
                 .text_color(design::text())
                 .child(title),
         )
-        .child(
-            div()
-                .text_size(px(TYPE_SMALL))
-                .line_height(relative(1.5))
-                .text_color(if error {
-                    design::destructive_foreground()
-                } else {
-                    design::muted()
-                })
-                .child(description),
-        )
-}
-
-pub fn error_box(message: impl Into<SharedString>) -> Div {
-    div()
-        .w_full()
-        .rounded(px(6.))
-        .border_1()
-        .border_color(design::destructive_foreground().opacity(0.4))
-        .px(px(12.))
-        .py(px(10.))
-        .text_size(px(TYPE_SMALL))
-        .line_height(relative(1.5))
-        .text_color(design::destructive_foreground())
-        .child(message.into())
 }
 
 /// A button showing its own accessibility label.
 pub fn button(id: impl Into<ElementId>, label: SharedString) -> Button {
     Button::new(id)
-        .h(px(36.))
+        .h(px(design::CONTROL))
         .px(px(12.))
-        .rounded(px(6.))
+        .rounded(px(design::RADIUS))
         .accessibility_label(label.clone())
         .child(div().text_size(px(TYPE_LABEL)).font_medium().child(label))
 }
@@ -310,9 +398,9 @@ pub fn button(id: impl Into<ElementId>, label: SharedString) -> Button {
 /// Like `button`, with an icon in front.
 pub fn labeled_button(id: impl Into<ElementId>, icon: IconName, label: SharedString) -> Button {
     Button::new(id)
-        .h(px(36.))
+        .h(px(design::CONTROL))
         .px(px(12.))
-        .rounded(px(6.))
+        .rounded(px(design::RADIUS))
         .accessibility_label(label.clone())
         .child(
             h_flex()
@@ -329,44 +417,64 @@ pub fn icon_button(id: impl Into<ElementId>, icon: IconName, label: SharedString
         .ghost()
         .size(px(28.))
         .p(px(0.))
-        .rounded(px(6.))
+        .rounded(px(design::RADIUS))
+        .text_color(design::muted())
         .accessibility_label(label.clone())
         .tooltip(label)
-        .child(
-            Icon::new(icon)
-                .with_size(px(15.))
-                .text_color(design::muted()),
-        )
+        .child(Icon::new(icon).with_size(px(16.)))
+}
+
+/// Makes a button unavailable and look it.
+pub fn disable_if(button: Button, disabled: bool) -> Button {
+    button
+        .disabled(disabled)
+        .when(disabled, |button| button.opacity(0.4))
+}
+
+fn bare_input(input: &Entity<InputState>, label: SharedString) -> Input {
+    Input::new(input)
+        .aria_label(label)
+        .appearance(false)
+        .bordered(false)
+        .focus_bordered(false)
+        .flex_1()
+        .min_w(px(0.))
+        .h_full()
+        .p(px(0.))
+        .text_size(px(TYPE_LABEL))
+        .text_color(design::text())
+}
+
+fn input_frame() -> Div {
+    h_flex()
+        .w_full()
+        .h(px(design::CONTROL))
+        .px(px(10.))
+        .gap(px(8.))
+        .items_center()
+        .rounded(px(design::RADIUS))
+        .bg(design::field())
 }
 
 /// The app's single-line text input.
 pub fn text_field(input: &Entity<InputState>, label: SharedString, invalid: bool) -> Div {
-    h_flex()
-        .w_full()
-        .h(px(36.))
-        .px(px(10.))
-        .items_center()
-        .rounded(px(6.))
-        .border_1()
-        .border_color(if invalid {
-            design::destructive_foreground()
-        } else {
-            design::input_border()
+    input_frame()
+        .when(invalid, |frame| {
+            frame
+                .border_1()
+                .border_color(design::destructive_foreground())
         })
-        .bg(design::field())
+        .child(bare_input(input, label))
+}
+
+pub fn search_field(input: &Entity<InputState>, label: SharedString) -> Div {
+    input_frame()
         .child(
-            Input::new(input)
-                .aria_label(label)
-                .appearance(false)
-                .bordered(false)
-                .focus_bordered(false)
-                .flex_1()
-                .min_w(px(0.))
-                .h_full()
-                .p(px(0.))
-                .text_size(px(TYPE_LABEL))
-                .text_color(design::text()),
+            Icon::new(IconName::Search)
+                .with_size(px(15.))
+                .text_color(design::muted()),
         )
+        .child(bare_input(input, label))
 }
 
 pub fn small(text: impl Into<SharedString>, color: Hsla) -> Div {
@@ -395,15 +503,12 @@ pub fn setting_row(
 ) -> Div {
     h_flex()
         .w_full()
-        .flex_wrap()
-        .min_h(px(76.))
-        .py(px(16.))
-        .gap(px(24.))
+        .min_h(px(52.))
+        .py(px(8.))
+        .gap(px(16.))
         .items_center()
         .justify_between()
-        .when(!last, |row| {
-            row.border_b_1().border_color(design::border_medium())
-        })
+        .when(!last, |row| row.border_b_1().border_color(design::border()))
         .child(info_block(title, description, false))
         .child(
             h_flex()
@@ -422,7 +527,7 @@ pub fn toggle(
     on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> Switch {
     Switch::new(id)
-        .with_size(Size::Large)
+        .with_size(Size::Medium)
         .checked(checked)
         .accessibility_label(label)
         .on_change(move |checked, window, cx| on_change(*checked, window, cx))
@@ -444,20 +549,17 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
         } else {
             design::muted()
         };
-        let button = Button::new((id, index))
-            .h(px(32.))
+        Button::new((id, index))
+            .ghost()
+            .h(px(28.))
             .px(px(10.))
-            .rounded(px(4.))
+            .rounded(px(6.))
             .disabled(disabled)
             .selected(active)
             .accessibility_label(option.label.clone())
             .on_click(move |_, window, cx| on_change(option.value, window, cx))
-            .child(small(option.label, color));
-        if active {
-            button.secondary()
-        } else {
-            button.ghost()
-        }
+            .when(active, |button| button.bg(design::chosen_segment()))
+            .child(small(option.label, color))
     });
     h_flex()
         .id(id)
@@ -468,7 +570,7 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
         .items_center()
         .gap(px(2.))
         .p(px(2.))
-        .rounded(px(6.))
-        .bg(design::accent())
+        .rounded(px(design::RADIUS))
+        .bg(design::field())
         .children(buttons)
 }

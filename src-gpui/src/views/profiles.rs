@@ -14,10 +14,10 @@ use glacier_core::profiles::{DEFAULT_PROFILE_NAME, StoredProfile, profile_identi
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::base::{Disableable as _, Selectable as _};
 use gpui_kit::component::{
-    Icon, Sizable as _, StyledExt as _, WindowExt as _,
+    StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants},
     h_flex,
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
     scroll::ScrollableElement as _,
     select::SelectEvent,
     v_flex,
@@ -28,7 +28,7 @@ use super::actions;
 use super::banks;
 use super::rename::{Labels, Problem, Rename};
 use super::shell::OpenEditor;
-use crate::design::{self, TYPE_BODY, TYPE_LABEL, TYPE_SMALL};
+use crate::design::{self, TYPE_TITLE};
 use crate::diagnostics::{Level, record};
 use crate::i18n::{t, tr};
 use crate::models::{Models, Profiles, SaveError};
@@ -417,76 +417,48 @@ impl ProfilesView {
         let name = [("name", profile.name.as_str())];
         let stored = profile.modified.is_some();
         let current = is_same(&profile.name, self.current_name(cx));
-        let dirty = self.models.doc(cx).is_dirty();
-        let bands = profile.data.filters.iter().filter(|f| f.enabled).count();
-        let meta = if stored {
-            let bands = bands.to_string();
-            let gain = format_db(profile.data.global_gain);
-            let bands = tr("library:profilesView.bandCount", &[("count", &bands)]);
-            let preamp = tr("library:profilesView.preamp", &[("gain", &gain)]);
-            format!("{bands} · {preamp}").into()
+        let edited = current && self.models.doc(cx).is_dirty();
+        let summary = if stored {
+            band_summary(&profile.data)
         } else {
-            t("library:profilesView.flatReadOnly")
+            t("library:profilesView.builtIn")
         };
-        let load_label = if current && dirty {
+        let load_label = if edited {
             "library:profilesView.revertToSaved"
         } else {
             "library:profilesView.loadIntoEditor"
         };
-        let lock = (!stored).then(|| {
-            Icon::new(AssetIcon::Lock)
-                .with_size(px(14.))
-                .text_color(design::muted())
-        });
-        let load = Button::new(("profile-load", index))
-            .ghost()
-            .flex_1()
-            .min_w(px(0.))
-            .h(px(52.))
-            .px(px(12.))
-            .py(px(8.))
-            .rounded(px(6.))
-            .selected(current)
+        let load = super::row_button(("profile-load", index), cx)
             .accessibility_label(tr(load_label, &name))
             .on_click(cx.listener({
                 let name = profile.name.clone();
                 move |this, _, window, cx| this.load(&name, window, cx, |_, _, _| {})
             }))
             .child(
-                v_flex()
+                h_flex()
                     .w_full()
                     .min_w(px(0.))
-                    .items_start()
-                    .gap(px(2.))
+                    .items_center()
+                    .gap(px(12.))
                     .child(
-                        h_flex()
-                            .w_full()
+                        heading(profile.name.clone())
                             .min_w(px(0.))
-                            .items_center()
-                            .gap(px(6.))
-                            .children(lock)
-                            .child(
-                                heading(profile.name.clone())
-                                    .flex_1()
-                                    .min_w(px(0.))
-                                    .whitespace_nowrap()
-                                    .text_ellipsis(),
-                            ),
+                            .whitespace_nowrap()
+                            .text_ellipsis(),
                     )
                     .child(
-                        small(meta, design::muted())
+                        small(summary, design::muted())
+                            .flex_1()
                             .min_w(px(0.))
                             .whitespace_nowrap()
                             .text_ellipsis(),
                     ),
             );
-        let badge = current.then(|| {
-            let key = if dirty {
-                "library:profilesView.edited"
-            } else {
-                "library:profilesView.inEditor"
-            };
-            badge(t(key), dirty)
+        let badge = edited.then(|| {
+            ui::badge(
+                t("library:profilesView.edited"),
+                design::warning_foreground(),
+            )
         });
         let connected = self.models.dac(cx).connected().filter(|c| c.has_eq());
         let can_play = connected.is_some_and(|connected| {
@@ -497,7 +469,7 @@ impl ProfilesView {
             (
                 can_play,
                 "profile-apply-ram",
-                AssetIcon::ArrowLeftRight,
+                AssetIcon::Play,
                 "library:profilesView.applyToDACTemporarily",
                 |this, name, window, cx| this.play_temporarily(name, window, cx),
             ),
@@ -535,800 +507,322 @@ impl ProfilesView {
         super::selectable_row(current)
             .child(load)
             .children(badge)
-            .child(
-                h_flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(2.))
-                    .children(actions),
+            .child(super::row_actions(current).children(actions))
+    }
+
+    /// Search and the ways to add profiles.
+    fn render_library_toolbar(&self, cx: &Context<Self>) -> Div {
+        // Loading a profile can change what is playing, so say so somewhere.
+        let hint = t(if self.models.settings(cx).get().live_apply {
+            "library:profilesView.liveLoadHelp"
+        } else {
+            "library:profilesView.loadHelp"
+        });
+        let refresh = icon_button(
+            "profiles-reload",
+            AssetIcon::RotateCw,
+            t("library:profilesView.refresh"),
+        )
+        .size(px(design::CONTROL))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.models
+                .profiles
+                .update(cx, |profiles, cx| profiles.reload(cx));
+        }));
+        // Browsers keep profiles in their own storage, not in a folder.
+        let folder = cfg!(not(target_family = "wasm")).then(|| {
+            icon_button(
+                "profiles-open-folder",
+                AssetIcon::Folder,
+                t("library:profilesView.openFolder"),
             )
+            .size(px(design::CONTROL))
+            .on_click(|_, _, cx| {
+                if let Ok(store) = glacier_platform::profiles::store() {
+                    cx.open_with_system(store.directory());
+                }
+            })
+        });
+        let paste = icon_button(
+            "profiles-paste",
+            AssetIcon::ClipboardPaste,
+            t("library:profilesView.paste"),
+        )
+        .size(px(design::CONTROL))
+        .on_click(cx.listener(|this, _, window, cx| this.import_clipboard(window, cx)));
+        let import = ui::labeled_button(
+            "profiles-import",
+            AssetIcon::Upload,
+            t("library:profilesView.import"),
+        )
+        .secondary()
+        .ml(px(8.))
+        .on_click(cx.listener(|this, _, window, cx| this.import_file(window, cx)));
+        h_flex()
+            .w_full()
+            .flex_none()
+            .items_center()
+            .child(
+                div().flex_1().min_w(px(0.)).child(
+                    ui::search_field(&self.search, t("library:profilesView.searchProfiles"))
+                        .max_w(px(320.)),
+                ),
+            )
+            .child(ui::help(hint).mr(px(8.)))
+            .child(refresh)
+            .children(folder)
+            .child(paste)
+            .child(import)
     }
 
     fn render_profiles_library(&self, cx: &Context<Self>) -> Div {
-        let saved_count = self
-            .models
-            .profiles
-            .read(cx)
-            .all()
-            .iter()
-            .filter(|profile| profile.modified.is_some())
-            .count();
+        let profiles = self.models.profiles.read(cx).all();
         let query = self.search.read(cx).value().trim().to_lowercase();
-        let filtered: Vec<(usize, &StoredProfile)> = self
-            .models
-            .profiles
-            .read(cx)
-            .all()
+        let rows: Vec<Div> = profiles
             .iter()
             .enumerate()
             .filter(|(_, profile)| query.is_empty() || fuzzy_match(&query, &profile.name))
+            .map(|(index, profile)| self.render_profile_list_row(index, profile, cx))
             .collect();
-        let library_title = t("library:profilesView.library");
-        let saved_note = tr(
-            "library:profilesView.savedCount",
-            &[("count", &saved_count.to_string())],
-        );
-        let paste_label = t("library:profilesView.paste");
-        let import_label = t("library:profilesView.import");
-        let search_aria = t("library:profilesView.searchProfiles");
-        let mut header = h_flex()
-            .w_full()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap(px(12.))
-            .mb(px(16.));
-        header = header
-            .child(
-                h_flex()
-                    .max_w_full()
-                    .flex_wrap()
-                    .items_baseline()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_BODY))
-                            .font_semibold()
-                            .line_height(relative(1.4))
-                            .text_color(design::text())
-                            .child(library_title),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(TYPE_SMALL))
-                            .line_height(relative(1.5))
-                            .text_color(design::muted())
-                            .child(saved_note),
-                    ),
+        let no_matches = rows.is_empty().then(|| {
+            ui::empty_state(
+                AssetIcon::Search,
+                t("library:profilesView.noMatchingProfiles"),
             )
+            .py(px(48.))
             .child(
-                h_flex()
-                    .max_w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        Button::new("profiles-paste")
-                            .ghost()
-                            .h(px(36.))
-                            .px(px(10.))
-                            .rounded(px(6.))
-                            .accessibility_label(paste_label.clone())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.import_clipboard(window, cx);
-                            }))
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .child(
-                                        Icon::new(AssetIcon::ClipboardPaste)
-                                            .with_size(px(16.))
-                                            .text_color(design::text()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(TYPE_LABEL))
-                                            .font_medium()
-                                            .text_color(design::text())
-                                            .child(paste_label),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        Button::new("profiles-import")
-                            .secondary()
-                            .h(px(36.))
-                            .px(px(12.))
-                            .rounded(px(6.))
-                            .accessibility_label(import_label.clone())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.import_file(window, cx);
-                            }))
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .child(Icon::new(AssetIcon::Upload).with_size(px(16.)))
-                                    .child(
-                                        div()
-                                            .text_size(px(TYPE_LABEL))
-                                            .font_medium()
-                                            .child(import_label),
-                                    ),
-                            ),
-                    ),
-            );
-        let search_bar = self.search.read(cx).value().is_empty();
-        let mut search = div()
-            .w_full()
-            .h(px(36.))
-            .relative()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(design::input_border())
-            .bg(design::field())
-            .child(
-                div().absolute().left(px(12.)).top(px(10.)).child(
-                    Icon::new(AssetIcon::Search)
-                        .with_size(px(16.))
+                button(
+                    "profile-search-clear-empty",
+                    t("library:profilesView.clearSearch"),
+                )
+                .secondary()
+                .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx))),
+            )
+        });
+        let banks = banks::list(&self.models, cx).map(|banks| {
+            v_flex()
+                .w_full()
+                .gap(px(16.))
+                .mb(px(6.))
+                .child(banks)
+                .child(
+                    heading(t("library:profilesView.localProfiles"))
+                        .px(px(12.))
                         .text_color(design::muted()),
-                ),
-            )
-            .child(
-                Input::new(&self.search)
-                    .appearance(false)
-                    .bordered(false)
-                    .focus_bordered(false)
-                    .w_full()
-                    .h_full()
-                    .pl(px(36.))
-                    .pr(px(36.))
-                    .text_size(px(TYPE_LABEL))
-                    .text_color(design::text())
-                    .aria_label(search_aria),
-            );
-        if !search_bar {
-            let clear_label = t("library:profilesView.clearSearch");
-            search = search.child(
-                Button::new("profile-search-clear")
-                    .ghost()
-                    .absolute()
-                    .right(px(5.))
-                    .top(px(5.))
-                    .h(px(26.))
-                    .w(px(26.))
-                    .p(px(0.))
-                    .rounded(px(6.))
-                    .accessibility_label(clear_label)
-                    .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx)))
-                    .child(
-                        Icon::new(AssetIcon::X)
-                            .with_size(px(14.))
-                            .text_color(design::muted()),
-                    ),
-            );
-        }
-
-        let dac_banks = banks::list(&self.models, cx);
-        let mut list = v_flex()
+                )
+        });
+        v_flex()
             .w_full()
-            .min_w(px(0.))
-            .flex_col()
-            .gap(px(2.))
-            .mt(px(12.))
-            .px(px(8.));
-        if filtered.is_empty() && !query.is_empty() {
-            let no_matches = t("library:profilesView.noMatchingProfiles");
-            let hint = t("library:profilesView.noMatchesHint");
-            let clear_label = t("library:profilesView.clearSearch");
-            list = list.child(
-                v_flex()
-                    .w_full()
-                    .items_start()
-                    .gap(px(8.))
-                    .py(px(20.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_medium()
-                            .text_color(design::text())
-                            .child(no_matches),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(TYPE_SMALL))
-                            .line_height(relative(1.5))
-                            .text_color(design::muted())
-                            .child(hint),
-                    )
-                    .child(
-                        Button::new("profile-search-clear-empty")
-                            .ghost()
-                            .h(px(36.))
-                            .px(px(12.))
-                            .rounded(px(6.))
-                            .accessibility_label(clear_label.clone())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.clear_search(window, cx)),
-                            )
-                            .child(clear_label),
-                    ),
-            );
-        } else {
-            for (index, profile) in filtered {
-                list = list.child(self.render_profile_list_row(index, profile, cx));
-            }
-            if query.is_empty() && saved_count == 0 {
-                list = list.child(
-                    div()
-                        .mt(px(12.))
-                        .text_size(px(TYPE_SMALL))
-                        .line_height(relative(1.5))
-                        .text_color(design::muted())
-                        .child(t("library:profilesView.emptyLibraryHint")),
-                );
-            }
-        }
+            .gap(px(12.))
+            .child(self.render_library_toolbar(cx))
+            .children(banks)
+            .child(v_flex().w_full().gap(px(2.)).children(rows))
+            .children(no_matches)
+    }
 
-        let mut footer_left = t("library:profilesView.loadHelp");
-        if self.models.settings(cx).get().live_apply {
-            footer_left = t("library:profilesView.liveLoadHelp");
-        }
-        let refresh_label = t("library:profilesView.refresh");
-        let open_label = t("library:profilesView.openFolder");
-        let mut library = v_flex()
-            .flex_basis(px(0.))
-            .flex_grow(1.4)
-            .flex_shrink(1.)
-            .min_w(px(0.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(design::border())
-            .bg(design::card())
-            .p(px(16.))
-            .child(header)
-            .child(search);
-        if let Some(banks) = dac_banks {
-            library = library.child(banks).child(
-                div()
-                    .mt(px(16.))
-                    .mb(px(4.))
-                    .text_size(px(TYPE_SMALL))
-                    .font_medium()
-                    .text_color(design::muted())
-                    .child(t("library:profilesView.localProfiles")),
-            );
-        }
-        library
-            .child(
-                design::v_scroll("profile-list-scroll")
-                    .w_full()
-                    .max_h(px(440.))
-                    .child(list),
-            )
+    /// The name to save under, while one is needed.
+    fn render_save_as(&self, cx: &Context<Self>) -> Div {
+        let name = self.save_name(cx);
+        let reserved = Profiles::is_reserved(&name);
+        let overwrite = !name.is_empty() && self.models.profiles.read(cx).is_stored(&name);
+        let warning = if reserved {
+            Some(tr("library:profilesView.reservedName", &[("name", &name)]))
+        } else {
+            overwrite.then(|| t("library:profilesView.overwriteWarning"))
+        };
+        let label = t("library:profilesView.profileName");
+        let save = t(if overwrite {
+            "library:profilesView.overwriteProfile"
+        } else {
+            "library:profilesView.saveProfile"
+        });
+        let cancel = if self.save_as_open {
+            button("profile-save-cancel", t("library:profilesView.cancel"))
+                .ghost()
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.save_as_open = false;
+                    this.set_name(String::new(), window, cx);
+                    cx.notify();
+                }))
+        } else {
+            self.discard_button(cx)
+        };
+        v_flex()
+            .w_full()
+            .gap(px(8.))
+            .child(heading(label.clone()))
+            .child(text_field(&self.name, label, reserved))
+            .children(warning.map(|text| small(text, design::warning_foreground())))
             .child(
                 h_flex()
                     .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
                     .gap(px(8.))
-                    .mt(px(16.))
-                    .pt(px(12.))
-                    .border_t_1()
-                    .border_color(design::border())
+                    .pt(px(4.))
                     .child(
-                        div()
-                            .id("profiles-footer-hint")
-                            .test_support()
-                            .min_w(px(0.))
-                            .text_size(px(TYPE_SMALL))
-                            .line_height(relative(1.5))
-                            .text_color(design::muted())
-                            .child(footer_left),
+                        button("profile-save-new", save)
+                            .primary()
+                            .disabled(name.is_empty() || reserved)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.save_new(window, cx);
+                            })),
                     )
-                    .child(
-                        h_flex()
-                            .flex_none()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                Button::new("profiles-reload")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .px(px(10.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(refresh_label.clone())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.models
-                                            .profiles
-                                            .update(cx, |profiles, cx| profiles.reload(cx));
-                                    }))
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap(px(6.))
-                                            .child(
-                                                Icon::new(AssetIcon::RotateCw)
-                                                    .with_size(px(16.))
-                                                    .text_color(design::text()),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(px(TYPE_LABEL))
-                                                    .font_medium()
-                                                    .text_color(design::text())
-                                                    .child(refresh_label),
-                                            ),
-                                    ),
-                            )
-                            .child(
-                                Button::new("profiles-open-folder")
-                                    .ghost()
-                                    .h(px(36.))
-                                    .px(px(10.))
-                                    .rounded(px(6.))
-                                    .accessibility_label(open_label.clone())
-                                    .on_click(|_, _, cx| {
-                                        if let Ok(store) = glacier_platform::profiles::store() {
-                                            cx.open_with_system(store.directory());
-                                        }
-                                    })
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap(px(6.))
-                                            .child(
-                                                Icon::new(AssetIcon::Folder)
-                                                    .with_size(px(16.))
-                                                    .text_color(design::text()),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(px(TYPE_LABEL))
-                                                    .font_medium()
-                                                    .text_color(design::text())
-                                                    .child(open_label),
-                                            ),
-                                    ),
-                            ),
-                    ),
+                    .child(cancel),
             )
     }
 
-    fn render_profiles_editor(&self, cx: &Context<Self>) -> Div {
-        let selected_saved = self.is_stored(cx);
-        let selected_is_default = Profiles::is_reserved(self.current_name(cx));
+    fn discard_button(&self, cx: &Context<Self>) -> Button {
+        button("profile-discard", t("library:profilesView.discardChanges"))
+            .ghost()
+            .on_click(cx.listener(|this, _, window, cx| {
+                actions::reset_editor(&this.models, window, cx);
+            }))
+    }
+
+    fn render_save_actions(&self, cx: &Context<Self>) -> Div {
+        let stored = self.is_stored(cx);
         let dirty = self.models.doc(cx).is_dirty();
-        let save_name = self.save_name(cx);
-        let reserved_save_name = Profiles::is_reserved(&save_name);
-        let overwrite =
-            !save_name.is_empty() && self.models.profiles.read(cx).is_stored(&save_name);
-        let show_save_as = self.needs_name(cx);
-        let can_save = if show_save_as {
-            !save_name.is_empty() && !reserved_save_name
-        } else {
-            selected_saved && dirty
-        };
-        let editor_state = if dirty {
-            if selected_saved {
-                t("library:profilesView.unsavedChanges")
+        let save = (stored && dirty).then(|| {
+            button("profile-save", t("library:profilesView.saveChanges"))
+                .primary()
+                .on_click(cx.listener(|this, _, window, cx| {
+                    actions::save_changes(&this.models, window, cx);
+                }))
+        });
+        let save_as = button(
+            "profile-begin-save-as",
+            t(if stored {
+                "library:profilesView.saveAsCopy"
             } else {
-                t("library:profilesView.notSaved")
-            }
-        } else if selected_saved {
-            t("library:profilesView.saved")
-        } else if selected_is_default {
-            t("library:profilesView.builtIn")
-        } else {
-            t("library:profilesView.notSaved")
-        };
-        let modified_badge = dirty || (!selected_saved && !selected_is_default);
-        let enabled_bands = self
-            .models
-            .doc(cx)
-            .peq()
-            .filters
-            .iter()
-            .filter(|filter| filter.enabled)
-            .count();
-        let band_summary = tr(
-            "library:profilesView.bandSummary",
-            &[
-                ("count", &enabled_bands.to_string()),
-                ("preamp", &format_db(self.models.doc(cx).peq().global_gain)),
-            ],
-        );
-        let save_label = if show_save_as {
-            if overwrite {
-                t("library:profilesView.overwriteProfile")
-            } else {
-                t("library:profilesView.saveProfile")
-            }
-        } else if dirty {
-            t("library:profilesView.saveChanges")
-        } else {
-            t("library:profilesView.profileSaved")
-        };
-
-        let header = h_flex()
+                "library:profilesView.saveAsNewProfile"
+            }),
+        )
+        .secondary()
+        .on_click(cx.listener(|this, _, window, cx| this.begin_save_as(window, cx)));
+        h_flex()
             .w_full()
-            .items_center()
-            .justify_between()
+            .flex_wrap()
             .gap(px(8.))
-            .mb(px(12.))
-            .child(
-                div()
-                    .text_size(px(TYPE_SMALL))
-                    .font_medium()
-                    .line_height(relative(1.5))
-                    .text_color(design::muted())
-                    .child(t("library:profilesView.inTheEditor")),
-            )
-            .child(badge(editor_state, modified_badge));
+            .children(save)
+            .child(save_as)
+            .children(dirty.then(|| self.discard_button(cx)))
+    }
 
-        let title = h_flex().w_full().child(
-            div()
-                .text_size(px(18.))
-                .font_semibold()
-                .line_height(relative(1.35))
-                .text_color(design::text())
-                .child(super::header::eq_title(&self.models, cx)),
-        );
-        let summary = div()
-            .mt(px(4.))
-            .text_size(px(TYPE_SMALL))
-            .line_height(relative(1.5))
-            .text_color(design::muted())
-            .child(band_summary);
-
-        let mut card = v_flex()
-            .flex_basis(px(0.))
-            .flex_grow(1.0)
-            .flex_shrink(1.)
-            .min_w(px(300.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(design::border())
-            .bg(design::card())
-            .p(px(16.))
-            .child(header)
-            .child(title)
-            .child(summary);
-
-        if show_save_as {
-            let name_label = t("library:profilesView.profileName");
-            let name_aria = name_label.clone();
-            let mut form = v_flex().w_full().flex_col().gap(px(8.)).mt(px(16.)).child(
-                div()
-                    .text_size(px(TYPE_LABEL))
-                    .font_medium()
-                    .line_height(relative(1.4))
-                    .text_color(design::text())
-                    .child(name_label),
-            );
-            let input_container = div()
-                .w_full()
-                .h(px(36.))
-                .px(px(10.))
-                .flex()
-                .items_center()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(if reserved_save_name {
-                    design::destructive_foreground()
-                } else {
-                    design::input_border()
-                })
-                .bg(design::field())
-                .child(
-                    Input::new(&self.name)
-                        .appearance(false)
-                        .bordered(false)
-                        .focus_bordered(false)
-                        .flex_1()
-                        .min_w(px(0.))
-                        .h_full()
-                        .p(px(0.))
-                        .text_size(px(TYPE_LABEL))
-                        .text_color(design::text())
-                        .aria_label(name_aria),
-                );
-            form = form.child(input_container);
-            if reserved_save_name {
-                form = form.child(
-                    div()
-                        .text_size(px(TYPE_SMALL))
-                        .line_height(relative(1.5))
-                        .text_color(design::warning_foreground())
-                        .child(tr(
-                            "library:profilesView.reservedName",
-                            &[("name", &save_name)],
-                        )),
-                );
-            } else if overwrite {
-                form = form.child(
-                    div()
-                        .text_size(px(TYPE_SMALL))
-                        .line_height(relative(1.5))
-                        .text_color(design::warning_foreground())
-                        .child(t("library:profilesView.overwriteWarning")),
-                );
-            }
-            let mut save_button = Button::new("profile-save-new")
-                .h(px(36.))
-                .px(px(12.))
-                .rounded(px(6.))
-                .disabled(!can_save)
-                .accessibility_label(save_label.clone())
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.save_new(window, cx);
-                }))
-                .child(save_label);
-            save_button = save_button.primary();
-            let mut actions = h_flex()
-                .w_full()
-                .flex_wrap()
-                .items_center()
-                .gap(px(8.))
-                .mt(px(16.))
-                .child(save_button);
-            if self.save_as_open {
-                let cancel_label = t("library:profilesView.cancel");
-                actions = actions.child(
-                    Button::new("profile-save-cancel")
-                        .ghost()
-                        .h(px(36.))
-                        .px(px(12.))
-                        .rounded(px(6.))
-                        .accessibility_label(cancel_label.clone())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.save_as_open = false;
-                            this.set_name(String::new(), window, cx);
-                            cx.notify();
-                        }))
-                        .child(cancel_label),
-                );
-            } else if dirty {
-                let discard_label = t("library:profilesView.discardChanges");
-                actions = actions.child(
-                    Button::new("profile-save-discard")
-                        .ghost()
-                        .h(px(36.))
-                        .px(px(12.))
-                        .rounded(px(6.))
-                        .accessibility_label(discard_label.clone())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            actions::reset_editor(&this.models, window, cx);
-                        }))
-                        .child(discard_label),
-                );
-            }
-            form = form.child(actions);
-            card = card.child(form);
+    /// The EQ in the editor, as a profile.
+    fn render_profiles_editor(&self, stacked: bool, cx: &Context<Self>) -> impl IntoElement {
+        let doc = self.models.doc(cx);
+        let state = if self.is_stored(cx) {
+            doc.is_dirty()
+                .then_some("library:profilesView.unsavedChanges")
+        } else if Profiles::is_reserved(self.current_name(cx)) && !doc.is_dirty() {
+            None
         } else {
-            let mut actions = h_flex()
-                .w_full()
-                .flex_wrap()
-                .items_center()
-                .gap(px(8.))
-                .mt(px(16.));
-            if selected_saved {
-                let label = if dirty {
-                    t("library:profilesView.saveChanges")
-                } else {
-                    t("library:profilesView.profileSaved")
-                };
-                actions = actions.child(
-                    Button::new("profile-save")
-                        .primary()
-                        .h(px(36.))
-                        .px(px(12.))
-                        .rounded(px(6.))
-                        .disabled(!can_save)
-                        .accessibility_label(label.clone())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            actions::save_changes(&this.models, window, cx);
-                        }))
-                        .child(label),
-                );
-            }
-            let save_as_label = if selected_saved {
-                t("library:profilesView.saveAsCopy")
-            } else {
-                t("library:profilesView.saveAsNewProfile")
-            };
-            let mut save_as_button = Button::new("profile-begin-save-as")
-                .h(px(36.))
-                .px(px(12.))
-                .rounded(px(6.))
-                .accessibility_label(save_as_label.clone())
+            Some("library:profilesView.notSaved")
+        };
+        let icons = h_flex()
+            .flex_none()
+            .child(
+                icon_button(
+                    "profile-edit-eq",
+                    AssetIcon::SlidersHorizontal,
+                    t("library:profilesView.editEQ"),
+                )
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenEditor))),
+            )
+            .child(
+                icon_button(
+                    "profile-copy",
+                    AssetIcon::Copy,
+                    t("library:profilesView.copy"),
+                )
                 .on_click(cx.listener(|this, _, window, cx| {
-                    this.begin_save_as(window, cx);
-                }))
-                .child(save_as_label);
-            save_as_button = if selected_saved {
-                save_as_button.secondary()
-            } else {
-                save_as_button.primary()
-            };
-            actions = actions.child(save_as_button);
-            if dirty {
-                let discard_label = t("library:profilesView.discardChanges");
-                actions = actions.child(
-                    Button::new("profile-discard")
-                        .ghost()
-                        .h(px(36.))
-                        .px(px(12.))
-                        .rounded(px(6.))
-                        .accessibility_label(discard_label.clone())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            actions::reset_editor(&this.models, window, cx);
-                        }))
-                        .child(discard_label),
-                );
-            }
-            card = card.child(actions);
-        }
-
-        if self.models.settings(cx).show_graph {
-            card = card.child(
-                div()
-                    .w_full()
-                    .h(px(200.))
-                    .mt(px(16.))
-                    .pt(px(16.))
-                    .border_t_1()
-                    .border_color(design::border())
-                    .child(super::static_graph(
-                        &self.models,
-                        Vec::new(),
-                        t("library:profilesView.currentEQPreview"),
-                        self.graph_bounds.clone(),
-                        cx,
-                    )),
+                    actions::copy_eq(&this.models, window, cx);
+                })),
             );
-        }
-
-        let edit_label = t("library:profilesView.editEQ");
-        let export_label = t("library:profilesView.export");
-        let copy_label = t("library:profilesView.copy");
-        let footer =
-            h_flex()
-                .w_full()
-                .items_center()
-                .gap(px(4.))
-                .mt(px(12.))
-                .child(
-                    Button::new("profile-edit-eq")
-                        .ghost()
-                        .h(px(36.))
-                        .px(px(10.))
-                        .rounded(px(6.))
-                        .accessibility_label(edit_label.clone())
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenEditor)))
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .child(
-                                    Icon::new(AssetIcon::Pencil)
-                                        .with_size(px(16.))
-                                        .text_color(design::text()),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(TYPE_LABEL))
-                                        .font_medium()
-                                        .text_color(design::text())
-                                        .child(edit_label),
-                                ),
-                        ),
-                )
-                .child(
-                    Button::new("profile-export")
-                        .ghost()
-                        .h(px(36.))
-                        .px(px(10.))
-                        .rounded(px(6.))
-                        .accessibility_label(export_label.clone())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            actions::export_eq(&this.models, window, cx);
-                        }))
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .child(
-                                    Icon::new(AssetIcon::Share)
-                                        .with_size(px(16.))
-                                        .text_color(design::text()),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(TYPE_LABEL))
-                                        .font_medium()
-                                        .text_color(design::text())
-                                        .child(export_label),
-                                ),
-                        ),
-                )
-                .child(
-                    Button::new("profile-copy")
-                        .ghost()
-                        .h(px(36.))
-                        .px(px(10.))
-                        .rounded(px(6.))
-                        .accessibility_label(copy_label.clone())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            actions::copy_eq(&this.models, window, cx)
-                        }))
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .child(
-                                    Icon::new(AssetIcon::Copy)
-                                        .with_size(px(16.))
-                                        .text_color(design::text()),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(TYPE_LABEL))
-                                        .font_medium()
-                                        .text_color(design::text())
-                                        .child(copy_label),
-                                ),
-                        ),
-                );
-        card.child(footer)
+        let title = h_flex()
+            .w_full()
+            .items_start()
+            .gap(px(8.))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .text_size(px(TYPE_TITLE))
+                            .font_medium()
+                            .line_height(relative(1.4))
+                            .text_color(design::text())
+                            .child(super::header::eq_title(&self.models, cx)),
+                    )
+                    .child(small(band_summary(doc.peq()), design::muted())),
+            )
+            .child(icons);
+        let graph = self.models.settings(cx).show_graph.then(|| {
+            div().w_full().h(px(200.)).child(super::static_graph(
+                &self.models,
+                Vec::new(),
+                t("library:profilesView.currentEQPreview"),
+                self.graph_bounds.clone(),
+                cx,
+            ))
+        });
+        let content = v_flex()
+            .w_full()
+            .px(px(16.))
+            .py(px(14.))
+            .gap(px(16.))
+            .child(title)
+            .children(
+                state
+                    .map(|state| h_flex().child(ui::badge(t(state), design::warning_foreground()))),
+            )
+            .children(graph)
+            .child(if self.needs_name(cx) {
+                self.render_save_as(cx)
+            } else {
+                self.render_save_actions(cx)
+            });
+        super::inspector("profiles-inspector", stacked).child(content)
     }
 }
 
-fn badge(text: SharedString, warn: bool) -> Div {
-    let (border, color) = if warn {
-        let color = design::warning_foreground();
-        (color.opacity(0.4), color)
-    } else {
-        (design::input_border(), design::muted())
-    };
-    div()
-        .flex_none()
-        .rounded(px(6.))
-        .border_1()
-        .border_color(border)
-        .px(px(8.))
-        .py(px(2.))
-        .text_size(px(TYPE_SMALL))
-        .font_medium()
-        .line_height(relative(1.6))
-        .text_color(color)
-        .child(text)
+/// How many bands an EQ has, and its preamp.
+fn band_summary(eq: &PEQData) -> SharedString {
+    let bands = eq.filters.iter().filter(|filter| filter.enabled).count();
+    tr(
+        "library:profilesView.bandSummary",
+        &[
+            ("count", &bands.to_string()),
+            ("preamp", &format_db(eq.global_gain)),
+        ],
+    )
 }
 
 impl Render for ProfilesView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.width = window.viewport_size().width;
         let cx = &*cx;
-        let stacked = self.width < px(1000.);
-        v_flex()
+        let stacked = super::is_stacked(self.width);
+        let page = v_flex()
             .id("profiles-scroll")
-            .size_full()
+            .flex_1()
+            .min_w(px(0.))
+            .h_full()
             .min_h(px(0.))
+            .px(px(20.))
+            .pb(px(20.))
+            .gap(px(16.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(
-                if stacked {
-                    v_flex().gap(px(16.))
-                } else {
-                    h_flex().items_start().gap(px(24.))
-                }
-                .w_full()
-                .child(self.render_profiles_library(cx))
-                .child(self.render_profiles_editor(cx)),
-            )
-            .vertical_scrollbar(&self.scroll)
+            .child(self.render_profiles_library(cx))
+            .children(stacked.then(|| self.render_profiles_editor(true, cx)))
+            .vertical_scrollbar(&self.scroll);
+        h_flex()
+            .size_full()
+            .min_h(px(0.))
+            .child(page)
+            .children((!stacked).then(|| self.render_profiles_editor(false, cx)))
     }
 }
 
@@ -1570,9 +1064,7 @@ impl Render for Import {
             .items_center()
             .gap(px(4.))
             .p(px(4.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(design::border_subtle())
+            .rounded(px(design::CARD_RADIUS))
             .bg(design::field())
             .child(self.mode_button(
                 "import-mode-save",
@@ -1612,9 +1104,6 @@ impl Render for Import {
         v_flex()
             .w_full()
             .gap(px(16.))
-            .px(px(24.))
-            .pt(px(12.))
-            .pb(px(24.))
             .child(modes)
             .child(destination)
             .children(self.render_filters())

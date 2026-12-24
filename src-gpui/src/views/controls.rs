@@ -105,8 +105,8 @@ fn spec(id: ControlId, family: Controls) -> Spec {
             Kind::Range,
         ),
         ControlId::MicVolume => (
-            "device:deviceView.microphoneGain",
-            "device:deviceView.microphoneGainDescription",
+            "device:deviceView.microphoneSidetone",
+            "device:deviceView.sidetoneDescription",
             Kind::Range,
         ),
         ControlId::DawnVolume => (
@@ -487,15 +487,16 @@ impl ControlsView {
         let disabled = busy || unknown;
         let row = h_flex()
             .w_full()
-            .flex_wrap()
             .items_center()
             .justify_between()
             .gap(px(16.))
-            .p(px(16.));
+            .min_h(px(52.))
+            .px(px(16.))
+            .py(px(8.));
         Some(match (widget, spec.kind) {
             (Widget::Select(select), _) => row.child(info).child(
                 div()
-                    .w(px(280.))
+                    .w(px(240.))
                     .flex_none()
                     .child(ui::select(select, spec.title, disabled)),
             ),
@@ -534,9 +535,9 @@ impl ControlsView {
                 });
                 v_flex()
                     .w_full()
-                    .gap(px(10.))
+                    .gap(px(6.))
                     .px(px(16.))
-                    .py(px(14.))
+                    .py(px(12.))
                     .child(
                         h_flex()
                             .w_full()
@@ -575,40 +576,41 @@ impl Render for ControlsView {
             return div();
         };
         let busy = dac.is_busy();
+        let refresh = icon_button(
+            "controls-refresh",
+            AssetIcon::RotateCw,
+            t("device:cayinControls.refresh"),
+        )
+        .disabled(busy)
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.models
+                .dac
+                .update(cx, |dac, cx| dac.refresh_controls(cx));
+        }));
         let header = h_flex()
             .w_full()
             .items_center()
-            .justify_between()
-            .gap(px(8.))
-            .px(px(4.))
-            .child(small(
-                t(if connected.is_emulated() {
-                    "device:deviceView.simulatedControlsDescription"
-                } else {
-                    "device:cayinControls.changesApplyImmediately"
-                }),
-                design::muted(),
-            ))
+            .gap(px(12.))
             .child(
-                icon_button(
-                    "controls-refresh",
-                    AssetIcon::RotateCw,
-                    t("device:cayinControls.refresh"),
+                small(
+                    t(if connected.is_emulated() {
+                        "device:deviceView.simulatedControlsDescription"
+                    } else {
+                        "device:cayinControls.changesApplyImmediately"
+                    }),
+                    design::muted(),
                 )
-                .disabled(busy)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.models
-                        .dac
-                        .update(cx, |dac, cx| dac.refresh_controls(cx));
-                })),
-            );
+                .flex_1()
+                .min_w(px(0.)),
+            )
+            .child(refresh);
         let mut card = ui::card();
         for (index, id) in ControlId::all(family).into_iter().enumerate() {
             let Some(control) = self.render_control(id, connected, busy, cx) else {
                 continue;
             };
             card = card.child(control.when(index > 0, |control| {
-                control.border_t_1().border_color(design::border_subtle())
+                control.border_t_1().border_color(design::border())
             }));
             if id == ControlId::ReconstructionFilter {
                 card = card.child(self.filter_response.clone());

@@ -8,20 +8,19 @@ use std::rc::Rc;
 
 use glacier_app::editor::{Field, round2};
 use glacier_core::eq::graph::{
-    FREQ_SLIDER_STEPS, MAX_FREQ, MIN_FREQ, Q_SLIDER_STEPS, constrain_freq, db_to_norm,
-    filter_type_key, filter_type_options, format_freq_short, freq_to_norm, freq_to_slider,
-    keyboard_step_frequency, norm_to_db, norm_to_freq, q_to_slider_range, slider_to_freq,
-    slider_to_q_range,
+    FREQ_SLIDER_STEPS, Q_SLIDER_STEPS, constrain_freq, db_to_norm, filter_type_key,
+    filter_type_options, format_freq_short, freq_to_norm, freq_to_slider, keyboard_step_frequency,
+    norm_to_db, norm_to_freq, q_to_slider_range, slider_to_freq, slider_to_q_range,
 };
 use glacier_core::{Filter, FilterType};
 use glacier_platform::clock::{Duration, Instant};
 use gpui_kit::assets::IconName as AssetIcon;
-use gpui_kit::base::{Disableable as _, Selectable as _};
+use gpui_kit::base::Selectable as _;
 use gpui_kit::component::{
-    ActiveTheme, Icon, Sizable as _, StyledExt as _,
+    StyledExt as _,
     button::{Button, ButtonVariants},
     h_flex,
-    input::{Input, InputEvent, InputState},
+    input::{Input, InputEvent, InputState, MoveDown, MoveUp},
     scroll::ScrollableElement as _,
     select::SelectEvent,
     slider::{Slider, SliderEvent, SliderState},
@@ -35,7 +34,7 @@ use crate::design::{self, TYPE_CAPTION, TYPE_LABEL, TYPE_SMALL};
 use crate::graph::{self, GraphColors, GraphScene};
 use crate::i18n::{t, tr};
 use crate::models::Models;
-use crate::ui::{self, Choice, Choices, Notice};
+use crate::ui::{self, Choice, Choices, Notice, NoticeKind};
 
 const DRAG_THRESHOLD_PX: f32 = 4.0;
 /// Wheel ticks closer together than this are one gesture, so one undo step.
@@ -78,7 +77,6 @@ pub struct EqView {
     graph_focus: FocusHandle,
     compare_focus: FocusHandle,
     scroll: ScrollHandle,
-    collapsed_bands: bool,
     width: Pixels,
     /// On small windows the graph scrolls away, so edits show it briefly.
     preview: Option<Task<()>>,
@@ -132,7 +130,6 @@ impl EqView {
             graph_focus: cx.focus_handle().tab_stop(true),
             compare_focus: cx.focus_handle().tab_stop(true),
             scroll: ScrollHandle::new(),
-            collapsed_bands: false,
             width: window.viewport_size().width,
             preview: None,
             seen_revision: models.doc(cx).revision(),
@@ -295,7 +292,7 @@ impl EqView {
                         let rounded_text =
                             format!("{:.0}", if rounded == 0.0 { 0.0 } else { rounded });
                         Notice::new(
-                            crate::ui::NoticeKind::Info,
+                            NoticeKind::Info,
                             tr(
                                 "editor:preamp.roundedToWholeDb",
                                 &[("value", &rounded_text)],
@@ -336,7 +333,9 @@ impl EqView {
         });
     }
 
+    /// Moves a value one step, even while it is being typed.
     fn step_field(&mut self, field: Field, direction: i8, cx: &mut Context<Self>) {
+        self.typing = None;
         let value = self
             .models
             .doc(cx)
@@ -432,6 +431,8 @@ impl EqView {
                 return;
             }
             drag.moving = true;
+            // The inspector shows the values while they change.
+            self.hover = None;
             self.models
                 .editor
                 .update(cx, |editor, _| editor.checkpoint());
@@ -583,7 +584,6 @@ impl EqView {
         };
         let traces = curves_panel::graph_traces(&self.models, cx);
         let colors = GraphColors::from_app(cx);
-        let mono_font = cx.theme().mono_font_family.clone();
         let graph_bounds = self.graph_bounds.clone();
         let view = cx.entity().downgrade();
         canvas(
@@ -601,7 +601,6 @@ impl EqView {
                     active_band,
                     show_handles: handles,
                     colors,
-                    mono_font: mono_font.clone(),
                 };
                 graph::paint_graph(bounds, scene, window, cx);
                 if !handles {
@@ -629,14 +628,12 @@ impl EqView {
         div()
             .id("floating-graph-preview-wrapper")
             .absolute()
-            .bottom(px(-12.))
-            .right(px(-8.))
+            .top(px(4.))
+            .right(px(16.))
             .w(px(260.))
             .h(px(160.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(design::border_medium())
-            .bg(design::card())
+            .rounded(px(design::CARD_RADIUS))
+            .bg(design::popover())
             .p(px(8.))
             .shadow_lg()
             .overflow_hidden()
@@ -645,7 +642,7 @@ impl EqView {
                     .ghost()
                     .size_full()
                     .p(px(0.))
-                    .rounded(px(6.))
+                    .rounded(px(design::RADIUS))
                     .accessibility_label(t("shell:graph.scroll"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.preview = None;
@@ -700,10 +697,9 @@ impl EqView {
                 .max_w(px(280.))
                 .px(px(8.))
                 .py(px(4.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(design::border())
+                .rounded(px(design::RADIUS))
                 .bg(design::popover())
+                .shadow_md()
                 .child(
                     div()
                         .text_size(px(TYPE_CAPTION))
@@ -752,15 +748,15 @@ impl EqView {
                 .child(
                     Button::new("compare-hold")
                         .ghost()
-                        .h(px(36.))
-                        .px(px(8.))
-                        .rounded(px(6.))
+                        .h(px(design::CONTROL))
+                        .px(px(10.))
+                        .rounded(px(design::RADIUS))
                         .selected(held)
                         .accessibility_label(t("device:compareHold.hold"))
                         .child(
                             div()
-                                .text_size(px(TYPE_SMALL))
-                                .font_semibold()
+                                .text_size(px(TYPE_LABEL))
+                                .font_medium()
                                 .text_color(foreground)
                                 .child(if held {
                                     t("device:compareHold.off")
@@ -784,17 +780,11 @@ impl EqView {
             .min_w(px(0.))
             .w_full()
             .relative()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(design::border())
-            .bg(design::card())
-            .p(px(16.))
-            .pt(px(12.))
-            .gap(px(12.))
+            .gap(px(8.))
             .child(
                 h_flex()
                     .w_full()
-                    .min_h(px(36.))
+                    .min_h(px(design::CONTROL))
                     .items_center()
                     .justify_between()
                     .gap(px(12.))
@@ -812,298 +802,202 @@ impl EqView {
         card.child(self.render_graph_area(cx))
     }
 
-    fn render_preamp_card(&self, cx: &Context<Self>) -> Div {
-        let foreground = design::text();
+    /// The gain before all bands. DACs without one show nothing.
+    fn render_preamp(&self, cx: &Context<Self>) -> Option<Div> {
         let (min, max) = self.preamp.range;
         if min == max {
-            // DACs without a preamp range show no preamp control (TS parity).
-            return div();
+            return None;
         }
-        // Normalize negative zero so the readout never shows "-0".
-        let gain = self.models.doc(cx).value(Field::Preamp) + 0.0;
         let auto = self.models.doc(cx).auto_preamp;
-        let gain_label = t("editor:preamp.gain").to_string();
-        v_flex()
-            .w_full()
-            .flex_shrink_0()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(design::border())
-            .bg(design::card())
-            .py(px(8.))
+        let toggle = ui::button("preamp-auto", t("editor:preamp.auto"))
+            .ghost()
+            .selected(auto)
+            .toggled(auto)
+            .h(px(28.))
             .px(px(8.))
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .gap(px(16.))
-                    .px(px(8.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_semibold()
-                            .text_color(foreground)
-                            .flex_none()
-                            .child(t("editor:preamp.title")),
+            .accessibility_label(t("editor:preamp.autoPreamp"))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.typing = None;
+                this.models.editor.update(cx, |editor, cx| {
+                    let auto = editor.document().auto_preamp;
+                    editor.set_auto_preamp(!auto, cx);
+                });
+            }));
+        let gain = t("editor:preamp.gain");
+        Some(
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap(px(4.))
+                .child(
+                    self.parameter(
+                        Field::Preamp,
+                        t("editor:preamp.title"),
+                        gain.clone(),
+                        gain,
+                        auto,
+                        cx,
                     )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap(px(4.))
-                            .flex_none()
-                            .child(self.number_stepper(
-                                Field::Preamp,
-                                gain_label.clone(),
-                                gain,
-                                min,
-                                max,
-                                Some(auto),
-                                cx,
-                            ))
-                            .child(
-                                div()
-                                    .font_family(cx.theme().mono_font_family.clone())
-                                    .text_size(px(TYPE_CAPTION))
-                                    .text_color(design::muted())
-                                    .child("dB"),
-                            ),
-                    )
-                    .child(
-                        self.slider_with_zero(
-                            &self.preamp.slider,
-                            gain_label,
-                            true,
-                            ((0.0 - min) / (max - min)) as f32,
-                            auto,
-                            cx,
-                        )
-                        .flex_1(),
-                    ),
-            )
+                    .flex_1()
+                    .min_w(px(0.)),
+                )
+                .child(toggle),
+        )
     }
 
-    fn render_bands_card(&self, cx: &Context<Self>) -> Div {
-        let colors = GraphColors::from_app(cx);
-        let muted = design::muted();
-        let foreground = design::text();
-        let visible: Vec<usize> = self
-            .models
-            .doc(cx)
-            .peq()
-            .filters
-            .iter()
-            .enumerate()
-            .filter_map(|(index, filter)| filter.enabled.then_some(index))
-            .collect();
+    fn enabled_bands<'a>(&self, cx: &'a App) -> impl Iterator<Item = (usize, &'a Filter)> {
+        let filters = self.models.doc(cx).peq().filters.iter().enumerate();
+        filters.filter(|(_, filter)| filter.enabled)
+    }
+
+    fn render_bands_header(&self, cx: &Context<Self>) -> Div {
         let total = self.models.doc(cx).peq().filters.len();
-        let visible_count = visible.len();
-        let empty = visible_count == 0;
-        let bands_full = visible_count >= total;
-        let full_width_header = self.collapsed_bands || empty;
-
-        let mut chip_row = h_flex().min_w(px(0.)).h_full().items_center().gap(px(4.));
-        if !self.collapsed_bands && !empty {
-            for index in visible {
-                let filter = &self.models.doc(cx).peq().filters[index];
-                let active = index == self.models.doc(cx).active_band();
-                let band_color = graph::band_color(&colors, index);
-                let number = (index + 1).to_string();
-                let frequency = filter.freq.to_string();
-                let band_label = tr(
-                    "editor:bands.bandFrequency",
-                    &[("number", &number), ("frequency", &frequency)],
-                );
-                chip_row = chip_row.child(
-                    Button::new(("band-chip", index))
-                        .ghost()
-                        .selected(active)
-                        .toggled(active)
-                        .h(px(44.))
-                        .min_w(px(52.))
-                        .px(px(8.))
-                        .py(px(8.))
-                        .rounded(px(6.))
-                        .accessibility_label(band_label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.select_band(index, cx);
-                        }))
-                        .child(
-                            v_flex()
-                                .items_center()
-                                .gap(px(1.))
-                                .child(
-                                    div()
-                                        .text_size(px(TYPE_LABEL))
-                                        .font_bold()
-                                        .line_height(relative(1.0))
-                                        .text_color(band_color)
-                                        .child(number),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(TYPE_CAPTION))
-                                        .text_color(if active { foreground } else { muted })
-                                        .child(format_freq_short(filter.freq)),
-                                ),
-                        ),
-                );
-            }
-            if !bands_full {
-                let add_label = t("editor:bands.addFilter");
-                chip_row = chip_row.child(
-                    Button::new("add-band-chip")
-                        .ghost()
-                        .h(px(44.))
-                        .min_w(px(52.))
-                        .px(px(8.))
-                        .py(px(8.))
-                        .rounded(px(6.))
-                        .accessibility_label(add_label.clone())
-                        .tooltip(add_label)
-                        .on_click(cx.listener(|this, _, _, cx| this.add_band(cx)))
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .child(
-                                    Icon::new(AssetIcon::Plus)
-                                        .with_size(px(18.))
-                                        .text_color(foreground),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(TYPE_LABEL))
-                                        .text_color(foreground)
-                                        .child(t("editor:bands.add")),
-                                ),
-                        ),
-                );
-            }
-        }
-
-        let header_height = if full_width_header { px(48.) } else { px(60.) };
-        let mut header_content = h_flex().items_center().gap(px(12.));
-        if full_width_header {
-            header_content = header_content.w_full().justify_between();
-        }
-        let header_content = header_content
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        Icon::new(AssetIcon::SlidersHorizontal)
-                            .with_size(px(18.))
-                            .text_color(foreground),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_semibold()
-                            .text_color(foreground)
-                            .child(t("editor:bands.title")),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_SMALL))
-                            .text_color(muted)
-                            .child(format!("{visible_count}/{total}")),
-                    )
-                    .child(
-                        Icon::new(if self.collapsed_bands {
-                            AssetIcon::ChevronDown
-                        } else {
-                            AssetIcon::ChevronUp
-                        })
-                        .with_size(px(16.))
-                        .text_color(muted),
-                    ),
-            );
-        let mut header_button = Button::new("bands-toggle")
-            .ghost()
-            .h(header_height)
-            .flex_shrink_0()
-            .px(px(16.))
-            .rounded(px(0.))
-            .accessibility_label(t("editor:bands.title"))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.collapsed_bands = !this.collapsed_bands;
-                cx.notify();
-            }))
-            .child(header_content);
-        if full_width_header {
-            header_button = header_button.w_full();
-        }
-
-        let mut card = v_flex()
+        let count = self.enabled_bands(cx).count();
+        let add = (count > 0 && count < total).then(|| {
+            let label = t("editor:bands.addFilter");
+            ui::icon_button("add-band-chip", AssetIcon::Plus, label)
+                .on_click(cx.listener(|this, _, _, cx| this.add_band(cx)))
+        });
+        h_flex()
             .w_full()
-            .flex_shrink_0()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(design::border())
-            .bg(design::card())
-            .overflow_hidden();
+            .h(px(design::CONTROL))
+            .flex_none()
+            .items_center()
+            .gap(px(8.))
+            .child(ui::heading(t("editor:bands.title")))
+            .child(
+                ui::small(format!("{count}/{total}"), design::muted())
+                    .font_features(design::tabular()),
+            )
+            .child(div().flex_1())
+            .children(add)
+    }
 
-        if self.collapsed_bands {
-            card = card.child(
-                h_flex()
-                    .w_full()
-                    .h(px(48.))
-                    .items_center()
-                    .child(header_button),
-            );
-        } else if empty {
-            card = card
+    /// A button that selects a band, around what the layout shows of it.
+    fn band_button(&self, index: usize, filter: &Filter, cx: &Context<Self>) -> Button {
+        let active = index == self.models.doc(cx).active_band();
+        let label = tr(
+            "editor:bands.bandFrequency",
+            &[
+                ("number", &(index + 1).to_string()),
+                ("frequency", &filter.freq.to_string()),
+            ],
+        );
+        Button::new(("band-chip", index))
+            .ghost()
+            .selected(active)
+            .toggled(active)
+            .rounded(px(design::RADIUS))
+            .accessibility_label(label)
+            .on_click(cx.listener(move |this, _, _, cx| this.select_band(index, cx)))
+    }
+
+    /// All bands with their values, one per line.
+    fn render_band_list(&self, cx: &Context<Self>) -> impl IntoElement {
+        let colors = GraphColors::from_app(cx);
+        let rows = self.enabled_bands(cx).map(|(index, filter)| {
+            let active = index == self.models.doc(cx).active_band();
+            let color = if active {
+                design::text()
+            } else {
+                design::muted()
+            };
+            let value = |width: f32, text: String| {
+                div()
+                    .w(px(width))
+                    .flex_none()
+                    .text_align(TextAlign::Right)
+                    .child(text)
+            };
+            self.band_button(index, filter, cx)
+                .w_full()
+                .h(px(30.))
+                .px(px(8.))
                 .child(
                     h_flex()
                         .w_full()
-                        .h(px(48.))
                         .items_center()
-                        .child(header_button),
-                )
-                .child(div().w_full().h(px(1.)).bg(design::border()))
-                .child(self.render_bands_empty(cx));
-        } else {
-            card = card
-                .child(
-                    h_flex()
-                        .w_full()
-                        .h(px(60.))
-                        .items_center()
-                        .child(header_button)
+                        .text_size(px(TYPE_SMALL))
+                        .font_features(design::tabular())
+                        .text_color(color)
                         .child(
                             div()
-                                .id("band-picker-scroll")
-                                .test_support()
+                                .w(px(24.))
+                                .flex_none()
+                                .font_semibold()
+                                .text_color(graph::band_color(&colors, index))
+                                .child((index + 1).to_string()),
+                        )
+                        .child(
+                            div()
                                 .flex_1()
                                 .min_w(px(0.))
-                                .h_full()
-                                .overflow_x_scrollbar()
-                                .child(chip_row.pr(px(16.))),
-                        ),
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(t(filter_type_key(filter.filter_type))),
+                        )
+                        .child(value(60., format!("{} Hz", filter.freq)))
+                        .child(value(
+                            66.,
+                            format!("{:+.1} dB", filter.gain + 0.0).replace('-', "\u{2212}"),
+                        ))
+                        .child(value(54., format!("Q {:.2}", filter.q))),
                 )
-                .child(div().w_full().h(px(1.)).bg(design::border()));
-            if let Some(active) = self
-                .models
-                .doc(cx)
-                .peq()
-                .filters
-                .get(self.models.doc(cx).active_band())
-                .filter(|f| f.enabled)
-            {
-                card = card.child(self.render_band_editor(active, cx));
-            }
-        }
-        card
+        });
+        design::v_scroll("band-list")
+            .flex_1()
+            .min_h(px(0.))
+            .w_full()
+            .gap(px(2.))
+            .children(rows)
     }
 
-    fn render_bands_empty(&self, cx: &Context<Self>) -> Div {
-        let muted = design::muted();
+    /// All bands side by side, for windows without room for a list.
+    fn render_band_chips(&self, cx: &Context<Self>) -> impl IntoElement {
+        let colors = GraphColors::from_app(cx);
+        let chips = self.enabled_bands(cx).map(|(index, filter)| {
+            let active = index == self.models.doc(cx).active_band();
+            self.band_button(index, filter, cx)
+                .h(px(44.))
+                .min_w(px(52.))
+                .px(px(8.))
+                .child(
+                    v_flex()
+                        .items_center()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .text_size(px(TYPE_LABEL))
+                                .font_semibold()
+                                .line_height(relative(1.1))
+                                .text_color(graph::band_color(&colors, index))
+                                .child((index + 1).to_string()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(TYPE_CAPTION))
+                                .line_height(relative(1.2))
+                                .text_color(if active {
+                                    design::text()
+                                } else {
+                                    design::muted()
+                                })
+                                .child(format_freq_short(filter.freq)),
+                        ),
+                )
+        });
+        div()
+            .id("band-picker-scroll")
+            .test_support()
+            .w_full()
+            .min_w(px(0.))
+            .h(px(52.))
+            .flex_none()
+            .overflow_x_scrollbar()
+            .child(h_flex().h_full().gap(px(4.)).children(chips))
+    }
+
+    fn render_no_bands(&self, cx: &Context<Self>) -> Div {
         let count = self.models.doc(cx).peq().filters.len().to_string();
         let types = filter_type_options()
             .into_iter()
@@ -1114,408 +1008,222 @@ impl EqView {
             "editor:bands.limit",
             &[("count", &count), ("types", &types)],
         );
-        v_flex()
+        ui::empty_state(AssetIcon::SlidersHorizontal, t("editor:bands.empty"))
+            .py(px(24.))
+            .child(
+                ui::labeled_button("add-band", AssetIcon::Plus, t("editor:bands.addBand"))
+                    .secondary()
+                    .tooltip(limit)
+                    .on_click(cx.listener(|this, _, _, cx| this.add_band(cx))),
+            )
+    }
+
+    /// The controls of the selected band.
+    fn render_band_editor(&self, cx: &Context<Self>) -> Option<Div> {
+        let doc = self.models.doc(cx);
+        let index = doc.active_band();
+        doc.peq().filters.get(index).filter(|band| band.enabled)?;
+        let number = (index + 1).to_string();
+        let named = |key| tr(key, &[("number", &number)]);
+        let remove = named("editor:bands.removeBand");
+        let color = graph::band_color(&GraphColors::from_app(cx), index);
+        let header = h_flex()
             .w_full()
+            .h(px(design::CONTROL))
+            .items_center()
+            .gap(px(8.))
+            .child(div().size(px(8.)).rounded_full().bg(color))
+            .child(ui::heading(named("editor:bands.band")).flex_1())
+            .child(
+                ui::icon_button("remove-band", AssetIcon::Trash, remove)
+                    .on_click(cx.listener(|this, _, _, cx| this.remove_active_band(cx))),
+            );
+        let kind = h_flex()
+            .w_full()
+            .h(px(design::CONTROL))
             .items_center()
             .gap(px(12.))
-            .pt(px(24.))
-            .pb(px(24.))
-            .px(px(16.))
-            .child(
-                div()
-                    .w_full()
-                    .text_center()
-                    .text_size(px(TYPE_SMALL))
-                    .line_height(relative(1.4))
-                    .text_color(muted)
-                    .child(t("editor:bands.empty")),
-            )
-            .child(
-                div()
-                    .w_full()
-                    .text_center()
-                    .text_size(px(TYPE_SMALL))
-                    .line_height(relative(1.4))
-                    .text_color(muted)
-                    .child(limit),
-            )
-            .child(
-                Button::new("add-band")
-                    .primary()
-                    .h(px(36.))
-                    .px(px(12.))
-                    .rounded(px(6.))
-                    .accessibility_label(t("editor:bands.addBand"))
-                    .on_click(cx.listener(|this, _, _, cx| this.add_band(cx)))
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(Icon::new(AssetIcon::Plus).with_size(px(18.)))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_LABEL))
-                                    .font_medium()
-                                    .child(t("editor:bands.addBand")),
-                            ),
-                    ),
-            )
+            .child(parameter_label(t("editor:bands.filter")))
+            .child(div().flex_1().min_w(px(0.)).child(
+                ui::select(&self.filter_type, named("editor:bands.typeLabel"), false).h(px(28.)),
+            ));
+        Some(
+            v_flex()
+                .w_full()
+                .flex_none()
+                .gap(px(4.))
+                .child(header)
+                .child(kind)
+                .child(self.parameter(
+                    Field::Frequency,
+                    t("editor:bands.frequency"),
+                    named("editor:bands.frequencyValue"),
+                    named("editor:bands.frequencyLabel"),
+                    false,
+                    cx,
+                ))
+                .child(self.parameter(
+                    Field::Gain,
+                    t("editor:bands.gain"),
+                    named("editor:bands.gainValue"),
+                    named("editor:bands.gainLabel"),
+                    false,
+                    cx,
+                ))
+                .child(self.parameter(
+                    Field::Q,
+                    "Q".into(),
+                    named("editor:bands.qValue"),
+                    named("editor:bands.q"),
+                    false,
+                    cx,
+                )),
+        )
     }
 
-    fn render_band_editor(&self, active: &Filter, cx: &Context<Self>) -> Div {
-        let muted = design::muted();
-        let foreground = design::text();
-        let number = (self.models.doc(cx).active_band() + 1).to_string();
-        let band_title = tr("editor:bands.band", &[("number", &number)]);
-        let remove_label = tr("editor:bands.removeBand", &[("number", &number)]);
-        let type_label = tr("editor:bands.typeLabel", &[("number", &number)]);
-        let type_name = t(filter_type_key(active.filter_type));
-
-        let delete_button = Button::new("remove-band")
-            .ghost()
-            .h(px(32.))
-            .w(px(32.))
-            .p(px(0.))
-            .rounded(px(6.))
-            .accessibility_label(remove_label.clone())
-            .tooltip(remove_label)
-            .on_click(cx.listener(|this, _, _, cx| this.remove_active_band(cx)))
-            .child(
-                Icon::new(AssetIcon::Trash)
-                    .with_size(px(16.))
-                    .text_color(muted),
-            );
-
-        v_flex()
-            .w_full()
-            .pt(px(12.))
-            .px(px(16.))
-            .pb(px(16.))
-            .gap(px(12.))
-            .bg(design::card())
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_between()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        h_flex()
-                            .items_baseline()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_LABEL))
-                                    .font_semibold()
-                                    .text_color(foreground)
-                                    .child(band_title),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_SMALL))
-                                    .text_color(muted)
-                                    .child(type_name),
-                            ),
-                    )
-                    .child(delete_button),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_start()
-                    .gap(px(24.))
-                    .child(
-                        v_flex()
-                            .flex_basis(px(0.))
-                            .flex_grow(0.6)
-                            .flex_shrink(1.)
-                            .min_w(px(140.))
-                            .gap(px(6.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_SMALL))
-                                    .font_medium()
-                                    .line_height(relative(1.4))
-                                    .text_color(muted)
-                                    .child(t("editor:bands.filter")),
-                            )
-                            .child(ui::select(&self.filter_type, type_label, false)),
-                    )
-                    .child(self.band_parameter_field(
-                        t("editor:bands.frequency").to_string(),
-                        Some("Hz"),
-                        Field::Frequency,
-                        active.freq as f64,
-                        MIN_FREQ as f64,
-                        MAX_FREQ as f64,
-                        &self.frequency.slider,
-                        tr("editor:bands.frequencyLabel", &[("number", &number)]).to_string(),
-                        false,
-                        cx,
-                    ))
-                    .child({
-                        let (min, max) = self.gain.range;
-                        self.band_parameter_field(
-                            t("editor:bands.gain").to_string(),
-                            Some("dB"),
-                            Field::Gain,
-                            active.gain,
-                            min,
-                            max,
-                            &self.gain.slider,
-                            tr("editor:bands.gainLabel", &[("number", &number)]).to_string(),
-                            true,
-                            cx,
-                        )
-                    })
-                    .child({
-                        let (min, max) = self.q.range;
-                        self.band_parameter_field(
-                            "Q".to_string(),
-                            None,
-                            Field::Q,
-                            active.q,
-                            min,
-                            max,
-                            &self.q.slider,
-                            tr("editor:bands.q", &[("number", &number)]).to_string(),
-                            false,
-                            cx,
-                        )
-                    }),
-            )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn band_parameter_field(
+    /// One line per value: its name, a slider, and the number itself. The up
+    /// and down keys step the number.
+    fn parameter(
         &self,
-        label: String,
-        unit: Option<&'static str>,
         field: Field,
-        value: f64,
-        min: f64,
-        max: f64,
-        slider: &Entity<SliderState>,
-        slider_label: String,
-        zero_mark: bool,
+        label: SharedString,
+        value_label: SharedString,
+        slider_label: SharedString,
+        disabled: bool,
         cx: &Context<Self>,
     ) -> Div {
-        let muted = design::muted();
-        let number = (self.models.doc(cx).active_band() + 1).to_string();
-        let value_label = match field {
-            Field::Frequency => tr("editor:bands.frequencyValue", &[("number", &number)]),
-            Field::Gain => tr("editor:bands.gainValue", &[("number", &number)]),
-            Field::Q => tr("editor:bands.qValue", &[("number", &number)]),
-            Field::Preamp => t("editor:preamp.gain"),
-        }
-        .to_string();
-        let mut label_row = h_flex().items_baseline().gap(px(4.)).child(
-            div()
-                .text_size(px(TYPE_SMALL))
-                .font_medium()
-                .line_height(relative(1.4))
-                .text_color(muted)
-                .child(label),
-        );
-        if let Some(unit) = unit {
-            label_row = label_row.child(
-                div()
-                    .text_size(px(TYPE_SMALL))
-                    .font_medium()
-                    .line_height(relative(1.4))
-                    .text_color(muted)
-                    .child(unit),
-            );
-        }
-        v_flex()
+        let FieldWidgets {
+            input,
+            slider,
+            range: (min, max),
+            ..
+        } = self.field(field);
+        let unit = match field {
+            Field::Frequency => Some("Hz"),
+            Field::Gain | Field::Preamp => Some("dB"),
+            Field::Q => None,
+        };
+        let zero = matches!(field, Field::Gain | Field::Preamp)
+            .then(|| ((0.0 - min) / (max - min)) as f32);
+        let number = Input::new(input)
+            .aria_label(value_label)
+            .disabled(disabled)
+            .appearance(false)
+            .bordered(false)
+            .focus_bordered(false)
             .flex_1()
             .min_w(px(0.))
-            .gap(px(6.))
-            .child(label_row)
-            .child(
-                v_flex()
-                    .w_full()
-                    .gap(px(8.))
-                    .child(self.number_stepper(field, value_label, value, min, max, None, cx))
-                    .child(self.slider_with_zero(
-                        slider,
-                        slider_label,
-                        zero_mark,
-                        if zero_mark && (max - min).abs() > 1e-9 {
-                            ((0.0 - min) / (max - min)) as f32
-                        } else {
-                            0.5
-                        },
-                        false,
-                        cx,
-                    )),
-            )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn number_stepper(
-        &self,
-        field: Field,
-        aria_label: String,
-        value: f64,
-        min: f64,
-        max: f64,
-        preamp_auto: Option<bool>,
-        cx: &Context<Self>,
-    ) -> Div {
-        // Let the preamp stepper size to fit localized Auto labels (e.g. "Automático")
-        // while keeping the numeric value input at a fixed readable width.
-        let is_preamp = field == Field::Preamp;
-        let auto = preamp_auto == Some(true);
-        let muted = design::muted();
-        let foreground = design::text();
-        let input = &self.field(field).input;
-        let step_minus_disabled = value <= min + 1e-9 || auto;
-        let step_plus_disabled = value >= max - 1e-9 || auto;
-        let minus_opacity = if step_minus_disabled { 0.35 } else { 1.0 };
-        let plus_opacity = if step_plus_disabled { 0.35 } else { 1.0 };
-
-        let mut stepper = h_flex()
-            .h(px(36.))
-            .min_w(px(0.))
-            .flex_shrink_0()
-            .items_center()
-            .p(px(2.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(design::input_border())
-            .bg(design::field())
-            .overflow_hidden();
-        if is_preamp {
-            stepper = stepper.flex_none();
-        } else {
-            stepper = stepper.flex_1();
-        }
-
-        let mut stepper = stepper
-            .child(
-                Button::new(("step-minus", field as usize))
-                    .ghost()
-                    .disabled(step_minus_disabled)
-                    .h(px(30.))
-                    .w(px(30.))
-                    .min_w(px(30.))
-                    .flex_none()
-                    .p(px(0.))
-                    .rounded(px(0.))
-                    .accessibility_label(tr("shell:number.decrease", &[("label", &aria_label)]))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.step_field(field, -1, cx);
-                    }))
-                    .child(
-                        Icon::new(AssetIcon::Minus)
-                            .with_size(px(16.))
-                            .text_color(muted)
-                            .opacity(minus_opacity),
-                    ),
-            )
-            .child({
-                let input_el = Input::new(input)
-                    .aria_label(aria_label.clone())
-                    .appearance(false)
-                    .bordered(false)
-                    .focus_bordered(false)
-                    .h_full()
-                    .px(px(4.))
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_size(px(TYPE_LABEL))
-                    .text_color(if auto { muted } else { foreground })
-                    .text_align(TextAlign::Center);
-                if is_preamp {
-                    input_el.w(px(62.)).flex_none()
-                } else {
-                    input_el.flex_1().min_w(px(0.))
-                }
+            .h_full()
+            .p(px(0.))
+            .text_size(px(TYPE_SMALL))
+            .text_color(if disabled {
+                design::muted()
+            } else {
+                design::text()
             })
+            .text_align(TextAlign::Right);
+        let value = h_flex()
+            .w(px(80.))
+            .h(px(28.))
+            .flex_none()
+            .items_center()
+            .gap(px(4.))
+            .px(px(8.))
+            .rounded(px(design::RADIUS))
+            .bg(design::field())
+            .font_features(design::tabular())
+            .capture_action(cx.listener(move |this, _: &MoveUp, _, cx| {
+                cx.stop_propagation();
+                this.step_field(field, 1, cx);
+            }))
+            .capture_action(cx.listener(move |this, _: &MoveDown, _, cx| {
+                cx.stop_propagation();
+                this.step_field(field, -1, cx);
+            }))
+            .child(number)
+            .children(unit.map(|unit| ui::small(unit, design::muted())));
+        h_flex()
+            .w_full()
+            .h(px(design::CONTROL))
+            .items_center()
+            .gap(px(12.))
+            .child(parameter_label(label))
             .child(
-                Button::new(("step-plus", field as usize))
-                    .ghost()
-                    .disabled(step_plus_disabled)
-                    .h(px(30.))
-                    .w(px(30.))
-                    .min_w(px(30.))
-                    .flex_none()
-                    .p(px(0.))
-                    .rounded(px(0.))
-                    .accessibility_label(tr("shell:number.increase", &[("label", &aria_label)]))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.step_field(field, 1, cx);
-                    }))
-                    .child(
-                        Icon::new(AssetIcon::Plus)
-                            .with_size(px(16.))
-                            .text_color(muted)
-                            .opacity(plus_opacity),
-                    ),
-            );
-        if let Some(auto_on) = preamp_auto {
-            stepper = stepper.child(
-                Button::new("preamp-auto")
-                    .ghost()
-                    .selected(auto_on)
-                    .toggled(auto_on)
-                    .h(px(30.))
-                    .min_w(px(44.))
-                    .flex_none()
-                    .px(px(10.))
-                    .rounded(px(0.))
-                    .border_l_1()
-                    .border_color(design::border())
-                    .accessibility_label(t("editor:preamp.autoPreamp"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.typing = None;
-                        this.models.editor.update(cx, |editor, cx| {
-                            let auto = editor.document().auto_preamp;
-                            editor.set_auto_preamp(!auto, cx);
-                        });
-                    }))
-                    .child(
-                        div()
-                            .whitespace_nowrap()
-                            .text_size(px(TYPE_CAPTION))
-                            .font_medium()
-                            .child(t("editor:preamp.auto")),
-                    ),
-            );
-        }
-        stepper
+                self.slider_with_zero(slider, slider_label, zero, disabled)
+                    .flex_1()
+                    .min_w(px(0.)),
+            )
+            .child(value)
     }
 
+    /// A slider, with a mark where its value is zero.
     fn slider_with_zero(
         &self,
         slider: &Entity<SliderState>,
-        label: String,
-        zero_mark: bool,
-        zero_fraction: f32,
+        label: SharedString,
+        zero: Option<f32>,
         disabled: bool,
-        _cx: &Context<Self>,
     ) -> Div {
-        let wrapper = div().relative().w_full().h(px(24.)).child(
-            Slider::new(slider)
-                .accessibility_label(label)
-                .disabled(disabled),
-        );
-        if zero_mark {
-            wrapper.child(
-                div()
-                    .absolute()
-                    .left(relative(zero_fraction))
-                    .top(px(7.))
-                    .w(px(2.))
-                    .h(px(10.))
-                    .rounded(px(1.))
-                    .bg(design::muted())
-                    .opacity(0.55),
+        let mark = zero.map(|fraction| {
+            div()
+                .absolute()
+                .left(relative(fraction))
+                .top(px(7.))
+                .w(px(2.))
+                .h(px(10.))
+                .rounded(px(1.))
+                .bg(design::muted())
+                .opacity(0.55)
+        });
+        div()
+            .relative()
+            .h(px(24.))
+            .child(
+                Slider::new(slider)
+                    .accessibility_label(label)
+                    .disabled(disabled),
             )
-        } else {
-            wrapper
-        }
+            .children(mark)
     }
+
+    fn render_inspector(&self, stacked: bool, cx: &Context<Self>) -> impl IntoElement {
+        let section = || v_flex().w_full().flex_none().px(px(16.));
+        let divider = || div().w_full().h(px(1.)).flex_none().bg(design::border());
+        let empty = self.enabled_bands(cx).next().is_none();
+        let bands = v_flex()
+            .w_full()
+            .px(px(16.))
+            .pt(px(10.))
+            .pb(px(8.))
+            .gap(px(4.))
+            .when(!stacked, |bands| bands.flex_1().min_h(px(0.)))
+            .child(self.render_bands_header(cx));
+        let bands = match (empty, stacked) {
+            (true, _) => bands.child(self.render_no_bands(cx)),
+            (false, true) => bands.child(self.render_band_chips(cx)),
+            (false, false) => bands.child(self.render_band_list(cx)),
+        };
+        super::inspector("eq-inspector", stacked)
+            .child(bands)
+            .children(self.render_band_editor(cx).map(|editor| {
+                div()
+                    .child(divider())
+                    .child(section().py(px(8.)).child(editor))
+            }))
+            .children(self.render_preamp(cx).map(|preamp| {
+                div()
+                    .child(divider())
+                    .child(section().py(px(10.)).child(preamp))
+            }))
+    }
+}
+
+fn parameter_label(text: SharedString) -> Div {
+    ui::small(text, design::muted())
+        .w(px(68.))
+        .flex_none()
+        .whitespace_nowrap()
+        .text_ellipsis()
 }
 
 fn is_press_key(keystroke: &Keystroke) -> bool {
@@ -1525,30 +1233,53 @@ fn is_press_key(keystroke: &Keystroke) -> bool {
 impl Render for EqView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.width = window.viewport_size().width;
+        let graph = self
+            .models
+            .settings(cx)
+            .show_graph
+            .then(|| self.render_graph_card(cx));
+        if !super::is_stacked(self.width) {
+            return h_flex()
+                .size_full()
+                .min_h(px(0.))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .h_full()
+                        .pl(px(20.))
+                        .pr(px(20.))
+                        .pb(px(12.))
+                        .children(graph),
+                )
+                .child(self.render_inspector(false, cx))
+                .into_any_element();
+        }
         // Plain overflow plus a scrollbar overlay: the graph canvas sizes by
         // percentage and needs a definite parent height.
-        let mut pane = v_flex()
+        let pane = v_flex()
             .id("left-pane")
             .flex_1()
             .min_h(px(0.))
             .min_w(px(0.))
-            .gap(px(16.))
+            .gap(px(12.))
+            .px(px(16.))
+            .pb(px(16.))
             .overflow_y_scroll()
-            .track_scroll(&self.scroll);
-        if self.models.settings(cx).show_graph {
-            pane = pane.child(self.render_graph_card(cx));
-        }
-        pane = pane
-            .child(self.render_preamp_card(cx))
-            .child(self.render_bands_card(cx))
+            .track_scroll(&self.scroll)
+            .children(graph)
+            .child(self.render_inspector(true, cx))
             .vertical_scrollbar(&self.scroll);
-        let preview = self.preview.is_some() && self.is_compact();
+        // Only once the graph itself has scrolled away.
+        let preview =
+            self.preview.is_some() && self.is_compact() && self.scroll.offset().y < px(-120.);
         v_flex()
             .relative()
             .size_full()
             .min_h(px(0.))
             .child(pane)
             .when(preview, |view| view.child(self.render_floating_preview(cx)))
+            .into_any_element()
     }
 }
 

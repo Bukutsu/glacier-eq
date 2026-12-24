@@ -7,19 +7,22 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName as AssetIcon;
-use gpui_kit::base::{Disableable as _, Selectable as _};
+use gpui_kit::base::Selectable as _;
 use gpui_kit::component::{
-    ActiveTheme, Icon, Sizable as _, StyledExt as _, WindowExt as _,
+    Icon, Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
     select::SelectEvent,
     v_flex,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use glacier_app::settings::AppSettings;
+
 use crate::custom_theme::{self, ColorFormat, ColorRole, CustomTheme, HsvColor, QUICK_PALETTES};
-use crate::design::{self, TYPE_CAPTION, TYPE_LABEL, TYPE_SMALL};
+use crate::design;
 use crate::i18n::{t, tr};
 use crate::models::Models;
 use crate::theme;
@@ -41,14 +44,35 @@ fn role_desc_key(role: ColorRole) -> &'static str {
     }
 }
 
-fn swatch_outline(hex: &str, selected: bool) -> Hsla {
-    if selected {
-        design::ring()
-    } else if custom_theme::is_dark_swatch(hex) {
-        design::foreground().opacity(0.32)
-    } else {
-        design::border()
-    }
+fn hex_color(hex: &str) -> Hsla {
+    rgba(custom_theme::hex_to_rgba_u32(hex, 0xff)).into()
+}
+
+/// A color to pick. The faint edge keeps it visible on a surface of its color.
+fn swatch(id: impl Into<ElementId>, hex: &str, label: SharedString) -> Button {
+    Button::new(id)
+        .ghost()
+        .p(px(0.))
+        .rounded(px(6.))
+        .bg(hex_color(hex))
+        .border_1()
+        .border_color(design::foreground().opacity(0.12))
+        .accessibility_label(label.clone())
+        .tooltip(label)
+}
+
+fn saved_or_captured(settings: &AppSettings) -> CustomTheme {
+    custom_theme::read_from_settings(settings)
+        .unwrap_or_else(|| custom_theme::capture_from_palette(&design::palette()))
+}
+
+fn save_theme(models: &Models, next: &CustomTheme, cx: &mut App) {
+    models.settings.update(cx, |settings, cx| {
+        settings.change(cx, |saved| {
+            saved.theme = theme::THEME_PREFERENCE_CUSTOM.to_string();
+            custom_theme::write_to_settings(saved, next);
+        });
+    });
 }
 
 fn paint_sv_plane(
@@ -90,15 +114,6 @@ fn paint_sv_plane(
         transparent_black(),
         Default::default(),
     ));
-    window.paint_quad(quad(
-        bounds,
-        radius_box,
-        transparent_black(),
-        px(1.),
-        design::foreground().opacity(0.28),
-        Default::default(),
-    ));
-
     let x0 = bounds.origin.x.as_f32();
     let y0 = bounds.origin.y.as_f32();
     let cx = x0 + (saturation.clamp(0.0, 1.0) as f32) * bounds.size.width.as_f32();
@@ -219,6 +234,8 @@ pub struct ColorPickerDialog {
     input_invalid: bool,
     syncing: bool,
     dragging: Option<DragKind>,
+    plane_focus: FocusHandle,
+    hue_focus: FocusHandle,
     plane_bounds: Rc<Cell<Bounds<Pixels>>>,
     hue_bounds: Rc<Cell<Bounds<Pixels>>>,
     value_input: Entity<InputState>,
@@ -229,15 +246,10 @@ pub struct ColorPickerDialog {
 impl ColorPickerDialog {
     pub fn open(models: &Models, role: ColorRole, window: &mut Window, cx: &mut App) {
         let saved = custom_theme::read_from_settings(models.settings.read(cx).get());
-        let (accent, background, foreground) = custom_theme::effective_colors(saved.as_ref());
-        let original = match role {
-            ColorRole::Accent => accent,
-            ColorRole::Background => background,
-            ColorRole::Foreground => foreground,
-        };
+        let original = custom_theme::role_color(saved.as_ref(), role);
         let models = models.clone();
         let view = cx.new(|cx| Self::new(models, role, original, window, cx));
-        ui::open_dialog(t(role_title_key(role)), 440., view, window, cx);
+        ui::open_dialog(t(role_title_key(role)), 360., view, window, cx);
     }
 
     fn new(
@@ -282,6 +294,8 @@ impl ColorPickerDialog {
             input_invalid: false,
             syncing: false,
             dragging: None,
+            plane_focus: cx.focus_handle().tab_stop(true),
+            hue_focus: cx.focus_handle().tab_stop(true),
             plane_bounds: Rc::new(Cell::new(Bounds::default())),
             hue_bounds: Rc::new(Cell::new(Bounds::default())),
             value_input,
@@ -372,370 +386,316 @@ impl ColorPickerDialog {
             return;
         }
         let hex = custom_theme::hsv_to_hex(self.draft);
-        let role = self.role;
-        self.models.settings.update(cx, |settings, cx| {
-            let current = custom_theme::read_from_settings(settings.get())
-                .unwrap_or_else(|| custom_theme::capture_from_palette(&design::palette()));
-            if let Some(updated) = custom_theme::with_role_color(&current, role, &hex) {
-                settings.change(cx, |saved| {
-                    saved.theme = theme::THEME_PREFERENCE_CUSTOM.to_string();
-                    custom_theme::write_to_settings(saved, &updated);
-                });
-            }
-        });
+        let current = saved_or_captured(self.models.settings(cx).get());
+        if let Some(updated) = custom_theme::with_role_color(&current, self.role, &hex) {
+            save_theme(&self.models, &updated, cx);
+        }
         window.close_dialog(cx);
+    }
+
+    /// The arrow keys move the focused control. Shift takes larger steps.
+    fn on_arrow(
+        &mut self,
+        kind: DragKind,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let step = if event.keystroke.modifiers.shift {
+            0.1
+        } else {
+            0.01
+        };
+        let mut next = self.draft;
+        match (kind, event.keystroke.key.as_str()) {
+            (DragKind::Plane, "left") => next.saturation -= step,
+            (DragKind::Plane, "right") => next.saturation += step,
+            (DragKind::Plane, "down") => next.brightness -= step,
+            (DragKind::Plane, "up") => next.brightness += step,
+            (DragKind::Hue, "left" | "down") => next.hue -= step * 360.,
+            (DragKind::Hue, "right" | "up") => next.hue += step * 360.,
+            _ => return,
+        }
+        next.saturation = next.saturation.clamp(0., 1.);
+        next.brightness = next.brightness.clamp(0., 1.);
+        next.hue = next.hue.clamp(0., 359.);
+        self.set_draft(next, window, cx);
+        cx.stop_propagation();
+    }
+
+    /// A drag and arrow key target around a painted control.
+    fn drag_target(
+        &self,
+        id: &'static str,
+        kind: DragKind,
+        focus: &FocusHandle,
+        label: SharedString,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let focus = focus.clone();
+        div()
+            .id(id)
+            .role(Role::Slider)
+            .aria_label(label)
+            .track_focus(&focus)
+            .w_full()
+            .p(px(2.))
+            .border_2()
+            .border_color(transparent_black())
+            .rounded(px(design::RADIUS + 4.))
+            .focus_visible(|style| style.border_color(design::ring()))
+            .on_key_down(cx.listener(move |this, event, window, cx| {
+                this.on_arrow(kind, event, window, cx);
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    window.focus(&focus, cx);
+                    this.dragging = Some(kind);
+                    this.update_drag(event.position, window, cx);
+                    cx.stop_propagation();
+                }),
+            )
+    }
+
+    fn pick(&self, id: (&'static str, usize), hex: &str, cx: &Context<Self>) -> Button {
+        let selected = custom_theme::hsv_to_hex(self.draft) == hex;
+        let hex = hex.to_string();
+        swatch(id, &hex, hex.to_ascii_uppercase().into())
+            .flex_1()
+            .min_w(px(0.))
+            .h(px(24.))
+            .when(selected, |button| {
+                button.child(
+                    Icon::new(AssetIcon::Check)
+                        .with_size(px(14.))
+                        .text_color(hex_color(custom_theme::readable_text(&hex))),
+                )
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                let next = custom_theme::hex_to_hsv(&hex, this.draft.hue);
+                this.set_draft(next, window, cx);
+            }))
+    }
+
+    /// The color before and after, joined. Clicking the old one restores it.
+    fn render_comparison(&self, cx: &Context<Self>) -> Div {
+        let original = self.original_hex.clone();
+        let new = custom_theme::hsv_to_hex(self.draft);
+        h_flex()
+            .flex_none()
+            .child(
+                swatch(
+                    "picker-original",
+                    &original,
+                    t("settings:customTheme.currentColor"),
+                )
+                .w(px(32.))
+                .h(px(design::CONTROL))
+                .rounded_l(px(design::RADIUS))
+                .rounded_r(px(0.))
+                .border_r_0()
+                .on_click(cx.listener(|this, _, window, cx| {
+                    let next = custom_theme::hex_to_hsv(&this.original_hex, this.draft.hue);
+                    this.set_draft(next, window, cx);
+                })),
+            )
+            .child(
+                div()
+                    .w(px(32.))
+                    .h(px(design::CONTROL))
+                    .rounded_r(px(design::RADIUS))
+                    .border_1()
+                    .border_l_0()
+                    .border_color(design::foreground().opacity(0.12))
+                    .bg(hex_color(&new)),
+            )
     }
 }
 
 impl Render for ColorPickerDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let preview_hex = custom_theme::hsv_to_hex(self.draft);
-        let original_hex = self.original_hex.clone();
-        let hue = self.draft.hue;
-        let sat = self.draft.saturation;
-        let bri = self.draft.brightness;
+        let HsvColor {
+            hue,
+            saturation,
+            brightness,
+        } = self.draft;
         let plane_bounds = self.plane_bounds.clone();
         let hue_bounds = self.hue_bounds.clone();
-
         let recent = custom_theme::read_from_settings(self.models.settings(cx).get())
-            .map(|c| custom_theme::recent_colors(&c.recent))
+            .map(|saved| custom_theme::recent_colors(&saved.recent))
             .unwrap_or_default();
 
-        let swatches = custom_theme::swatches_for_role(self.role);
-        let mut swatch_grid = v_flex().w_full().gap(px(6.));
-        for (row_idx, row_slice) in swatches.chunks(6).enumerate() {
-            let mut row = h_flex().w_full().gap(px(6.));
-            for (col_idx, swatch) in row_slice.iter().enumerate() {
-                let idx = row_idx * 6 + col_idx;
-                let swatch_hex = (*swatch).to_string();
-                let selected = swatch_hex == preview_hex;
-                let outline = swatch_outline(&swatch_hex, selected);
-                let check_color = rgba(custom_theme::hex_to_rgba_u32(
-                    custom_theme::readable_text(&swatch_hex),
-                    0xff,
-                ));
-                let label = swatch_hex.to_ascii_uppercase();
-                row = row.child(
-                    Button::new(("picker-swatch", idx))
-                        .ghost()
-                        .flex_1()
-                        .h(px(30.))
-                        .p(px(0.))
-                        .rounded(px(6.))
-                        .bg(rgba(custom_theme::hex_to_rgba_u32(&swatch_hex, 0xff)))
-                        .border_1()
-                        .border_color(outline)
-                        .accessibility_label(label.clone())
-                        .tooltip(label)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            let next = custom_theme::hex_to_hsv(&swatch_hex, this.draft.hue);
-                            this.set_draft(next, window, cx);
-                        }))
-                        .child(if selected {
-                            Icon::new(AssetIcon::Check)
-                                .with_size(px(14.))
-                                .text_color(check_color)
-                                .into_any_element()
-                        } else {
-                            div().into_any_element()
-                        }),
-                );
-            }
-            swatch_grid = swatch_grid.child(row);
-        }
-
-        let sv_plane = div()
-            .id("picker-sv-plane")
-            .w_full()
-            .h(px(180.))
-            .rounded(px(8.))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    this.dragging = Some(DragKind::Plane);
-                    this.update_drag(event.position, window, cx);
-                    cx.stop_propagation();
-                }),
+        let percent = |value: f64| format!("{:.0}", value * 100.);
+        let plane = self
+            .drag_target(
+                "picker-plane",
+                DragKind::Plane,
+                &self.plane_focus,
+                tr(
+                    "settings:customTheme.colorPlaneValues",
+                    &[
+                        ("saturation", &percent(saturation)),
+                        ("brightness", &percent(brightness)),
+                    ],
+                ),
+                cx,
             )
+            .h(px(188.))
             .child(
                 canvas(
                     move |bounds, _, _| plane_bounds.set(bounds),
-                    move |bounds, _, window, _| paint_sv_plane(bounds, hue, sat, bri, window),
+                    move |bounds, _, window, _| {
+                        paint_sv_plane(bounds, hue, saturation, brightness, window);
+                    },
                 )
-                .w_full()
-                .h_full(),
+                .size_full(),
             );
-
-        let hue_bar = div()
-            .id("picker-hue-bar")
-            .w_full()
-            .h(px(22.))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    this.dragging = Some(DragKind::Hue);
-                    this.update_drag(event.position, window, cx);
-                    cx.stop_propagation();
-                }),
+        let hue_bar = self
+            .drag_target(
+                "picker-hue",
+                DragKind::Hue,
+                &self.hue_focus,
+                t("settings:customTheme.hue"),
+                cx,
             )
+            .h(px(28.))
             .child(
                 canvas(
                     move |bounds, _, _| hue_bounds.set(bounds),
                     move |bounds, _, window, _| paint_hue_bar(bounds, hue, window),
                 )
-                .w_full()
-                .h_full(),
+                .size_full(),
             );
-
-        let comparison = v_flex()
-            .gap(px(4.))
-            .flex_none()
-            .child(
-                h_flex()
-                    .w(px(148.))
-                    .h(px(36.))
-                    .rounded(px(18.))
-                    .border_1()
-                    .border_color(design::border())
-                    .child(
-                        div()
-                            .flex_1()
-                            .h_full()
-                            .rounded_l(px(17.))
-                            .border_r_1()
-                            .border_color(design::foreground().opacity(0.18))
-                            .bg(rgba(custom_theme::hex_to_rgba_u32(&original_hex, 0xff))),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .h_full()
-                            .rounded_r(px(17.))
-                            .bg(rgba(custom_theme::hex_to_rgba_u32(&preview_hex, 0xff))),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .w(px(148.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_center()
-                            .text_size(px(TYPE_CAPTION))
-                            .text_color(design::muted())
-                            .child(t("settings:customTheme.currentColor")),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_center()
-                            .text_size(px(TYPE_CAPTION))
-                            .text_color(design::muted())
-                            .child(t("settings:customTheme.newColor")),
-                    ),
-            );
-
-        let value_row = h_flex()
-            .flex_1()
-            .min_w(px(0.))
-            .h(px(36.))
-            .items_center()
-            .rounded(px(18.))
-            .border_1()
-            .border_color(if self.input_invalid {
-                design::destructive_foreground()
-            } else {
-                design::input_border()
-            })
-            .bg(design::field())
-            .pl(px(4.))
-            .pr(px(8.))
-            .gap(px(6.))
-            .child(
-                div().w(px(74.)).h(px(28.)).flex_none().child(
-                    ui::select(
-                        &self.format_select,
-                        t("settings:customTheme.colorFormat"),
-                        false,
-                    )
-                    .appearance(false)
-                    .w_full()
-                    .h_full()
-                    .px(px(8.))
-                    .rounded(px(14.))
-                    .text_size(px(TYPE_SMALL)),
-                ),
-            )
-            .child(div().w(px(1.)).h(px(20.)).flex_none().bg(design::border()))
-            .child(
-                Input::new(&self.value_input)
-                    .aria_label(t("settings:customTheme.colorValue"))
-                    .appearance(false)
-                    .bordered(false)
-                    .focus_bordered(false)
-                    .flex_1()
-                    .min_w(px(0.))
-                    .h_full()
-                    .px(px(8.))
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_size(px(TYPE_LABEL))
-                    .text_color(design::text()),
-            );
-
-        let mut root = v_flex()
+        let value = h_flex()
             .w_full()
-            .gap(px(14.))
+            .gap(px(8.))
+            .child(self.render_comparison(cx))
+            .child(div().w(px(84.)).flex_none().child(ui::select(
+                &self.format_select,
+                t("settings:customTheme.colorFormat"),
+                false,
+            )))
+            .child(
+                ui::text_field(
+                    &self.value_input,
+                    t("settings:customTheme.colorValue"),
+                    self.input_invalid,
+                )
+                .flex_1()
+                .min_w(px(0.))
+                .font_features(design::tabular()),
+            );
+        let presets = v_flex().w_full().gap(px(4.)).children(
+            custom_theme::swatches_for_role(self.role)
+                .chunks(6)
+                .enumerate()
+                .map(|(row, colors)| {
+                    h_flex()
+                        .w_full()
+                        .gap(px(4.))
+                        .children(colors.iter().enumerate().map(|(column, hex)| {
+                            self.pick(("picker-preset", row * 6 + column), hex, cx)
+                        }))
+                }),
+        );
+        let recent = (!recent.is_empty()).then(|| {
+            // Empty places keep the colors aligned with the presets above.
+            let empty = custom_theme::MAX_RECENT_COLORS - recent.len();
+            v_flex()
+                .w_full()
+                .gap(px(8.))
+                .child(ui::small(t("settings:customTheme.recent"), design::muted()))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .gap(px(4.))
+                        .children(
+                            recent
+                                .iter()
+                                .enumerate()
+                                .map(|(index, hex)| self.pick(("picker-recent", index), hex, cx)),
+                        )
+                        .children((0..empty).map(|_| div().flex_1())),
+                )
+        });
+        let footer = h_flex()
+            .w_full()
+            .justify_end()
+            .gap(px(8.))
+            .child(
+                ui::button("color-picker-cancel", t("shell:actions.cancel"))
+                    .ghost()
+                    .on_click(|_, window, cx| window.close_dialog(cx)),
+            )
+            .child(
+                ui::disable_if(
+                    ui::button("color-picker-confirm", t("shell:actions.confirm")).primary(),
+                    self.input_invalid,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))),
+            );
+
+        v_flex()
+            .w_full()
+            .gap(px(16.))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                if this.dragging.is_some() {
+                // The button may have been released outside the dialog.
+                if event.dragging() {
                     this.update_drag(event.position, window, cx);
+                } else {
+                    this.dragging = None;
                 }
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| {
-                    this.dragging = None;
-                }),
+                cx.listener(|this, _, _, _| this.dragging = None),
             )
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                let step = if event.keystroke.modifiers.shift {
-                    0.1
-                } else {
-                    0.01
-                };
-                let mut next = this.draft;
-                match event.keystroke.key.as_str() {
-                    "left" => next.saturation = (next.saturation - step).clamp(0.0, 1.0),
-                    "right" => next.saturation = (next.saturation + step).clamp(0.0, 1.0),
-                    "down" => next.brightness = (next.brightness - step).clamp(0.0, 1.0),
-                    "up" => next.brightness = (next.brightness + step).clamp(0.0, 1.0),
-                    _ => return,
-                }
-                this.set_draft(next, window, cx);
-                cx.stop_propagation();
-            }))
+            .child(
+                // Room for the focus rings, so the colors line up with the rest.
+                v_flex().mx(px(-4.)).gap(px(4.)).child(plane).child(hue_bar),
+            )
             .child(
                 v_flex()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_SMALL))
-                            .text_color(design::muted())
-                            .child(t("settings:customTheme.quickColors")),
-                    )
-                    .child(swatch_grid),
-            )
-            .child(sv_plane)
-            .child(hue_bar)
-            .child(
-                h_flex()
                     .w_full()
-                    .items_start()
-                    .gap(px(12.))
-                    .child(comparison)
-                    .child(value_row),
-            );
-
-        if self.input_invalid {
-            root = root.child(
-                div()
-                    .text_size(px(TYPE_SMALL))
-                    .text_color(design::destructive_foreground())
-                    .child(t("settings:customTheme.invalidColor")),
-            );
-        }
-
-        if !recent.is_empty() {
-            let mut recent_row = h_flex().w_full().gap(px(6.));
-            for (idx, swatch_hex) in recent.into_iter().enumerate() {
-                let selected = swatch_hex == preview_hex;
-                let outline = swatch_outline(&swatch_hex, selected);
-                let label = swatch_hex.to_ascii_uppercase();
-                recent_row = recent_row.child(
-                    Button::new(("picker-recent", idx))
-                        .ghost()
-                        .flex_1()
-                        .h(px(28.))
-                        .p(px(0.))
-                        .rounded(px(6.))
-                        .bg(rgba(custom_theme::hex_to_rgba_u32(&swatch_hex, 0xff)))
-                        .border_1()
-                        .border_color(outline)
-                        .accessibility_label(label.clone())
-                        .tooltip(label)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            let next = custom_theme::hex_to_hsv(&swatch_hex, this.draft.hue);
-                            this.set_draft(next, window, cx);
-                        })),
-                );
-            }
-            root = root.child(
-                v_flex()
                     .gap(px(6.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_SMALL))
-                            .text_color(design::muted())
-                            .child(t("settings:customTheme.recent")),
-                    )
-                    .child(recent_row),
-            );
-        }
-
-        root.child(
-            h_flex()
-                .w_full()
-                .justify_end()
-                .gap(px(8.))
-                .pt(px(4.))
-                .child(
-                    Button::new("color-picker-cancel")
-                        .secondary()
-                        .h(px(36.))
-                        .px(px(14.))
-                        .rounded(px(6.))
-                        .accessibility_label(t("shell:actions.cancel"))
-                        .on_click(|_, window, cx| window.close_dialog(cx))
-                        .child(t("shell:actions.cancel")),
-                )
-                .child(
-                    Button::new("color-picker-confirm")
-                        .primary()
-                        .disabled(self.input_invalid)
-                        .h(px(36.))
-                        .px(px(14.))
-                        .rounded(px(6.))
-                        .accessibility_label(t("shell:actions.confirm"))
-                        .on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx)))
-                        .child(t("shell:actions.confirm")),
-                ),
-        )
+                    .child(value)
+                    .when(self.input_invalid, |column| {
+                        column.child(ui::small(
+                            t("settings:customTheme.invalidColor"),
+                            design::destructive_foreground(),
+                        ))
+                    }),
+            )
+            .child(presets)
+            .children(recent)
+            .child(footer)
     }
 }
 
-/// Renders the custom theme editor section embedded inside Settings > Appearance.
+/// The hex field of one color.
+struct RoleField {
+    role: ColorRole,
+    input: Entity<InputState>,
+    invalid: bool,
+}
+
+/// The colors of the custom theme, in Settings > Appearance. Changes recolor
+/// the app at once, so the app itself is the preview.
 pub struct CustomThemeEditor {
     models: Models,
-    accent_input: Entity<InputState>,
-    background_input: Entity<InputState>,
-    foreground_input: Entity<InputState>,
-    accent_invalid: bool,
-    background_invalid: bool,
-    foreground_invalid: bool,
+    fields: [RoleField; 3],
     syncing: bool,
     _subscriptions: Vec<Subscription>,
 }
 
 impl CustomThemeEditor {
     pub fn new(models: Models, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let saved = custom_theme::read_from_settings(models.settings.read(cx).get());
-        let (accent, background, foreground) = custom_theme::effective_colors(saved.as_ref());
-        let accent_input =
-            cx.new(|cx| InputState::new(window, cx).default_value(accent.to_ascii_uppercase()));
-        let background_input =
-            cx.new(|cx| InputState::new(window, cx).default_value(background.to_ascii_uppercase()));
-        let foreground_input =
-            cx.new(|cx| InputState::new(window, cx).default_value(foreground.to_ascii_uppercase()));
-
+        let fields = ColorRole::ALL.map(|role| RoleField {
+            role,
+            input: cx.new(|cx| InputState::new(window, cx)),
+            invalid: false,
+        });
         let mut subscriptions =
             vec![
                 cx.observe_in(&models.settings, window, |this, _, window, cx| {
@@ -743,419 +703,198 @@ impl CustomThemeEditor {
                     cx.notify();
                 }),
             ];
-        for (role, input) in [
-            (ColorRole::Accent, accent_input.clone()),
-            (ColorRole::Background, background_input.clone()),
-            (ColorRole::Foreground, foreground_input.clone()),
-        ] {
+        for (index, field) in fields.iter().enumerate() {
             subscriptions.push(cx.subscribe_in(
-                &input,
+                &field.input,
                 window,
-                move |this, _, event: &InputEvent, window, cx| {
-                    this.on_hex_event(role, event, window, cx);
-                },
+                move |this, _, event: &InputEvent, _, cx| this.on_hex_event(index, event, cx),
             ));
         }
-        Self {
+        let mut editor = Self {
             models,
-            accent_input,
-            background_input,
-            foreground_input,
-            accent_invalid: false,
-            background_invalid: false,
-            foreground_invalid: false,
+            fields,
             syncing: false,
             _subscriptions: subscriptions,
-        }
-    }
-
-    fn role_input(&self, role: ColorRole) -> &Entity<InputState> {
-        match role {
-            ColorRole::Accent => &self.accent_input,
-            ColorRole::Background => &self.background_input,
-            ColorRole::Foreground => &self.foreground_input,
-        }
-    }
-
-    fn role_invalid(&self, role: ColorRole) -> bool {
-        match role {
-            ColorRole::Accent => self.accent_invalid,
-            ColorRole::Background => self.background_invalid,
-            ColorRole::Foreground => self.foreground_invalid,
-        }
-    }
-
-    fn set_role_invalid(&mut self, role: ColorRole, invalid: bool) {
-        match role {
-            ColorRole::Accent => self.accent_invalid = invalid,
-            ColorRole::Background => self.background_invalid = invalid,
-            ColorRole::Foreground => self.foreground_invalid = invalid,
-        }
+        };
+        editor.sync_inputs(window, cx);
+        editor
     }
 
     fn sync_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let saved = custom_theme::read_from_settings(self.models.settings(cx).get());
-        let (accent, background, foreground) = custom_theme::effective_colors(saved.as_ref());
         self.syncing = true;
-        self.accent_invalid = false;
-        self.background_invalid = false;
-        self.foreground_invalid = false;
-        self.accent_input.update(cx, |input, cx| {
-            input.set_value(accent.to_ascii_uppercase(), window, cx);
-        });
-        self.background_input.update(cx, |input, cx| {
-            input.set_value(background.to_ascii_uppercase(), window, cx);
-        });
-        self.foreground_input.update(cx, |input, cx| {
-            input.set_value(foreground.to_ascii_uppercase(), window, cx);
-        });
+        for field in &mut self.fields {
+            let hex = custom_theme::role_color(saved.as_ref(), field.role).to_ascii_uppercase();
+            field.invalid = false;
+            field
+                .input
+                .update(cx, |input, cx| input.set_value(hex, window, cx));
+        }
         self.syncing = false;
     }
 
-    fn apply_theme(&mut self, next: CustomTheme, cx: &mut Context<Self>) {
-        self.models.settings.update(cx, |settings, cx| {
-            settings.change(cx, |saved| {
-                saved.theme = theme::THEME_PREFERENCE_CUSTOM.to_string();
-                custom_theme::write_to_settings(saved, &next);
-            });
-        });
-    }
-
-    fn on_hex_event(
-        &mut self,
-        role: ColorRole,
-        event: &InputEvent,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn on_hex_event(&mut self, index: usize, event: &InputEvent, cx: &mut Context<Self>) {
         if self.syncing {
             return;
         }
+        let field = &mut self.fields[index];
         match event {
-            InputEvent::Change => {
-                self.set_role_invalid(role, false);
-                cx.notify();
-            }
+            InputEvent::Change => field.invalid = false,
             InputEvent::Blur | InputEvent::PressEnter { .. } => {
-                let text = self.role_input(role).read(cx).value();
-                let current = custom_theme::read_from_settings(self.models.settings(cx).get())
-                    .unwrap_or_else(|| custom_theme::capture_from_palette(&design::palette()));
-                if let Some(updated) = custom_theme::with_role_color(&current, role, &text) {
-                    self.set_role_invalid(role, false);
-                    self.apply_theme(updated, cx);
-                } else {
-                    self.set_role_invalid(role, true);
-                    cx.notify();
+                let text = field.input.read(cx).value();
+                let saved = saved_or_captured(self.models.settings(cx).get());
+                let shown = custom_theme::role_color(Some(&saved), field.role);
+                match custom_theme::normalize_hex(&text) {
+                    Some(hex) if hex == shown => field.invalid = false,
+                    Some(hex) => {
+                        if let Some(next) = custom_theme::with_role_color(&saved, field.role, &hex)
+                        {
+                            save_theme(&self.models, &next, cx);
+                        }
+                    }
+                    None => field.invalid = true,
                 }
             }
-            InputEvent::Focus => {}
+            InputEvent::Focus => return,
         }
+        cx.notify();
+    }
+
+    /// Small pictures of ready-made themes, and the way back to the start.
+    fn render_palettes(&self, saved: &CustomTheme, cx: &Context<Self>) -> Div {
+        let palettes = QUICK_PALETTES.iter().enumerate().map(|(index, palette)| {
+            let selected = palette.accent == saved.accent
+                && palette.background == saved.background
+                && palette.foreground == saved.foreground;
+            swatch(
+                ("quick-palette", index),
+                palette.background,
+                t(palette.label_key),
+            )
+            .w(px(44.))
+            .h(px(28.))
+            .selected(selected)
+            .bg(hex_color(palette.background))
+            .when(selected, |button| button.border_color(design::ring()))
+            .child(
+                h_flex()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .size(px(10.))
+                            .rounded_full()
+                            .bg(hex_color(palette.accent)),
+                    )
+                    .child(
+                        div()
+                            .size(px(10.))
+                            .rounded_full()
+                            .bg(hex_color(palette.foreground)),
+                    ),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let current = saved_or_captured(this.models.settings(cx).get());
+                let next = CustomTheme {
+                    accent: palette.accent.to_string(),
+                    background: palette.background.to_string(),
+                    foreground: palette.foreground.to_string(),
+                    ..current
+                };
+                save_theme(&this.models, &next, cx);
+            }))
+        });
+        let start = custom_theme::reset_to_base(saved);
+        let unchanged = start.accent == saved.accent
+            && start.background == saved.background
+            && start.foreground == saved.foreground;
+        let reset = ui::disable_if(
+            ui::icon_button(
+                "custom-theme-reset",
+                AssetIcon::Undo2,
+                t("settings:customTheme.reset"),
+            ),
+            unchanged,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| save_theme(&this.models, &start, cx)));
+        h_flex().gap(px(8.)).child(reset).children(palettes)
+    }
+
+    fn render_field(&self, index: usize, hex: &str, cx: &Context<Self>) -> Div {
+        let field = &self.fields[index];
+        let role = field.role;
+        let title = t(role_title_key(role));
+        let models = self.models.clone();
+        h_flex()
+            .gap(px(8.))
+            .child(
+                swatch(
+                    ("custom-swatch", index),
+                    hex,
+                    tr("settings:customTheme.chooseColor", &[("role", &title)]),
+                )
+                .w(px(32.))
+                .h(px(28.))
+                .on_click(cx.listener(move |_, _, window, cx| {
+                    ColorPickerDialog::open(&models, role, window, cx);
+                })),
+            )
+            .child(
+                ui::text_field(&field.input, title, field.invalid)
+                    .w(px(96.))
+                    .font_features(design::tabular()),
+            )
     }
 }
 
 impl Render for CustomThemeEditor {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let saved = custom_theme::read_from_settings(self.models.settings(cx).get());
-        let (accent, background, foreground) = custom_theme::effective_colors(saved.as_ref());
-        let resolved = custom_theme::resolve_custom_theme(saved.as_ref());
-        let preview_bg = rgba(custom_theme::hex_to_rgba_u32(&resolved.background, 0xff));
-        let preview_fg = rgba(custom_theme::hex_to_rgba_u32(&resolved.foreground, 0xff));
-        let preview_primary = rgba(custom_theme::hex_to_rgba_u32(&resolved.primary, 0xff));
-        let preview_on_accent = rgba(custom_theme::hex_to_rgba_u32(&resolved.on_accent, 0xff));
-        let preview_border = rgba(custom_theme::hex_to_rgba_u32(&resolved.input_border, 0xff));
-
-        let reset_row = h_flex().w_full().justify_end().child(
-            Button::new("custom-theme-reset")
-                .ghost()
-                .h(px(32.))
-                .px(px(10.))
-                .rounded(px(6.))
-                .accessibility_label(t("settings:customTheme.reset"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let current = custom_theme::read_from_settings(this.models.settings(cx).get())
-                        .unwrap_or_else(|| custom_theme::capture_from_palette(&design::palette()));
-                    let reset = custom_theme::reset_to_base(&current);
-                    this.apply_theme(reset, cx);
-                }))
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .child(
-                            Icon::new(AssetIcon::RotateCw)
-                                .with_size(px(14.))
-                                .text_color(design::muted()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(TYPE_LABEL))
-                                .text_color(design::text())
-                                .child(t("settings:customTheme.reset")),
-                        ),
-                ),
-        );
-
-        let preview = h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap(px(16.))
-            .p(px(16.))
-            .rounded(px(10.))
-            .bg(preview_bg)
-            .border_1()
-            .border_color(preview_border)
-            .child(
-                v_flex()
-                    .gap(px(4.))
-                    .min_w(px(0.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_semibold()
-                            .text_color(preview_fg)
-                            .child(t("settings:customTheme.previewTitle")),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(TYPE_SMALL))
-                            .text_color(preview_fg.opacity(0.82))
-                            .child(t("settings:customTheme.previewDescription")),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .px(px(14.))
-                    .py(px(8.))
-                    .rounded(px(6.))
-                    .bg(preview_primary)
-                    .text_size(px(TYPE_LABEL))
-                    .font_semibold()
-                    .text_color(preview_on_accent)
-                    .child(t("settings:customTheme.previewAction")),
-            );
-
-        let mut palette_buttons = h_flex().w_full().flex_wrap().gap(px(8.));
-        for (idx, palette) in QUICK_PALETTES.iter().copied().enumerate() {
-            let selected = palette.accent == accent
-                && palette.background == background
-                && palette.foreground == foreground;
-            let p_bg = rgba(custom_theme::hex_to_rgba_u32(palette.background, 0xff));
-            let p_fg = rgba(custom_theme::hex_to_rgba_u32(palette.foreground, 0xff));
-            let p_acc = rgba(custom_theme::hex_to_rgba_u32(palette.accent, 0xff));
-            let label = t(palette.label_key);
-            palette_buttons = palette_buttons.child(
-                Button::new(("quick-palette", idx))
-                    .ghost()
-                    .selected(selected)
-                    .flex_1()
-                    .min_w(px(120.))
-                    .h(px(40.))
-                    .px(px(10.))
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(if selected {
-                        design::ring()
-                    } else {
-                        design::border()
-                    })
-                    .bg(if selected {
-                        design::accent()
-                    } else {
-                        design::field()
-                    })
-                    .accessibility_label(label.clone())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let current =
-                            custom_theme::read_from_settings(this.models.settings(cx).get())
-                                .unwrap_or_else(|| {
-                                    custom_theme::capture_from_palette(&design::palette())
-                                });
-                        let next = CustomTheme {
-                            accent: palette.accent.to_string(),
-                            background: palette.background.to_string(),
-                            foreground: palette.foreground.to_string(),
-                            base: current.base,
-                            recent: current.recent,
-                        };
-                        this.apply_theme(next, cx);
-                    }))
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(8.))
-                            .child(
-                                v_flex()
-                                    .w(px(24.))
-                                    .h(px(20.))
-                                    .p(px(3.))
-                                    .gap(px(2.))
-                                    .rounded(px(4.))
-                                    .bg(p_bg)
-                                    .border_1()
-                                    .border_color(swatch_outline(palette.background, false))
-                                    .child(div().h(px(2.)).w_full().rounded(px(1.)).bg(p_fg))
-                                    .child(
-                                        div()
-                                            .h(px(2.))
-                                            .w(px(12.))
-                                            .rounded(px(1.))
-                                            .bg(p_fg.opacity(0.65)),
-                                    )
-                                    .child(div().h(px(3.)).w(px(14.)).rounded(px(1.)).bg(p_acc)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_SMALL))
-                                    .font_medium()
-                                    .text_color(design::text())
-                                    .child(label),
-                            ),
-                    ),
-            );
-        }
-
-        let mut container = v_flex()
-            .w_full()
-            .gap(px(12.))
-            .py(px(16.))
-            .border_t_1()
-            .border_color(design::border_medium())
-            .child(reset_row)
-            .child(preview)
-            .child(
-                v_flex()
-                    .w_full()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_medium()
-                            .text_color(design::text())
-                            .child(t("settings:customTheme.quickPalettes")),
-                    )
-                    .child(palette_buttons),
-            );
-
-        for (idx, role) in ColorRole::ALL.iter().copied().enumerate() {
-            let role_hex = match role {
-                ColorRole::Accent => &accent,
-                ColorRole::Background => &background,
-                ColorRole::Foreground => &foreground,
+        let saved = saved_or_captured(self.models.settings(cx).get());
+        let text_adjusted = custom_theme::resolve_custom_theme(Some(&saved)).text_adjusted;
+        let rows = self.fields.iter().enumerate().map(|(index, field)| {
+            let hex = custom_theme::role_color(Some(&saved), field.role);
+            let note = if field.invalid {
+                Some(ui::small(
+                    t("settings:customTheme.invalidHex"),
+                    design::destructive_foreground(),
+                ))
+            } else if text_adjusted && field.role == ColorRole::Foreground {
+                Some(ui::small(
+                    t("settings:customTheme.lowContrast"),
+                    design::muted(),
+                ))
+            } else {
+                None
             };
-            let title = t(role_title_key(role));
-            let desc = t(role_desc_key(role));
-            let choose_label = tr(
-                "settings:customTheme.chooseColor",
-                &[("role", title.as_ref())],
-            );
-            let invalid = self.role_invalid(role);
-            let input_entity = self.role_input(role);
-            let models = self.models.clone();
-
-            let control = h_flex()
-                .items_center()
-                .h(px(36.))
-                .rounded(px(18.))
-                .border_1()
-                .border_color(if invalid {
-                    design::destructive_foreground()
-                } else {
-                    design::input_border()
-                })
-                .bg(design::field())
-                .child(
-                    Button::new(("custom-swatch", idx))
-                        .ghost()
-                        .w(px(46.))
-                        .h(px(34.))
-                        .flex_none()
-                        .p(px(0.))
-                        .rounded_l(px(17.))
-                        .rounded_r(px(0.))
-                        .bg(rgba(custom_theme::hex_to_rgba_u32(role_hex, 0xff)))
-                        .border_r_1()
-                        .border_color(if custom_theme::is_dark_swatch(role_hex) {
-                            design::foreground().opacity(0.32)
-                        } else {
-                            design::border()
-                        })
-                        .accessibility_label(choose_label)
-                        .on_click(move |_, window, cx| {
-                            ColorPickerDialog::open(&models, role, window, cx);
-                        }),
-                )
-                .child(
-                    Input::new(input_entity)
-                        .aria_label(title.clone())
-                        .appearance(false)
-                        .bordered(false)
-                        .focus_bordered(false)
-                        .w(px(96.))
-                        .h_full()
-                        .px(px(10.))
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(TYPE_LABEL))
-                        .text_color(design::text()),
-                );
-
-            let mut row = v_flex().w_full().gap(px(4.)).child(
+            let last = index + 1 == self.fields.len();
+            v_flex()
+                .w_full()
+                .when(!last, |row| row.border_b_1().border_color(design::border()))
+                .child(ui::setting_row(
+                    t(role_title_key(field.role)),
+                    t(role_desc_key(field.role)),
+                    self.render_field(index, &hex, cx),
+                    true,
+                ))
+                .children(note.map(|note| note.pb(px(12.))))
+        });
+        ui::card()
+            .px(px(16.))
+            .child(
+                // The palettes move below their name on a phone.
                 h_flex()
                     .w_full()
+                    .min_h(px(52.))
+                    .py(px(8.))
+                    .gap_x(px(16.))
+                    .gap_y(px(8.))
                     .flex_wrap()
-                    .min_h(px(56.))
-                    .gap(px(16.))
                     .items_center()
                     .justify_between()
-                    .child(
-                        v_flex()
-                            .flex_grow(1.)
-                            .flex_shrink(1.)
-                            .flex_basis(px(220.))
-                            .min_w(px(0.))
-                            .gap(px(4.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_LABEL))
-                                    .font_weight(FontWeight(500.))
-                                    .text_color(design::text())
-                                    .child(title),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_SMALL))
-                                    .text_color(design::muted())
-                                    .child(desc),
-                            ),
-                    )
-                    .child(control),
-            );
-            if invalid {
-                row = row.child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .justify_end()
-                        .text_size(px(TYPE_SMALL))
-                        .text_color(design::destructive_foreground())
-                        .child(t("settings:customTheme.invalidHex")),
-                );
-            }
-            container = container.child(row);
-        }
-
-        if resolved.text_adjusted {
-            container = container.child(
-                div()
-                    .id("custom-theme-contrast")
-                    .role(Role::Status)
-                    .text_size(px(TYPE_SMALL))
-                    .text_color(design::muted())
-                    .child(t("settings:customTheme.lowContrast")),
-            );
-        }
-        container
+                    .border_b_1()
+                    .border_color(design::border())
+                    .child(ui::heading(t("settings:customTheme.quickPalettes")))
+                    .child(self.render_palettes(&saved, cx)),
+            )
+            .children(rows)
     }
 }

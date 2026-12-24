@@ -238,14 +238,18 @@ fn headless_inner(cx: &mut TestAppContext) {
     click_label(&mut vcx, "Advanced settings");
     draw(&mut vcx);
     assert!(
-        !label_visible(&mut vcx, "Generate EQ"),
-        "Generate EQ should start below the fold with Advanced open"
+        label_visible(&mut vcx, "Generate EQ"),
+        "Generate EQ should stay in view while the options scroll (wide)"
+    );
+    assert!(
+        !label_visible(&mut vcx, "Sample rate"),
+        "the last option should start below the fold with Advanced open"
     );
     scroll_at_label(&mut vcx, "Advanced settings", point(px(0.), px(-900.)));
     draw(&mut vcx);
     assert!(
-        label_visible(&mut vcx, "Generate EQ"),
-        "Generate EQ should scroll into view (wide)"
+        label_visible(&mut vcx, "Sample rate"),
+        "the last option should scroll into view (wide)"
     );
     assert_plot_painted(&mut vcx, &entity, "wide tuning graph");
 
@@ -283,9 +287,7 @@ fn headless_inner(cx: &mut TestAppContext) {
     legend_above_plot(&mut vcx);
     assert_plot_painted(&mut vcx, &entity, "eq graph");
 
-    // Header toolbar stays pinned to the far right of the header row
-    // (24px page padding): appending non-absolute siblings to the
-    // justify_between row would split the free space and drift it left.
+    // Header toolbar stays pinned to the window buttons at the far right.
     let connect_right = vcx.update(|window, app| {
         window.render_frame(app);
         window
@@ -293,9 +295,8 @@ fn headless_inner(cx: &mut TestAppContext) {
             .map(|snapshot| snapshot.bounds())
     });
     if let Some(bounds) = connect_right {
-        // 1400 window - 192 sidebar - 24 page padding = 1184 content edge.
         assert!(
-            bounds.right() > px(1160.),
+            bounds.right() > px(1070.) && id_bounds(&mut vcx, "window-close").right() > px(1180.),
             "toolbar should sit at the far right, got {bounds:?}"
         );
     }
@@ -333,7 +334,7 @@ fn headless_inner(cx: &mut TestAppContext) {
     );
     if let Some(bounds) = busy_connect_right {
         assert!(
-            bounds.right() > px(1160.),
+            bounds.right() > px(1070.),
             "progress bar must not displace the toolbar, got {bounds:?}"
         );
     }
@@ -427,22 +428,23 @@ fn headless_inner(cx: &mut TestAppContext) {
         window.click(("profile-load", 1usize), app);
     });
     draw(&mut vcx);
-    // At 860px the profiles columns must stack (TS collapses at 1000px),
-    // giving the library footer full width instead of a squeezed column.
+    // At 860px the inspector must go below the library, not squeeze it.
     vcx.simulate_resize(size(px(860.), px(800.)));
     draw(&mut vcx);
-    let hint_height = id_bounds(&mut vcx, "profiles-footer-hint").size.height;
+    let last_row = id_bounds(&mut vcx, ("profile-load", 1usize));
+    let inspector = id_bounds(&mut vcx, "profiles-inspector");
     assert!(
-        hint_height < px(60.),
-        "profiles should stack at 860px (footer hint height {hint_height:?} suggests squeeze)"
+        inspector.top() >= last_row.bottom(),
+        "profiles should stack at 860px: row {last_row:?}, inspector {inspector:?}"
     );
     vcx.simulate_resize(size(px(1400.), px(800.)));
     draw(&mut vcx);
     click_label(&mut vcx, "EQ");
     draw(&mut vcx);
 
-    // Band picker scrolls horizontally when chips overflow the card.
-    vcx.simulate_resize(size(px(720.), px(800.)));
+    // Band picker scrolls horizontally when chips overflow the card
+    // (only in the browser: desktop windows are wide enough for ten).
+    vcx.simulate_resize(size(px(420.), px(800.)));
     draw(&mut vcx);
     let chip9_before = id_bounds(&mut vcx, ("band-chip", 9usize));
     scroll_at_id(&mut vcx, ("band-chip", 0usize), point(px(-300.), px(0.)));
@@ -453,7 +455,7 @@ fn headless_inner(cx: &mut TestAppContext) {
         "band chips should scroll left: before {chip9_before:?} after {chip9_after:?}"
     );
     assert!(
-        chip9_after.right() <= px(720.),
+        chip9_after.right() <= px(420.),
         "last band chip should scroll into the window: chip {chip9_after:?}"
     );
     vcx.simulate_resize(size(px(1400.), px(800.)));

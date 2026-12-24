@@ -8,13 +8,11 @@ use std::borrow::BorrowMut as _;
 
 use glacier_app::online::fuzzy_match;
 use gpui_kit::assets::IconName as AssetIcon;
-use gpui_kit::base::Selectable as _;
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::{
     Sizable as _, Size, StyledExt as _,
-    button::{Button, ButtonVariants},
+    button::ButtonVariants,
     h_flex,
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
     scroll::ScrollableElement as _,
     switch::Switch,
     v_flex,
@@ -26,7 +24,7 @@ use crate::design::{self, TYPE_CAPTION, TYPE_SMALL};
 use crate::diagnostics::{self, Event, Level, ReportContext};
 use crate::i18n::{t, tr};
 use crate::models::Models;
-use crate::ui::{self, icon_button, labeled_button};
+use crate::ui::{self, Choice, icon_button, labeled_button};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Filter {
@@ -76,7 +74,8 @@ impl DiagnosticsView {
     }
 
     fn new(models: Models, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx));
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t("editor:diagnostics.search")));
         Self {
             _subscriptions: vec![
                 cx.observe(&models.settings, |_, _, cx| cx.notify()),
@@ -178,65 +177,26 @@ impl Render for DiagnosticsView {
                 "editor:diagnostics.infoEvents",
                 &[("count", &count(Level::Info).to_string())],
             )));
-        let severity = h_flex()
-            .id("diag-severity-group")
-            .role(Role::Group)
-            .aria_label(t("editor:diagnostics.severity"))
-            .flex_none()
-            .items_center()
-            .gap(px(2.))
-            .p(px(3.))
-            .rounded(px(6.))
-            .bg(design::accent())
-            .children(FILTERS.into_iter().enumerate().map(|(index, filter)| {
-                let active = self.filter == filter;
-                let label = filter.label();
-                Button::new(("diag-level", index))
-                    .ghost()
-                    .h(px(32.))
-                    .px(px(8.))
-                    .rounded(px(4.))
-                    .bg(if active {
-                        design::popover()
-                    } else {
-                        transparent_black()
-                    })
-                    .selected(active)
-                    .accessibility_label(label.clone())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.filter = filter;
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_SMALL))
-                            .text_color(if active { foreground } else { muted })
-                            .child(label),
-                    )
-            }));
-        let search = h_flex()
+        let view = cx.entity();
+        let severity = ui::segmented(
+            "diag-severity-group",
+            FILTERS
+                .into_iter()
+                .map(|filter| Choice::new(filter.label(), filter))
+                .collect(),
+            Some(self.filter),
+            false,
+            move |filter, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.filter = filter;
+                    cx.notify();
+                });
+            },
+        )
+        .aria_label(t("editor:diagnostics.severity"));
+        let search = ui::search_field(&self.search, t("editor:diagnostics.search"))
             .flex_1()
-            .min_w(px(0.))
-            .h(px(44.))
-            .px(px(10.))
-            .items_center()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(design::input_border())
-            .bg(design::field())
-            .child(
-                Input::new(&self.search)
-                    .aria_label(t("editor:diagnostics.search"))
-                    .appearance(false)
-                    .bordered(false)
-                    .focus_bordered(false)
-                    .flex_1()
-                    .min_w(px(0.))
-                    .h_full()
-                    .text_size(px(TYPE_SMALL))
-                    .text_color(foreground)
-                    .font_family(cx.theme().mono_font_family.clone()),
-            );
+            .min_w(px(0.));
         let controls = h_flex()
             .w_full()
             .items_center()
@@ -272,7 +232,7 @@ impl Render for DiagnosticsView {
                         .p(px(12.))
                         .gap(px(6.))
                         .when(index < last, |row| {
-                            row.border_b_1().border_color(design::border_subtle())
+                            row.border_b_1().border_color(design::border())
                         })
                         .child(
                             h_flex()
@@ -282,7 +242,7 @@ impl Render for DiagnosticsView {
                                 .child(
                                     div()
                                         .text_size(px(TYPE_CAPTION))
-                                        .font_family(cx.theme().mono_font_family.clone())
+                                        .font_features(design::tabular())
                                         .text_color(muted)
                                         .child(event.timestamp.clone()),
                                 )
@@ -312,9 +272,7 @@ impl Render for DiagnosticsView {
             .min_h(px(120.))
             .w_full()
             .overflow_hidden()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(design::border())
+            .rounded(px(design::CARD_RADIUS))
             .bg(design::card())
             .child(
                 div()
@@ -431,8 +389,6 @@ impl Render for DiagnosticsView {
             .w_full()
             .h(px(540.))
             .gap(px(12.))
-            .px(px(16.))
-            .pb(px(16.))
             .child(auto_discard)
             .child(counts)
             .child(controls)

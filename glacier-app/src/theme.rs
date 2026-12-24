@@ -121,7 +121,7 @@ mod tests {
     fn shared_theme_file_parses_every_theme() {
         let json = include_str!("../../data/glacier-themes.json");
         let themes = parse_themes(json).expect("shared themes parse");
-        assert_eq!(themes.len(), 8);
+        assert_eq!(themes.len(), 10);
         let tokyo = themes
             .iter()
             .find(|(id, _)| id == "tokyo-night")

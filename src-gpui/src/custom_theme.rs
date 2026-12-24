@@ -301,8 +301,12 @@ pub fn capture_from_palette(p: &Palette) -> CustomTheme {
         accent: rgba_u32_to_hex(p.primary),
         background: rgba_u32_to_hex(p.background),
         foreground: rgba_u32_to_hex(p.foreground),
-        panel: rgba_u32_to_hex(p.card),
-        field: rgba_u32_to_hex(p.field_background),
+        panel: mix_hex(
+            &rgba_u32_to_hex(p.background),
+            &rgba_u32_to_hex(p.foreground),
+            0.04,
+        ),
+        field: rgba_u32_to_hex(p.bg_dark),
         muted: rgba_u32_to_hex(p.muted_foreground),
         surface,
         soft,
@@ -327,6 +331,15 @@ pub fn effective_colors(saved: Option<&CustomTheme>) -> (String, String, String)
         .and_then(|c| normalize_hex(&c.foreground))
         .unwrap_or_else(|| DEFAULT_FOREGROUND.to_string());
     (accent, background, foreground)
+}
+
+pub fn role_color(saved: Option<&CustomTheme>, role: ColorRole) -> String {
+    let (accent, background, foreground) = effective_colors(saved);
+    match role {
+        ColorRole::Accent => accent,
+        ColorRole::Background => background,
+        ColorRole::Foreground => foreground,
+    }
 }
 
 pub fn reset_to_base(saved: &CustomTheme) -> CustomTheme {
@@ -369,10 +382,6 @@ pub fn with_role_color(saved: &CustomTheme, role: ColorRole, raw_hex: &str) -> O
         base: saved.base.clone(),
         recent: recent_colors(&next_recent),
     })
-}
-
-pub fn is_dark_swatch(hex: &str) -> bool {
-    luminance(hex) < 0.08
 }
 
 fn from_rgb_unit(rgb: [f64; 3], previous_hue: f64) -> HsvColor {
@@ -563,7 +572,6 @@ pub struct ResolvedCustomTheme {
     pub surface: String,
     pub soft: String,
     pub muted: String,
-    pub input_border: String,
     pub foreground: String,
     pub primary: String,
     pub on_accent: String,
@@ -631,7 +639,7 @@ impl ResolvedCustomTheme {
         put("foreground", hex_ff(&self.foreground));
         put("info.background", hex_ff(&self.ring));
         put("info.foreground", hex_ff(&self.field));
-        put("input.border", hex_ff(&self.input_border));
+        put("input.border", hex_ff(&border));
         put("link", hex_ff(&self.foreground));
         put("link.active", hex_ff(readable_text(&self.background)));
         put("link.hover", hex_ff(&self.foreground));
@@ -668,8 +676,8 @@ impl ResolvedCustomTheme {
         put("sidebar.primary.background", hex_ff(&self.primary));
         put("sidebar.primary.foreground", hex_ff(&self.on_accent));
         put("skeleton.background", hex_ff(&self.soft));
-        put("slider.background", hex_a(&self.muted, "4c"));
-        put("slider.thumb.background", hex_ff(&self.ring));
+        put("slider.background", hex_ff(&self.ring));
+        put("slider.thumb.background", "#ffffffff".to_string());
         put(
             "success.background",
             rgba_u32_to_hex(p.plot_colors[3]) + "ff",
@@ -679,7 +687,7 @@ impl ResolvedCustomTheme {
             "switch.background",
             hex_ff(&mix_hex(&self.field, &self.foreground, 0.25)),
         );
-        put("switch.thumb.background", hex_a(&self.foreground, "cc"));
+        put("switch.thumb.background", "#ffffffff".to_string());
         put("tab.background", hex_ff(&self.panel));
         put("tab.active.background", hex_ff(&self.soft));
         put("tab.active.foreground", hex_ff(&self.foreground));
@@ -697,11 +705,11 @@ impl ResolvedCustomTheme {
         put("warning.foreground", hex_ff(&self.field));
         put("overlay", overlay.to_string());
         put("window.border", hex_ff(&border));
-        put("base.red", rgba_u32_to_hex(p.destructive) + "ff");
+        put("base.red", rgba_u32_to_hex(p.destructive_foreground) + "ff");
         put("base.red.light", rgba_u32_to_hex(p.plot_colors[0]) + "ff");
         put("base.green", rgba_u32_to_hex(p.green) + "ff");
         put("base.green.light", rgba_u32_to_hex(p.plot_colors[3]) + "ff");
-        put("base.blue", rgba_u32_to_hex(p.blue) + "ff");
+        put("base.blue", rgba_u32_to_hex(p.ring) + "ff");
         put("base.blue.light", rgba_u32_to_hex(p.plot_colors[6]) + "ff");
         put("base.yellow", rgba_u32_to_hex(p.yellow) + "ff");
         put(
@@ -786,11 +794,6 @@ pub fn resolve_custom_theme(saved: Option<&CustomTheme>) -> ResolvedCustomTheme 
         ],
         4.5,
     );
-    let input_border = readable_shade(
-        &mix_hex(&field, &foreground, 0.38),
-        &[background.as_str(), panel.as_str(), field.as_str()],
-        3.0,
-    );
     let primary = readable_shade(&accent, &[background.as_str(), panel.as_str()], 3.0);
     let on_accent = readable_text(&primary).to_string();
     let ring = readable_shade(
@@ -811,23 +814,19 @@ pub fn resolve_custom_theme(saved: Option<&CustomTheme>) -> ResolvedCustomTheme 
     let template_id = if is_dark {
         palette::DEFAULT_ID
     } else {
-        "tokyo-night-day"
+        "glacier-light"
     };
     let mut palette = palette::palette(template_id).expect("embedded template palette");
     palette.background = hex_to_rgba_u32(&background, 0xff);
     palette.foreground = hex_to_rgba_u32(&foreground, 0xff);
-    palette.card = hex_to_rgba_u32(&panel, 0xff);
     palette.popover = hex_to_rgba_u32(&popover, 0xff);
     palette.popover_foreground = hex_to_rgba_u32(&foreground, 0xff);
     palette.muted_foreground = hex_to_rgba_u32(&muted, 0xff);
     palette.line_soft = hex_to_rgba_u32(&border, 0xff);
     palette.line_subtle = hex_to_rgba_u32(&border, 0xff);
-    palette.line_medium = hex_to_rgba_u32(&border, 0xff);
-    palette.input = hex_to_rgba_u32(&input_border, 0xff);
-    palette.field_background = hex_to_rgba_u32(&field, 0xff);
+    palette.input = hex_to_rgba_u32(&border, 0xff);
     palette.bg_dark = hex_to_rgba_u32(&field, 0xff);
     palette.accent = hex_to_rgba_u32(&soft, 0xff);
-    palette.accent_foreground = hex_to_rgba_u32(&foreground, 0xff);
     palette.primary = hex_to_rgba_u32(&primary, 0xff);
     palette.primary_foreground = hex_to_rgba_u32(&on_accent, 0xff);
     palette.ring = hex_to_rgba_u32(&ring, 0xff);
@@ -846,7 +845,6 @@ pub fn resolve_custom_theme(saved: Option<&CustomTheme>) -> ResolvedCustomTheme 
         surface,
         soft,
         muted,
-        input_border,
         foreground,
         primary,
         on_accent,

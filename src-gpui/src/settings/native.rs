@@ -229,7 +229,7 @@ mod tests {
         assert!(settings.auto_pull_on_connect);
         assert!(!settings.skip_push_verification);
         assert!(settings.live_apply); // GPUI default-on (migrated); the previous default was off
-        assert_eq!(settings.theme, "tokyo-night");
+        assert_eq!(settings.theme, "glacier");
         assert!(settings.snap_to_iso_frequencies);
         assert!(settings.floating_graph_preview);
         assert_eq!(settings.language_preference(), "system");
