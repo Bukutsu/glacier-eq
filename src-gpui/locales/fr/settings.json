@@ -126,7 +126,8 @@
     "dracula": "Dracula",
     "gruvboxDark": "Gruvbox Dark",
     "catppuccinMocha": "Catppuccin Mocha",
-    "catppuccinLatteLight": "Catppuccin Latte (clair)"
+    "catppuccinLatteLight": "Catppuccin Latte (clair)",
+    "custom": "Personnalisé"
   },
   "persistence": {
     "saveFailed": "Impossible d’enregistrer les paramètres. Vos modifications risquent d’être perdues au redémarrage : {{error}}",
@@ -161,5 +162,38 @@
     "privacy": "Glacier EQ consulte les versions GitHub une fois au lancement. Les téléchargements sont vérifiés avec la clé de signature de Glacier EQ avant l'installation.",
     "availableToast": "Glacier EQ {{version}} est disponible. Ouvrez Réglages > À propos pour mettre à jour.",
     "getLatestApk": "Obtenir le dernier APK"
+  },
+  "customTheme": {
+    "accent": "Accent",
+    "accentDescription": "Couleur des boutons et des éléments sélectionnés.",
+    "background": "Arrière-plan",
+    "backgroundDescription": "Couleur de fond principale de l’application.",
+    "foreground": "Texte",
+    "foregroundDescription": "Couleur principale du texte.",
+    "reset": "Réinitialiser les couleurs",
+    "lowContrast": "La teinte du texte est ajustée pour rester lisible.",
+    "chooseColor": "Choisir une couleur pour {{role}}",
+    "invalidHex": "Saisissez une couleur HEX comme #5370B5.",
+    "recent": "Couleurs récentes",
+    "quickPalettes": "Palettes rapides",
+    "palettes": {
+      "mauve": "Mauve",
+      "violet": "Violet",
+      "midnight": "Bleu nuit",
+      "plum": "Prune"
+    },
+    "quickColors": "Couleurs rapides",
+    "currentColor": "Actuelle",
+    "newColor": "Nouvelle",
+    "previewTitle": "Aperçu du thème",
+    "previewDescription": "Voici le rendu du texte sur votre fond.",
+    "previewAction": "Bouton principal",
+    "colorPlane": "Saturation et luminosité",
+    "colorPlaneValues": "Saturation {{saturation}} %, luminosité {{brightness}} %",
+    "colorPlaneKeys": "Utilisez les flèches gauche et droite pour la saturation, haut et bas pour la luminosité. Maintenez Maj pour de plus grands pas.",
+    "hue": "Teinte",
+    "colorFormat": "Format de couleur",
+    "colorValue": "Valeur de la couleur",
+    "invalidColor": "Saisissez une couleur valide dans le format choisi."
   }
 }

@@ -33,7 +33,8 @@
     "autoPreamp": "プリアンプ自動",
     "showGain": "プリアンプゲインを表示",
     "hideGain": "プリアンプゲインを非表示",
-    "manual": "手動"
+    "manual": "手動",
+    "roundedToWholeDb": "この DAC は 1 dB 刻みです。エディターでは {{value, number}} dB に設定されました。"
   },
   "debug": {
     "warning": "EQ自動破棄の警告",

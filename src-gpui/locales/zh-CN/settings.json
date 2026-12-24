@@ -126,7 +126,8 @@
     "dracula": "Dracula",
     "gruvboxDark": "Gruvbox Dark",
     "catppuccinMocha": "Catppuccin Mocha",
-    "catppuccinLatteLight": "Catppuccin Latte（浅色）"
+    "catppuccinLatteLight": "Catppuccin Latte（浅色）",
+    "custom": "自定义"
   },
   "persistence": {
     "saveFailed": "无法保存设置。重启后您的更改可能丢失：{{error}}",
@@ -161,5 +162,38 @@
     "privacy": "Glacier EQ 每次启动时检查一次 GitHub 发布版本。下载的文件会在安装前用 Glacier EQ 的签名密钥验证。",
     "availableToast": "Glacier EQ {{version}} 已推出。请打开 设置 > 关于 进行更新。",
     "getLatestApk": "获取最新 APK"
+  },
+  "customTheme": {
+    "accent": "强调色",
+    "accentDescription": "按钮和选中项目的颜色。",
+    "background": "背景",
+    "backgroundDescription": "应用的主要背景色。",
+    "foreground": "文字",
+    "foregroundDescription": "主要文字颜色。",
+    "reset": "重置颜色",
+    "lowContrast": "会调整文字颜色的明暗，确保易于阅读。",
+    "chooseColor": "为{{role}}选色",
+    "invalidHex": "请输入类似 #5370B5 的 HEX 颜色。",
+    "recent": "最近使用的颜色",
+    "quickPalettes": "快捷配色",
+    "palettes": {
+      "mauve": "灰紫",
+      "violet": "紫罗兰",
+      "midnight": "午夜蓝",
+      "plum": "梅紫"
+    },
+    "quickColors": "快捷颜色",
+    "currentColor": "当前",
+    "newColor": "新颜色",
+    "previewTitle": "主题预览",
+    "previewDescription": "查看文字在所选背景上的效果。",
+    "previewAction": "主按钮",
+    "colorPlane": "饱和度和明度",
+    "colorPlaneValues": "饱和度 {{saturation}}%，明度 {{brightness}}%",
+    "colorPlaneKeys": "按左右箭头调整饱和度，按上下箭头调整明度。按住 Shift 可加大调整幅度。",
+    "hue": "色相",
+    "colorFormat": "颜色格式",
+    "colorValue": "颜色值",
+    "invalidColor": "请按所选格式输入有效的颜色。"
   }
 }

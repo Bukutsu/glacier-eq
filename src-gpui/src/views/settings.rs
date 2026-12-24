@@ -24,7 +24,9 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use super::custom_theme::CustomThemeEditor;
 use super::diagnostics::DiagnosticsView;
+use crate::custom_theme;
 use crate::design::{self, TYPE_BODY, TYPE_CAPTION, TYPE_LABEL, TYPE_SMALL};
 use crate::i18n::{LANGUAGES, SYSTEM_LANGUAGE, Translator, t, tr};
 use crate::models::{Models, UpdateState};
@@ -88,6 +90,7 @@ fn theme_locale_key(theme_id: &str) -> &'static str {
         "gruvbox" => "settings:themes.gruvboxDark",
         "catppuccin-mocha" => "settings:themes.catppuccinMocha",
         "catppuccin-latte" => "settings:themes.catppuccinLatteLight",
+        "custom" => "settings:themes.custom",
         _ => "settings:themes.tokyoNight",
     }
 }
@@ -119,6 +122,7 @@ pub struct SettingsView {
     section: Section,
     language: Entity<Choices<String>>,
     theme: Entity<Choices<String>>,
+    custom_theme: Entity<CustomThemeEditor>,
     udev_status: UdevStatus,
     udev_note: Option<SharedString>,
     udev_task: Option<Task<()>>,
@@ -129,6 +133,7 @@ impl SettingsView {
     pub fn new(models: Models, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let language = ui::choices(language_choices(), None, window, cx);
         let theme = ui::choices(theme_choices(), None, window, cx);
+        let custom_theme = cx.new(|cx| CustomThemeEditor::new(models.clone(), window, cx));
         let subscriptions = vec![
             cx.observe_in(&models.settings, window, |this, _, window, cx| {
                 this.sync_choices(window, cx);
@@ -152,6 +157,13 @@ impl SettingsView {
                     let preference = preference.clone();
                     this.models.settings.update(cx, |settings, cx| {
                         settings.change(cx, |saved| {
+                            if preference == theme::THEME_PREFERENCE_CUSTOM
+                                && custom_theme::read_from_settings(saved).is_none()
+                            {
+                                let captured =
+                                    custom_theme::capture_from_palette(&design::palette());
+                                custom_theme::write_to_settings(saved, &captured);
+                            }
                             saved.theme = preference;
                         });
                     });
@@ -164,6 +176,7 @@ impl SettingsView {
             section: Section::General,
             language,
             theme,
+            custom_theme,
             udev_status: udev::status(),
             udev_note: None,
             udev_task: None,
@@ -359,6 +372,7 @@ impl SettingsView {
 
     fn render_appearance(&self, cx: &Context<Self>) -> Div {
         let saved = self.models.settings(cx).get();
+        let is_custom = saved.theme == theme::THEME_PREFERENCE_CUSTOM;
         let mode = saved.graph_view_mode();
         let segmented = ui::segmented(
             "graph-view-toggle",
@@ -379,15 +393,19 @@ impl SettingsView {
                 }
             },
         );
+        let mut theme_card = Self::card().child(setting_row(
+            t("settings:appearance.colorTheme"),
+            t("settings:appearance.colorThemeDescription"),
+            ui::select(&self.theme, t("settings:appearance.colorTheme"), false).w(px(240.)),
+            true,
+        ));
+        if is_custom {
+            theme_card = theme_card.child(self.custom_theme.clone());
+        }
         v_flex()
             .w_full()
             .gap(px(24.))
-            .child(Self::card().child(setting_row(
-                t("settings:appearance.colorTheme"),
-                t("settings:appearance.colorThemeDescription"),
-                ui::select(&self.theme, t("settings:appearance.colorTheme"), false).w(px(240.)),
-                true,
-            )))
+            .child(theme_card)
             .child(Self::card().child(setting_row(
                 t("settings:appearance.graphMode"),
                 t("settings:appearance.graphModeDescription"),

@@ -126,7 +126,8 @@
     "dracula": "Dracula",
     "gruvboxDark": "Gruvbox Dark",
     "catppuccinMocha": "Catppuccin Mocha",
-    "catppuccinLatteLight": "Catppuccin Latte (hell)"
+    "catppuccinLatteLight": "Catppuccin Latte (hell)",
+    "custom": "Benutzerdefiniert"
   },
   "persistence": {
     "saveFailed": "Einstellungen konnten nicht gespeichert werden. Deine Änderungen gehen beim Neustart möglicherweise verloren: {{error}}",
@@ -161,5 +162,38 @@
     "privacy": "Glacier EQ prüft GitHub-Releases einmal beim Start. Downloads werden vor der Installation mit dem Signaturschlüssel von Glacier EQ überprüft.",
     "availableToast": "Glacier EQ {{version}} ist verfügbar. Öffne Einstellungen > Über, um zu aktualisieren.",
     "getLatestApk": "Neueste APK laden"
+  },
+  "customTheme": {
+    "accent": "Akzent",
+    "accentDescription": "Farbe für Schaltflächen und ausgewählte Elemente.",
+    "background": "Hintergrund",
+    "backgroundDescription": "Haupthintergrund der Anwendung.",
+    "foreground": "Text",
+    "foregroundDescription": "Haupttextfarbe.",
+    "reset": "Farben zurücksetzen",
+    "lowContrast": "Der Farbton des Textes wird für eine bessere Lesbarkeit angepasst.",
+    "chooseColor": "Farbe für {{role}} auswählen",
+    "invalidHex": "Gib eine HEX-Farbe wie #5370B5 ein.",
+    "recent": "Zuletzt verwendete Farben",
+    "quickPalettes": "Schnellpaletten",
+    "palettes": {
+      "mauve": "Malve",
+      "violet": "Violett",
+      "midnight": "Mitternachtsblau",
+      "plum": "Pflaume"
+    },
+    "quickColors": "Schnellfarben",
+    "currentColor": "Aktuell",
+    "newColor": "Neu",
+    "previewTitle": "Designvorschau",
+    "previewDescription": "So sieht Text auf deinem Hintergrund aus.",
+    "previewAction": "Primäre Aktion",
+    "colorPlane": "Sättigung und Helligkeit",
+    "colorPlaneValues": "Sättigung {{saturation}} %, Helligkeit {{brightness}} %",
+    "colorPlaneKeys": "Mit Links und Rechts änderst du die Sättigung, mit Oben und Unten die Helligkeit. Halte die Umschalttaste für größere Schritte gedrückt.",
+    "hue": "Farbton",
+    "colorFormat": "Farbformat",
+    "colorValue": "Farbwert",
+    "invalidColor": "Gib eine gültige Farbe im gewählten Format ein."
   }
 }

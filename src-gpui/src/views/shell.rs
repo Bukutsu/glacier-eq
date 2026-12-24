@@ -71,7 +71,13 @@ impl Shell {
                 ));
                 {
                     let app: &mut App = cx.borrow_mut();
-                    theme::apply(&saved.theme, window.appearance(), app);
+                    let custom = crate::custom_theme::read_from_settings(&saved);
+                    theme::apply_with_custom(
+                        &saved.theme,
+                        custom.as_ref(),
+                        window.appearance(),
+                        app,
+                    );
                 }
                 let _ = this;
                 cx.notify();

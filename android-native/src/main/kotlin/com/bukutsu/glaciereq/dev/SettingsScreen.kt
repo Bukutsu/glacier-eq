@@ -195,13 +195,30 @@ internal fun SettingsScreen(usb: UsbModel, onOpenDeviceTab: () -> Unit, onClose:
                             modifier = Modifier.clickable(onClickLabel = appString(R.string.theme)) { themeSheet = true },
                         )
                         if (themeSheet) {
+                            val activeScheme = MaterialTheme.colorScheme
                             ChoiceSheet(
                                 title = appString(R.string.theme),
                                 options = themeOptions.map { appString(it.labelRes) },
                                 selectedIndex = themeOptions.indexOfFirst { it.id == settings.theme },
-                                onSelect = { settings.updateTheme(themeOptions[it].id) },
+                                onSelect = { index ->
+                                    val selected = themeOptions[index].id
+                                    if (selected == "custom" && settings.customTheme == null) {
+                                        settings.updateCustomTheme(captureCustomThemeFromScheme(activeScheme))
+                                    }
+                                    settings.updateTheme(selected)
+                                },
                                 onDismiss = { themeSheet = false },
                                 descriptions = themeOptions.map { appString(it.descriptionRes) },
+                            )
+                        }
+                        if (settings.theme == "custom") {
+                            val activeScheme = MaterialTheme.colorScheme
+                            val customData = settings.customTheme ?: remember(activeScheme) {
+                                captureCustomThemeFromScheme(activeScheme)
+                            }
+                            CustomThemeEditor(
+                                value = customData,
+                                onChange = { settings.updateCustomTheme(it) },
                             )
                         }
                     }

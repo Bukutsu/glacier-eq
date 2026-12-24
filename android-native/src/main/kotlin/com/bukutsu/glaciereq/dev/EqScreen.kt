@@ -285,8 +285,8 @@ internal fun EqScreen(
                 val text = Parameter.Gain.format(editor.preampTenths)
                 mutableStateOf(TextFieldValue(text, TextRange(0, text.length)))
             }
-            val parsed = Parameter.Gain.parse(input.text, preampRange)
-                ?.takeIf { !integerPreamp || it % 10 == 0 }
+            val rawParsed = Parameter.Gain.parse(input.text, preampRange)
+            val willRound = integerPreamp && rawParsed != null && rawParsed % 10 != 0
             AlertDialog(
                 onDismissRequest = { editing = false },
                 title = { Text(appString(R.string.edit_preamp)) },
@@ -298,7 +298,7 @@ internal fun EqScreen(
                         suffix = { Text(appString(R.string.db)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
-                        isError = parsed == null,
+                        isError = rawParsed == null,
                         supportingText = {
                             Text(
                                 "${Parameter.Gain.format(preampRange.first)} to " +
@@ -309,10 +309,21 @@ internal fun EqScreen(
                     )
                 },
                 confirmButton = {
-                    TextButton(enabled = parsed != null, onClick = {
-                        parsed?.let {
+                    TextButton(enabled = rawParsed != null, onClick = {
+                        rawParsed?.let { raw ->
                             if (autoPreamp) AppStores.settingsOrNull()?.updateAutoPreamp(false)
-                            editor.setPreamp(it)
+                            val applied = if (integerPreamp) {
+                                (kotlin.math.round(raw / 10.0).toInt() * 10).coerceIn(preampRange)
+                            } else {
+                                raw
+                            }
+                            editor.setPreamp(applied)
+                            if (willRound) {
+                                val wholeDb = (applied / 10).toString().replaceFirst("-", "−")
+                                editor.updateMessage(
+                                    resString(context, R.string.preamp_rounded_whole_db, wholeDb),
+                                )
+                            }
                         }
                         editing = false
                     }) { Text(appString(R.string.apply)) }
