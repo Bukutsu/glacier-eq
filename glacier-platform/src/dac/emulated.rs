@@ -130,8 +130,16 @@ mod tests {
     use super::*;
     use glacier_core::device::block_on;
 
+    /// The emulated DACs are shared, so tests that use them take turns.
+    static TURN: Mutex<()> = Mutex::new(());
+
+    fn take_turn() -> MutexGuard<'static, ()> {
+        TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     #[test]
     fn every_emulated_dac_connects_and_answers_a_read() {
+        let _turn = take_turn();
         for device in devices() {
             let identity = device.identity();
             block_on(super::super::probe(&identity)).unwrap();
@@ -144,6 +152,7 @@ mod tests {
 
     #[test]
     fn a_saved_eq_survives_replugging_and_a_temporary_one_does_not() {
+        let _turn = take_turn();
         let device = devices().remove(0).identity();
         let flat = PEQData {
             filters: Vec::new(),
