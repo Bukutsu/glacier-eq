@@ -285,22 +285,21 @@ impl EqView {
                 if field == Field::Preamp && self.typing == Some(Field::Preamp) {
                     let text = self.field(field).input.read(cx).value();
                     let (min, max) = self.field(field).range;
-                    let integer_preamp = self
-                        .models
-                        .doc(cx)
-                        .target()
-                        .caps
-                        .integer_preamp;
+                    let integer_preamp = self.models.doc(cx).target().caps.integer_preamp;
                     if integer_preamp
                         && let Some(parsed) = parse_number(&text)
                         && (min..=max).contains(&parsed)
                         && (parsed - parsed.round()).abs() > 1e-6
                     {
                         let rounded = parsed.round().clamp(min, max);
-                        let rounded_text = format!("{:.0}", if rounded == 0.0 { 0.0 } else { rounded });
+                        let rounded_text =
+                            format!("{:.0}", if rounded == 0.0 { 0.0 } else { rounded });
                         Notice::new(
                             crate::ui::NoticeKind::Info,
-                            tr("editor:preamp.roundedToWholeDb", &[("value", &rounded_text)]),
+                            tr(
+                                "editor:preamp.roundedToWholeDb",
+                                &[("value", &rounded_text)],
+                            ),
                         )
                         .show(window, cx);
                     }

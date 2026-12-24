@@ -121,21 +121,21 @@ pub const QUICK_PALETTES: [QuickPalette; 4] = [
 ];
 
 pub const ACCENT_SWATCHES: [&str; 18] = [
-    "#a8bdd4", "#9fc3c1", "#b2c2a4", "#d7c3a1", "#d6a9ba", "#c6b4d9",
-    "#7797be", "#73a7a6", "#83a88e", "#c4a96b", "#c181a4", "#a88bc9",
-    "#435d80", "#3e696b", "#536b50", "#866746", "#88536c", "#705884",
+    "#a8bdd4", "#9fc3c1", "#b2c2a4", "#d7c3a1", "#d6a9ba", "#c6b4d9", "#7797be", "#73a7a6",
+    "#83a88e", "#c4a96b", "#c181a4", "#a88bc9", "#435d80", "#3e696b", "#536b50", "#866746",
+    "#88536c", "#705884",
 ];
 
 pub const BACKGROUND_SWATCHES: [&str; 18] = [
-    "#e7edf5", "#e1eeee", "#e7eddf", "#f0e8d9", "#f1e4e8", "#ebe4f3",
-    "#8396af", "#779c9e", "#87967d", "#ab977a", "#a88292", "#9280aa",
-    "#172233", "#192a29", "#202a23", "#292523", "#241a29", "#20192d",
+    "#e7edf5", "#e1eeee", "#e7eddf", "#f0e8d9", "#f1e4e8", "#ebe4f3", "#8396af", "#779c9e",
+    "#87967d", "#ab977a", "#a88292", "#9280aa", "#172233", "#192a29", "#202a23", "#292523",
+    "#241a29", "#20192d",
 ];
 
 pub const FOREGROUND_SWATCHES: [&str; 18] = [
-    "#e3eaf5", "#deefee", "#e6eee9", "#f0e7d8", "#eee2eb", "#eee7f6",
-    "#899fbf", "#76a9a8", "#8fa581", "#b39b70", "#b58298", "#a087c0",
-    "#27384f", "#23454a", "#354732", "#493a2e", "#4d3241", "#403449",
+    "#e3eaf5", "#deefee", "#e6eee9", "#f0e7d8", "#eee2eb", "#eee7f6", "#899fbf", "#76a9a8",
+    "#8fa581", "#b39b70", "#b58298", "#a087c0", "#27384f", "#23454a", "#354732", "#493a2e",
+    "#4d3241", "#403449",
 ];
 
 pub fn swatches_for_role(role: ColorRole) -> &'static [&'static str; 18] {
@@ -591,7 +591,11 @@ impl ResolvedCustomTheme {
             0.04,
         );
         let border = mix_hex(&self.background, &self.foreground, 0.14);
-        let overlay = if self.is_dark { "#101014cc" } else { "#00000066" };
+        let overlay = if self.is_dark {
+            "#101014cc"
+        } else {
+            "#00000066"
+        };
         let danger = if self.is_dark { "#ff6467" } else { "#c10007" };
         let warning = if self.is_dark { "#ffb900" } else { "#993e00" };
         let p = &self.palette;
@@ -614,7 +618,10 @@ impl ResolvedCustomTheme {
         put("chart.5", rgba_u32_to_hex(p.plot_colors[7]) + "ff");
         put("chart.bullish", rgba_u32_to_hex(p.plot_colors[3]) + "ff");
         put("chart.bearish", rgba_u32_to_hex(p.plot_colors[0]) + "ff");
-        put("chart.grid", hex_ff(&mix_hex(&self.background, &self.foreground, 0.12)));
+        put(
+            "chart.grid",
+            hex_ff(&mix_hex(&self.background, &self.foreground, 0.12)),
+        );
         put("danger.background", hex_ff(danger));
         put("danger.foreground", hex_ff(&self.field));
         put("description_list.label.background", hex_ff(&self.panel));
@@ -663,7 +670,10 @@ impl ResolvedCustomTheme {
         put("skeleton.background", hex_ff(&self.soft));
         put("slider.background", hex_a(&self.muted, "4c"));
         put("slider.thumb.background", hex_ff(&self.ring));
-        put("success.background", rgba_u32_to_hex(p.plot_colors[3]) + "ff");
+        put(
+            "success.background",
+            rgba_u32_to_hex(p.plot_colors[3]) + "ff",
+        );
         put("success.foreground", hex_ff(&self.field));
         put(
             "switch.background",
@@ -694,9 +704,15 @@ impl ResolvedCustomTheme {
         put("base.blue", rgba_u32_to_hex(p.blue) + "ff");
         put("base.blue.light", rgba_u32_to_hex(p.plot_colors[6]) + "ff");
         put("base.yellow", rgba_u32_to_hex(p.yellow) + "ff");
-        put("base.yellow.light", rgba_u32_to_hex(p.plot_colors[2]) + "ff");
+        put(
+            "base.yellow.light",
+            rgba_u32_to_hex(p.plot_colors[2]) + "ff",
+        );
         put("base.magenta", rgba_u32_to_hex(p.plot_colors[7]) + "ff");
-        put("base.magenta.light", rgba_u32_to_hex(p.plot_colors[7]) + "ff");
+        put(
+            "base.magenta.light",
+            rgba_u32_to_hex(p.plot_colors[7]) + "ff",
+        );
         put("base.cyan", rgba_u32_to_hex(p.cyan) + "ff");
         put("base.cyan.light", rgba_u32_to_hex(p.plot_colors[5]) + "ff");
         put("table.even.background", hex_ff(&self.panel));
