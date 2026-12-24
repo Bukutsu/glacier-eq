@@ -75,6 +75,9 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
 
     val dirty: Boolean get() = bands != baseline.bands || preampTenths != baseline.preampTenths
 
+    // Before init, which fills it: a later initializer would empty it again.
+    private var builtinCurveNames: Set<String> = emptySet()
+
     init {
         val draft = prefs.getString("draft_json", null) ?: prefs.getString("working_draft_json", null)
         if (draft != null) {
@@ -240,7 +243,7 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
 
     /** Finish a graph drag as a single undo step. */
     fun editPreampLive(tenths: Int) {
-        val clamped = tenths.coerceIn(-160, 60)
+        val clamped = tenths.coerceIn(preampLimits)
         if (preampTenths != clamped) preampTenths = clamped
     }
 
@@ -273,19 +276,29 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         return index
     }
 
-    fun removeBand(index: Int) {
-        if (bands.size <= 1) return
-        record()
-        bands = bands.filterIndexed { i, _ -> i != index }
-        selected = minOf(selected, bands.lastIndex)
-        applyAutoPreamp()
-        persistDraft()
+    /** Switches the first disabled band back on, or appends one, and selects it. */
+    fun addNextBand(maxBands: Int, limits: IntRange?) {
+        val range = limits ?: Parameter.Frequency.range
+        val index = bands.indexOfFirst { !it.enabled }
+        if (index < 0) {
+            if (bands.size < maxBands) addBand(Band(defaultBandFreq(bands.size, maxBands).coerceIn(range), 0, 100))
+            return
+        }
+        val band = bands[index]
+        // An untuned band gets the device's spread starting frequency;
+        // a band with real settings keeps them.
+        val hz = if (band.tenthsDb == 0) defaultBandFreq(index, maxBands).coerceIn(range) else band.hz
+        editBand(index, band.copy(enabled = true, hz = hz))
+        select(index)
     }
 
-    fun resetBand(index: Int) {
-        val original = baseline.bands.getOrNull(index) ?: Band(bands[index].hz, 0, 100)
-        editBand(index, original.copy(tenthsDb = 0, enabled = true))
+    /** Switches a band off and selects another. DACs have a fixed number of bands, so it stays in the list. */
+    fun disableBand(index: Int) {
+        editBand(index, bands[index].copy(enabled = false))
+        select(bands.indexOfFirst { it.enabled }.coerceAtLeast(0))
     }
+
+    fun isBuiltIn(curve: Curve): Boolean = curve.name in builtinCurveNames
 
     /** Replace the document (profile, DAC read, AutoEQ result, restore). */
     fun load(loaded: List<Band>, preamp: Int, name: String?, markBaseline: Boolean = false) {
@@ -299,6 +312,19 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadReading(reading: Reading) = load(reading.bands, reading.preampTenths, null, markBaseline = true)
+
+    /**
+     * The DAC stored [written] and reported [verified]. Edits made while it
+     * was writing stay, as unsaved changes; values the DAC adjusted are shown.
+     */
+    fun markWritten(dac: Dac, written: EditorSnapshot, verified: Reading) {
+        lastEqReading = verified
+        when {
+            snapshot() != written -> baseline = written
+            dac.holds(verified, bands, preampTenths) -> markSaved(profileName)
+            else -> loadReading(verified)
+        }
+    }
 
     fun markSaved(name: String?) {
         baseline = snapshot()
@@ -351,8 +377,6 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         pendingDraftName = null
         prefs.edit().remove("draft_json").remove("draft_name").remove("working_draft_json").remove("working_draft_name").apply()
     }
-
-    private var builtinCurveNames: Set<String> = emptySet()
 
     private fun persistCurves() {
         val user = curves.filter { it.name !in builtinCurveNames }.takeLast(2000)

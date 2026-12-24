@@ -1,20 +1,14 @@
 package com.bukutsu.glaciereq.dev
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -25,10 +19,8 @@ import kotlinx.coroutines.withContext
  * Full-screen list of every DAC glacier-core supports. Rows open a details
  * sheet; hardware connection itself happens on the Device destination.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CatalogScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
     var catalog by remember { mutableStateOf(emptyList<CatalogDevice>()) }
     var error by remember { mutableStateOf("") }
     var reload by remember { mutableIntStateOfCompat(0) }
@@ -46,27 +38,11 @@ internal fun CatalogScreen(onBack: () -> Unit) {
         query.isBlank() || it.name.contains(query, ignoreCase = true) ||
             it.family.contains(query, ignoreCase = true)
     }
-    val transparent = ListItemDefaults.colors(containerColor = Color.Transparent)
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(appString(R.string.supported_devices)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack,
-                        modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_back) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        LazyColumn(
-            Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 16.dp),
-        ) {
+    SubPage(appString(R.string.supported_devices), onBack) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             item {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    FilterField(query, { query = it }, "Search devices")
+                Column(Modifier.padding(bottom = 8.dp)) {
+                    SearchField(query, { query = it }, "Search devices")
                     if (query.isNotBlank()) {
                         Text(
                             "${shown.size} matching devices",
@@ -81,10 +57,11 @@ internal fun CatalogScreen(onBack: () -> Unit) {
             when {
                 error.isNotEmpty() -> item {
                     EmptyState(
+                        "circle-alert",
                         title = "Could not load the device list",
                         body = error,
                     ) {
-                        TextButton(onClick = { reload++ }) { Text(appString(R.string.retry)) }
+                        SecondaryButton(onClick = { reload++ }) { Text(appString(R.string.retry)) }
                     }
                 }
                 !loaded -> item {
@@ -94,21 +71,15 @@ internal fun CatalogScreen(onBack: () -> Unit) {
                 }
                 shown.isEmpty() -> item {
                     EmptyState(
+                        "search",
                         title = "No matching devices",
                         body = "Try another name.",
                     ) {
-                        TextButton(onClick = { query = "" }) { Text(appString(R.string.clear_search)) }
+                        SecondaryButton(onClick = { query = "" }) { Text(appString(R.string.clear_search)) }
                     }
                 }
                 else -> itemsIndexed(shown, key = { index, device -> device.name + "#" + index }) { _, device ->
-                    ListItem(
-                        headlineContent = { Text(device.name, maxLines = 1) },
-                        supportingContent = { Text(catalogSummary(device), maxLines = 1) },
-                        colors = transparent,
-                        modifier = Modifier.clickable(
-                            onClickLabel = appString(R.string.sem_details_for, device.name),
-                        ) { detail = device },
-                    )
+                    LinkRow(device.name, note = catalogSummary(device)) { detail = device }
                 }
             }
         }

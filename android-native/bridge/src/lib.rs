@@ -459,6 +459,11 @@ pub extern "system" fn Java_com_bukutsu_glaciereq_dev_Core_themeTokens<'local>(
                     "errorRed": hex(tokens.error_red),
                     "warning": hex(tokens.warning),
                     "tertiary": hex(tokens.tertiary),
+                    "curve": hex(tokens.curve),
+                    "grid": hex(tokens.grid),
+                    "gridStrong": hex(tokens.grid_strong),
+                    "onPlot": hex(tokens.on_plot),
+                    "plotColors": tokens.plot_colors.map(hex),
                 })
             })
             .collect();

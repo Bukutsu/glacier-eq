@@ -14,11 +14,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,17 +30,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
@@ -57,86 +48,24 @@ internal fun CustomThemeEditor(
     val resolved = remember(value) { resolveCustomColorScheme(value) }
     var editingRole by remember { mutableStateOf<CustomColorRole?>(null) }
 
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { onChange(value.resetToBase()) }) {
-                Icon(Icons.Filled.Refresh, contentDescription = null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(appString(R.string.custom_theme_reset))
-            }
-        }
-
-        // Compact live preview showing all three colors together.
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = resolved.background,
-            border = BorderStroke(1.dp, resolved.inputBorder),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        appString(R.string.custom_theme_preview_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = resolved.foreground,
-                    )
-                    Text(
-                        appString(R.string.custom_theme_preview_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = resolved.foreground.copy(alpha = 0.82f),
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = resolved.primary,
-                ) {
-                    Text(
-                        appString(R.string.custom_theme_preview_action),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = resolved.onAccent,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-            }
-        }
-
-        Text(
-            appString(R.string.custom_theme_quick_palettes),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            quickThemePalettes.chunked(2).forEach { pair ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pair.forEach { palette ->
-                        val selected = palette.accent == value.accent &&
-                            palette.background == value.background &&
-                            palette.foreground == value.foreground
-                        QuickPaletteChip(
-                            palette = palette,
-                            selected = selected,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                onChange(
-                                    value.copy(
-                                        accent = palette.accent,
-                                        background = palette.background,
-                                        foreground = palette.foreground,
-                                    ),
-                                )
-                            },
+    AppCard {
+        SettingRow(appString(R.string.custom_theme_quick_palettes)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                quickThemePalettes.forEach { palette ->
+                    val selected = palette.accent == value.accent && palette.background == value.background &&
+                        palette.foreground == value.foreground
+                    PaletteTile(palette, selected) {
+                        onChange(
+                            value.copy(
+                                accent = palette.accent, background = palette.background, foreground = palette.foreground,
+                            ),
                         )
                     }
                 }
+                AppIconButton(
+                    "undo-2", appString(R.string.custom_theme_reset), { onChange(value.resetToBase()) },
+                    Modifier.offset(x = 12.dp),
+                )
             }
         }
 
@@ -154,6 +83,7 @@ internal fun CustomThemeEditor(
         if (resolved.textAdjusted) {
             Text(
                 appString(R.string.custom_theme_low_contrast),
+                Modifier.padding(vertical = 12.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -174,55 +104,23 @@ internal fun CustomThemeEditor(
     }
 }
 
+/** A palette as a small sample of itself: its text and accent on its background. */
 @Composable
-private fun QuickPaletteChip(
-    palette: QuickThemePalette,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val bg = hexToColor(palette.background)
-    val fg = hexToColor(palette.foreground)
-    val accent = hexToColor(palette.accent)
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(
-            1.dp,
-            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        ),
-        modifier = modifier.heightIn(min = 44.dp).clickable(onClick = onClick),
+private fun PaletteTile(palette: QuickThemePalette, selected: Boolean, onClick: () -> Unit) {
+    val name = appString(palette.labelRes)
+    val ring = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    Box(
+        Modifier.size(40.dp, TOUCH_HEIGHT).clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = name },
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
+        Column(
+            Modifier.size(34.dp, 28.dp).clip(RoundedCornerShape(6.dp)).background(hexToColor(palette.background))
+                .border(if (selected) 2.dp else 1.dp, ring, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         ) {
-            Column(
-                Modifier.size(width = 24.dp, height = 20.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(bg)
-                    .border(
-                        1.dp,
-                        if (isDarkThemeSwatch(palette.background)) Color.White.copy(alpha = 0.28f)
-                        else MaterialTheme.colorScheme.outlineVariant,
-                        RoundedCornerShape(4.dp),
-                    )
-                    .padding(3.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Box(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(fg))
-                Box(Modifier.fillMaxWidth(0.55f).height(2.dp).clip(RoundedCornerShape(1.dp)).background(fg.copy(alpha = 0.65f)))
-                Box(Modifier.fillMaxWidth(0.65f).height(3.dp).clip(RoundedCornerShape(1.dp)).background(accent))
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                appString(palette.labelRes),
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Box(Modifier.fillMaxWidth().height(3.dp).background(hexToColor(palette.foreground), RoundedCornerShape(2.dp)))
+            Box(Modifier.fillMaxWidth(0.6f).height(3.dp).background(hexToColor(palette.accent), RoundedCornerShape(2.dp)))
         }
     }
 }
@@ -253,30 +151,26 @@ private fun CustomColorFieldRow(
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            Modifier.fillMaxWidth().heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    appString(role.descRes),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = MaterialTheme.typography.labelLarge)
+                HelpIcon(appString(role.descRes))
             }
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                shape = RoundedCornerShape(8.dp),
+                color = LocalGlacierColors.current.field,
                 border = BorderStroke(
                     1.dp,
-                    if (invalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline,
+                    if (invalid) MaterialTheme.colorScheme.error else Color.Transparent,
                 ),
             ) {
                 Row(
                     Modifier
                         .height(38.dp)
-                        .clip(RoundedCornerShape(18.dp)),
+                        .clip(RoundedCornerShape(8.dp)),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -288,7 +182,7 @@ private fun CustomColorFieldRow(
                                 width = 1.dp,
                                 color = if (isDarkThemeSwatch(colorHex)) Color.White.copy(alpha = 0.28f)
                                 else Color.Transparent,
-                                shape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp),
+                                shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp),
                             )
                             .clickable(onClick = onOpenPicker)
                             .semantics {
@@ -304,9 +198,7 @@ private fun CustomColorFieldRow(
                             }
                         },
                         singleLine = true,
-                        textStyle = TextStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
+                        textStyle = MaterialTheme.typography.bodySmall.tabular.copy(
                             color = MaterialTheme.colorScheme.onSurface,
                         ),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -370,8 +262,7 @@ internal fun ColorPickerDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = LocalGlacierColors.current.popover,
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .widthIn(max = 420.dp)
@@ -391,12 +282,9 @@ internal fun ColorPickerDialog(
                     Text(
                         appString(role.labelRes),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = resString(context, R.string.close))
-                    }
+                    AppIconButton("x", appString(R.string.close), onDismiss)
                 }
 
                 // 18 muted quick swatches (3 rows × 6).
@@ -521,8 +409,8 @@ internal fun ColorPickerDialog(
                             Modifier
                                 .fillMaxWidth()
                                 .height(36.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)),
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)),
                         ) {
                             Box(Modifier.weight(1f).fillMaxHeight().background(hexToColor(initialHex)))
                             Box(Modifier.weight(1f).fillMaxHeight().background(hexToColor(previewHex)))
@@ -546,11 +434,11 @@ internal fun ColorPickerDialog(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        shape = RoundedCornerShape(8.dp),
+                        color = LocalGlacierColors.current.field,
                         border = BorderStroke(
                             1.dp,
-                            if (!validInput) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline,
+                            if (!validInput) MaterialTheme.colorScheme.error else Color.Transparent,
                         ),
                         modifier = Modifier.weight(1f).height(36.dp),
                     ) {
@@ -568,9 +456,9 @@ internal fun ColorPickerDialog(
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    AppIcon("chevron-down", size = 14.dp)
                                 }
-                                DropdownMenu(expanded = formatMenu, onDismissRequest = { formatMenu = false }) {
+                                AppMenu(expanded = formatMenu, onDismissRequest = { formatMenu = false }) {
                                     PickerColorFormat.entries.forEach { option ->
                                         DropdownMenuItem(
                                             text = { Text(option.label) },
@@ -583,7 +471,6 @@ internal fun ColorPickerDialog(
                                     }
                                 }
                             }
-                            VerticalDivider(Modifier.height(20.dp))
                             BasicTextField(
                                 value = inputText ?: formatPickerColor(draft, format),
                                 onValueChange = { raw ->
@@ -594,9 +481,7 @@ internal fun ColorPickerDialog(
                                     }
                                 },
                                 singleLine = true,
-                                textStyle = TextStyle(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 12.sp,
+                                textStyle = MaterialTheme.typography.bodySmall.tabular.copy(
                                     color = MaterialTheme.colorScheme.onSurface,
                                 ),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -643,9 +528,9 @@ internal fun ColorPickerDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onDismiss) { Text(appString(R.string.cancel)) }
+                    SecondaryButton(onClick = onDismiss) { Text(appString(R.string.cancel)) }
                     Spacer(Modifier.width(8.dp))
-                    Button(
+                    PrimaryButton(
                         enabled = validInput,
                         onClick = { onApply(previewHex) },
                     ) { Text(appString(R.string.confirm)) }
@@ -677,12 +562,7 @@ private fun PickerSwatch(
         contentAlignment = Alignment.Center,
     ) {
         if (selected) {
-            Icon(
-                Icons.Filled.Check,
-                contentDescription = null,
-                tint = hexToColor(readableHexOn(hex)),
-                modifier = Modifier.size(16.dp),
-            )
+            AppIcon("check", size = 16.dp, tint = hexToColor(readableHexOn(hex)))
         }
     }
 }

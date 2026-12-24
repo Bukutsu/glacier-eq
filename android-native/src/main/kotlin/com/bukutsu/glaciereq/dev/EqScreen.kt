@@ -2,108 +2,67 @@ package com.bukutsu.glaciereq.dev
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
-import androidx.activity.compose.BackHandler
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.ui.window.Dialog
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
+private val GRAPH_MIN_HEIGHT = 220.dp
+
+/** The EQ tab: response graph, band editor and preamp, laid out as on the desktop. */
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 internal fun EqScreen(
-    usb: UsbModel, editor: EditorModel, bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
-    resetCounter: Int = 0,
-    onOpenTuningSearch: () -> Unit = {},
-    onAutoSave: () -> Unit = {},
+    usb: UsbModel, editor: EditorModel, resetCounter: Int = 0,
+    onOpenTuningSearch: () -> Unit = {}, onAutoSave: () -> Unit = {},
 ) {
     val settings = AppStores.settingsOrNull()
-    val context = LocalContext.current
-    val inspectorScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
-    var draftDialogDismissed by rememberSaveable { mutableStateOf(false) }
-    val wideWindow = isWideWindow(LocalConfiguration.current)
-    LaunchedEffect(resetCounter) { if (resetCounter > 0) inspectorScroll.animateScrollTo(0) }
+    val scroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
+    LaunchedEffect(resetCounter) { if (resetCounter > 0) scroll.animateScrollTo(0) }
     val session = usb.current
     val dac = session?.dac
-    val typeCodes = remember(dac) {
-        if (dac == null) filterTypeLabels.map { it.first }
-        else dac.filterTypes.map { filterTypeCode(it) }
-            .filter { code -> filterTypeLabels.any { it.first == code } }
-            .ifEmpty { filterTypeLabels.map { it.first } }
-    }
-    var dockTypeMenu by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
-    var resetConfirm by remember { mutableStateOf(false) }
-    var importDialog by remember { mutableStateOf(false) }
-    var curvesDialog by remember { mutableStateOf(false) }
+    var curvesOpen by remember { mutableStateOf(false) }
     var incomingReading by remember { mutableStateOf<Reading?>(null) }
     var compareHeld by remember { mutableStateOf(false) }
-    var bandMenu by remember { mutableStateOf(false) }
-    val exportFile = rememberExportLauncher()
-    var importKind by remember { mutableStateOf(CurveKind.MEASUREMENT) }
-    val importFile = rememberImportLauncher { text, _ ->
-        scope.launch(Dispatchers.IO) {
-            val curve = runCatching {
-                val points = AppStores.core.parseCurvePoints(text)
-                Curve("Imported curve", importKind, points)
-            }
-            withContext(Dispatchers.Main) {
-                curve.onSuccess {
-                    editor.addCurve(it)
-                    editor.updateMessage("Added ${it.name} (${it.points.size} points).")
-                }.onFailure { editor.updateMessage("Could not import curve: ${it.message}") }
-            }
-        }
-    }
 
     LaunchedEffect(session?.reading) {
         val reading = session?.reading ?: return@LaunchedEffect
         if (editor.lastEqReading !== reading) {
+            // Reading back what was just written changes nothing to look at.
+            if (session.dac.holds(reading, editor.bands, editor.preampTenths)) {
+                editor.lastEqReading = reading
+                return@LaunchedEffect
+            }
             // A device EQ must never silently replace unsaved edits.
             if (editor.dirty) incomingReading = reading else {
                 editor.lastEqReading = reading
@@ -146,14 +105,14 @@ internal fun EqScreen(
             return@LaunchedEffect
         }
         val reading = s.reading ?: return@LaunchedEffect
-        if (editor.bands == reading.bands && editor.preampTenths == reading.preampTenths) {
+        if (s.dac.holds(reading, editor.bands, editor.preampTenths)) {
             return@LaunchedEffect
         }
         delay(3000)
         val s2 = session ?: return@LaunchedEffect
         val r2 = s2.reading ?: return@LaunchedEffect
         if (s2.writing || compareHeld) return@LaunchedEffect
-        if (editor.bands == r2.bands && editor.preampTenths == r2.preampTenths) return@LaunchedEffect
+        if (s2.dac.holds(r2, editor.bands, editor.preampTenths)) return@LaunchedEffect
         // Only persist what actually reached the DAC's RAM: a failed live
         // preview must never be followed by a flash write.
         val applied = s2.lastRamApplied ?: return@LaunchedEffect
@@ -168,556 +127,71 @@ internal fun EqScreen(
         editor.integerPreamp = dac?.integerPreamp == true
     }
 
-    val selected = editor.selected.coerceIn(0, editor.bands.lastIndex)
-    val band = editor.bands[selected]
-    val maxBands = dac?.numBands ?: 10
-
-    /** Re-enables the first disabled band like the original, else appends. */
-    fun addBand() {
-        val index = editor.bands.indexOfFirst { !it.enabled }
-        if (index >= 0) {
-            val band = editor.bands[index]
-            // An untuned band gets the device's spread starting frequency;
-            // a band with real settings keeps them.
-            val hz = if (band.tenthsDb == 0) {
-                defaultBandFreq(index, maxBands).coerceIn(dac?.frequency ?: (20..20000))
-            } else {
-                band.hz
-            }
-            editor.editBand(index, band.copy(enabled = true, hz = hz))
-            editor.select(index)
-            return
-        }
-        if (editor.bands.size >= maxBands) return
-        val nextHz = defaultBandFreq(editor.bands.size, maxBands)
-            .coerceIn(dac?.frequency ?: (20..20000))
-        editor.addBand(Band(nextHz, 0, 100))
+    // Capability notes from a read (rounded preamp, truncated bands) are
+    // informational, not errors: keep them in the diagnostics log.
+    LaunchedEffect(session?.reading) {
+        session?.reading?.warnings.orEmpty().forEach { AppStores.log("info", "usb", it) }
     }
 
     @Composable
-    fun PreampSection(modifier: Modifier = Modifier) {
-        val preampRange = dac?.preamp ?: (-160..60)
-        val integerPreamp = dac?.integerPreamp == true
-        var preampSlider by remember(editor.preampTenths, preampRange) {
-            mutableFloatStateOf(
-                (editor.preampTenths - preampRange.first).toFloat() / (preampRange.last - preampRange.first),
-            )
-        }
-        var editing by remember { mutableStateOf(false) }
-        var preampDragging by remember { mutableStateOf(false) }
-        val autoPreamp = AppStores.settingsOrNull()?.autoPreamp == true
-        val shownPreamp = (if (preampDragging) Parameter.Gain.format(
-            (preampRange.first + preampSlider * (preampRange.last - preampRange.first)).toInt()
-        ) else Parameter.Gain.format(editor.preampTenths)) + " dB"
-        val sliderStateDescription = shownPreamp +
-            if (autoPreamp) ". " + appString(R.string.auto_preamp_caption) else ""
-        Column(modifier) {
+    fun Graph(modifier: Modifier) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(appString(R.string.preamp), style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
-                // One pill: the value (tap opens the exact-value dialog, whose
-                // confirm turns Auto off) and the Auto switch segment.
-                Surface(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = if (autoPreamp) MaterialTheme.colorScheme.secondaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainer,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.height(48.dp)
-                                .clip(RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp))
-                                .clickable(role = Role.Button, onClickLabel = appString(R.string.sem_enter_exact_value)) { editing = true }
-                                .semantics { contentDescription = resString(context, R.string.sem_preamp_value) }
-                                .padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                shownPreamp,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        VerticalDivider(Modifier.height(24.dp))
-                        Row(
-                            Modifier.height(48.dp)
-                                .clip(RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp))
-                                .toggleable(value = autoPreamp, role = Role.Switch) {
-                                AppStores.settingsOrNull()?.updateAutoPreamp(!autoPreamp)
-                                if (!autoPreamp) editor.applyAutoPreamp()
-                            }
-                                .semantics { contentDescription = resString(context, R.string.sem_auto_preamp) }
-                                .padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(appString(R.string.auto_preamp), style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.width(8.dp))
-                            Switch(checked = autoPreamp, onCheckedChange = null)
-                        }
-                    }
+                GraphLegend(editor.curves, Modifier.weight(1f).padding(end = 8.dp))
+                if (session != null && dac?.supportsRamApply == true) {
+                    CompareButton(usb, session, editor, settings?.liveApply == true, compareHeld) { compareHeld = it }
                 }
+                GhostButton(onClick = { curvesOpen = true }) { IconLabel("layers", appString(R.string.curves)) }
             }
-            if (preampRange.first != preampRange.last) {
-                Slider(
-                    value = preampSlider,
-                    onValueChange = { if (!preampDragging) { preampDragging = true; editor.beginTransientEdit() }; preampSlider = it; editor.editPreampLive((preampRange.first + it * (preampRange.last - preampRange.first)).toInt()) },
-                    onValueChangeFinished = {
-                        preampDragging = false
-                        val ticks = (preampRange.first +
-                            preampSlider * (preampRange.last - preampRange.first)).toInt()
-                        editor.editPreampLive(if (integerPreamp) kotlin.math.round(ticks / 10.0).toInt() * 10 else ticks.coerceIn(preampRange))
-                        editor.endTransientEdit()
-                    },
-                    valueRange = 0f..1f,
-                    enabled = !autoPreamp,
-                    modifier = Modifier.fillMaxWidth().semantics {
-                        contentDescription = resString(context, R.string.sem_preamp_slider)
-                        stateDescription = sliderStateDescription
-                    },
-                )
-            }
-        }
-        if (editing) {
-            var input by remember {
-                val text = Parameter.Gain.format(editor.preampTenths)
-                mutableStateOf(TextFieldValue(text, TextRange(0, text.length)))
-            }
-            val rawParsed = Parameter.Gain.parse(input.text, preampRange)
-            val willRound = integerPreamp && rawParsed != null && rawParsed % 10 != 0
-            AlertDialog(
-                onDismissRequest = { editing = false },
-                title = { Text(appString(R.string.edit_preamp)) },
-                text = {
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        label = { Text(appString(R.string.preamp)) },
-                        suffix = { Text(appString(R.string.db)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        isError = rawParsed == null,
-                        supportingText = {
-                            Text(
-                                "${Parameter.Gain.format(preampRange.first)} to " +
-                                    "${Parameter.Gain.format(preampRange.last)} dB, " +
-                                    if (integerPreamp) "1 dB steps" else "0.1 dB steps",
-                            )
-                        },
-                    )
-                },
-                confirmButton = {
-                    TextButton(enabled = rawParsed != null, onClick = {
-                        rawParsed?.let { raw ->
-                            if (autoPreamp) AppStores.settingsOrNull()?.updateAutoPreamp(false)
-                            val applied = if (integerPreamp) {
-                                (kotlin.math.round(raw / 10.0).toInt() * 10).coerceIn(preampRange)
-                            } else {
-                                raw
-                            }
-                            editor.setPreamp(applied)
-                            if (willRound) {
-                                val wholeDb = (applied / 10).toString().replaceFirst("-", "−")
-                                editor.updateMessage(
-                                    resString(context, R.string.preamp_rounded_whole_db, wholeDb),
-                                )
-                            }
-                        }
-                        editing = false
-                    }) { Text(appString(R.string.apply)) }
-                },
-                dismissButton = { TextButton(onClick = { editing = false }) { Text(appString(R.string.cancel)) } },
-            )
-        }
-    }
-
-    @Composable
-    fun DraftBanner() {
-            if (editor.pendingDraft != null) editor.pendingDraft?.let { draft ->
-                Surface(shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Filled.History,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(appString(R.string.unfinished_eq_from_last_session),
-                                style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "${draft.bands.size} bands · preamp ${Parameter.Gain.format(draft.preampTenths)} dB",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        TextButton(onClick = { editor.restorePendingDraft() }) { Text(appString(R.string.restore)) }
-                        TextButton(onClick = { editor.discardPendingDraft() }) { Text(appString(R.string.discard)) }
-                    }
-                }
-            }
-    }
-
-    @Composable
-    fun GraphOnly(modifier: Modifier = Modifier) {
-        Column(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Wide layout renders the banner full-width above the panes.
-            if (!wideWindow) DraftBanner()
-            if (settings?.showGraph != false) {
-                // Wide panes are short in landscape; a weight-only graph would
-                // squash to ~100dp and crush the axis labels into the curve.
-                Box(Modifier.weight(1f).heightIn(min = if (wideWindow) 190.dp else 0.dp)) {
-                ResponseGraph(
-                    bands = editor.bands,
-                    preampTenths = editor.preampTenths,
-                    bypassed = compareHeld,
-                    useCurveColors = true,
-                    graphMode = settings?.graphMode ?: "shape",
-                    curves = editor.curves,
-                    dac = dac,
-                    selected = selected,
-                    canvasModifier = Modifier.fillMaxSize(),
-                    onSelectBand = { editor.select(it) },
+            ResponseGraph(
+                bands = editor.bands,
+                preampTenths = editor.preampTenths,
+                bypassed = compareHeld,
+                graphMode = settings?.graphMode ?: "shape",
+                curves = editor.curves,
+                dac = dac,
+                selected = editor.selected,
+                modifier = Modifier.fillMaxSize(),
+                drag = BandDrag(
                     snapFrequency = settings?.snapIso != false,
-                    onBeginBandDrag = { editor.beginTransientEdit() },
-                    onBandDragLive = { index, live -> editor.editBandLive(index, live) },
-                    onEndBandDrag = { editor.endTransientEdit() },
-                )
-                val visibleOverlays = editor.curves.count { it.visible }
-                if (editor.curves.isNotEmpty()) {
-                    AssistChip(
-                        onClick = { curvesDialog = true },
-                        label = { Text(if (visibleOverlays == 0) "Overlays" else "${visibleOverlays} overlays") },
-                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
-                            .semantics { contentDescription = resString(context, R.string.sem_curves_overlays) },
-                    )
-                }
-                }
-            } else {
-                TextButton(onClick = { settings?.updateShowGraph(true) }) { Text(appString(R.string.show_graph)) }
-            }
-            // Capability notes from a read (rounded preamp, truncated bands)
-            // are informational, not errors: keep them in the diagnostics log
-            // instead of a permanent red block under the graph.
-            val readingWarnings = session?.reading?.warnings.orEmpty()
-            LaunchedEffect(session?.reading) {
-                readingWarnings.forEach { AppStores.log("info", "usb", it) }
-            }
-        }
-    }
-
-    @Composable
-    fun BandStrip() {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                BandPicker(editor.bands, selected) { editor.select(it) }
-            }
-            Spacer(Modifier.width(8.dp))
-            FilledTonalIconButton(
-                onClick = { addBand() },
-                enabled = editor.bands.size < maxBands,
-                modifier = Modifier.size(48.dp).semantics { contentDescription = resString(context, R.string.sem_add_band) },
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = null)
-            }
-        }
-    }
-
-    /**
-     * Whole-EQ A/B: bypasses every filter on the DAC while held. It lives
-     * above the band strip, not in the per-band inspector, so it does not
-     * read as a per-band setting.
-     */
-    @Composable
-    fun CompareHoldButton() {
-val connected = session ?: return
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-        val livePlaying = settings?.liveApply == true
-        val canCompare = dac?.supportsRamApply == true && !connected.writing &&
-            (livePlaying || connected.reading != null)
-        val heldState by rememberUpdatedState(compareHeld)
-        DisposableEffect(connected.id) {
-            onDispose {
-                if (heldState) {
-                    compareHeld = false
-                    usb.endCompare(connected)
-                }
-            }
-        }
-        OutlinedButton(
-            onClick = {},
-            enabled = canCompare || compareHeld,
-            modifier = Modifier.fillMaxWidth()
-                .semantics { contentDescription = resString(context, R.string.sem_hold_to_compare) }
-                .pointerInput(connected.id, canCompare) {
-                    // Manual press tracking: consume the gesture until
-                    // release so sheet scrolling cannot cancel the hold
-                    // and strand the DAC bypassed.
-                    awaitPointerEventScope {
-                        while (true) {
-                            val down = awaitPointerEvent(PointerEventPass.Initial)
-                                .changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
-                            down.consume()
-                            val playing = if (livePlaying) {
-                                editor.toJson()
-                            } else {
-                                connected.reading?.encode(connected.reading!!.bands, connected.reading!!.preampTenths)
-                            }
-                            if (canCompare && !compareHeld && playing != null) {
-                                compareHeld = true
-                                usb.startCompare(connected, playing)
-                                try {
-                                    while (true) {
-                                        val change = awaitPointerEvent(PointerEventPass.Initial)
-                                            .changes.firstOrNull { it.id == down.id }
-                                        if (change == null || (!change.pressed && change.previousPressed)) {
-                                            change?.consume()
-                                            break
-                                        }
-                                        change.consume()
-                                    }
-                                } finally {
-                                    compareHeld = false
-                                    usb.endCompare(connected)
-                                }
-                            } else {
-                                while (true) {
-                                    val up = awaitPointerEvent(PointerEventPass.Initial)
-                                        .changes.firstOrNull { it.id == down.id }
-                                    if (up == null || (!up.pressed && up.previousPressed)) break
-                                }
-                            }
-                        }
-                    }
-                },
-            colors = if (compareHeld) ButtonDefaults.outlinedButtonColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-            ) else ButtonDefaults.outlinedButtonColors(),
-        ) {
-            Text(if (compareHeld) "Comparing — filters off" else "Hold to compare")
-        }
-        if (dac != null && !dac.supportsRamApply) {
-            Text(appString(R.string.compare_needs_a_dac_with_ram_apply),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        }
-    }
-
-    @Composable
-    fun Inspector(modifier: Modifier = Modifier, scrollable: Boolean = true, scrollState: ScrollState = rememberScrollState(), expanded: Boolean = true, onToggleSheet: (() -> Unit)? = null) {
-        Column(
-            modifier.then(if (scrollable) Modifier.verticalScroll(scrollState) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = bottomInset),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (expanded) {
-                PreampSection(Modifier.fillMaxWidth())
-                Text("Band ${selected + 1}", style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(appString(R.string.type), style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(12.dp))
-                    var typeMenu by remember { mutableStateOf(false) }
-                    Box {
-                        OutlinedButton(
-                            onClick = { typeMenu = true },
-                            modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_filter_type) },
-                        ) {
-                            Text(filterTypeLabel(band.type))
-                            Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
-                        }
-                        DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
-                            typeCodes.forEach { code ->
-                                DropdownMenuItem(
-                                    text = { Text(filterTypeLabel(code)) },
-                                    onClick = {
-                                        typeMenu = false
-                                        editor.editBand(selected, band.copy(type = code))
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    // Only offered where a band can actually be switched off:
-                    // offline, or on a DAC with per-band enable. Elsewhere a
-                    // disabled band is just sent at 0 dB, so hide the toggle.
-                    if (dac == null || dac.perBand) {
-                        Switch(
-                            checked = band.enabled,
-                            onCheckedChange = { editor.editBand(selected, band.copy(enabled = it)) },
-                            modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_enable_band, selected + 1) },
-                        )
-                    }
-                    // No collapse arrow here: the sheet drags down to peek.
-                    Box {
-                        IconButton(onClick = { bandMenu = true },
-                            modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_band_actions) }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = null)
-                        }
-                        DropdownMenu(expanded = bandMenu, onDismissRequest = { bandMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text(appString(R.string.reset_band)) },
-                                onClick = { bandMenu = false; editor.resetBand(selected) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(appString(R.string.remove_band)) },
-                                enabled = editor.bands.size > 1,
-                                onClick = { bandMenu = false; editor.removeBand(selected) },
-                            )
-                        }
-                    }
-                }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Band " + (selected + 1) + " · " + band.hz + " Hz · " + filterTypeLabel(band.type) + " · Q " + Parameter.Quality.format(band.hundredthsQ),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (onToggleSheet != null) {
-                        IconButton(
-                            onClick = onToggleSheet,
-                            modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_expand_band_controls) },
-                        ) {
-                            Icon(Icons.Filled.ExpandMore, contentDescription = null)
-                        }
-                    }
-                }
-            }
-            BandControls(
-                band, dac, snapFrequency = settings?.snapIso != false, gainOnly = !expanded,
-                onChange = { editor.editBand(selected, it) },
-                onBeginEdit = { editor.beginTransientEdit() },
-                onLiveEdit = { editor.editBandLive(selected, it) },
-                onEndEdit = { editor.endTransientEdit() },
+                    onSelect = editor::select,
+                    onBegin = editor::beginTransientEdit,
+                    onMove = editor::editBandLive,
+                    onEnd = editor::endTransientEdit,
+                ),
             )
-            if (dac != null && !dac.perBand) {
-                Text(appString(R.string.this_dac_has_no_per_band_enable_a_disabled_band_),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.height(24.dp))
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        if (wideWindow) {
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { DraftBanner() }
-                Row(Modifier.weight(1f)) {
-                Column(Modifier.weight(1.15f)) {
-                    GraphOnly(Modifier.weight(1f))
-                    CompareHoldButton()
-                    BandStrip()
-                }
-                VerticalDivider()
-                Column(Modifier.weight(1f)) {
-                    Inspector(Modifier.weight(1f), scrollState = inspectorScroll)
-                }
-                }
+    val showGraph = settings?.showGraph != false
+    if (isWideWindow(LocalConfiguration.current)) {
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
+                DraftBanner(editor)
+                if (showGraph) Graph(Modifier.weight(1f))
             }
-        } else {
-            val sheetState = rememberBottomSheetScaffoldState()
-            val sheetScope = rememberCoroutineScope()
-            BackHandler(enabled = sheetState.bottomSheetState.currentValue == SheetValue.Expanded) {
-                sheetScope.launch { sheetState.bottomSheetState.partialExpand() }
-            }
-            BottomSheetScaffold(
-                scaffoldState = sheetState,
-                sheetPeekHeight = 320.dp,
-                sheetContent = {
-                    Column(Modifier.padding(bottom = 8.dp)) {
-                        CompareHoldButton()
-                        BandStrip()
-                        Inspector(
-                            expanded = sheetState.bottomSheetState.currentValue == SheetValue.Expanded,
-                            onToggleSheet = {
-                                sheetScope.launch {
-                                    if (sheetState.bottomSheetState.currentValue == SheetValue.Expanded) {
-                                        sheetState.bottomSheetState.partialExpand()
-                                    } else {
-                                        sheetState.bottomSheetState.expand()
-                                    }
-                                }
-                            },
-                            scrollState = inspectorScroll,
-                        )
-                    }
-                },
-            ) { scaffoldPadding ->
-                Column(Modifier.fillMaxSize().padding(scaffoldPadding)) {
-                    GraphOnly(Modifier.weight(1f))
+            EqInspector(editor, dac, wide = true, Modifier.width(INSPECTOR_WIDTH).fillMaxHeight())
+        }
+    } else {
+        // The graph takes what the inspector leaves, so phones show both
+        // without scrolling; short windows scroll.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val page = maxHeight
+            var rest by remember { mutableStateOf(440.dp) }
+            val density = LocalDensity.current
+            Column(Modifier.verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                if (showGraph) Graph(Modifier.height((page - rest - 24.dp).coerceAtLeast(GRAPH_MIN_HEIGHT)))
+                Column(
+                    Modifier.padding(top = 12.dp).onSizeChanged { rest = with(density) { it.height.toDp() } },
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    DraftBanner(editor)
+                    EqInspector(editor, dac, wide = false, Modifier.fillMaxWidth())
                 }
             }
         }
     }
 
-    if (editor.pendingDraft != null && !editor.dirty && !draftDialogDismissed) {
-        val draft = editor.pendingDraft!!
-        Dialog(onDismissRequest = { draftDialogDismissed = true }) {
-            Surface(shape = MaterialTheme.shapes.extraLarge) {
-                Column(Modifier.padding(24.dp)) {
-                    Text(appString(R.string.unfinished_eq_from_last_session), style = MaterialTheme.typography.headlineSmall)
-                    Spacer(Modifier.height(12.dp))
-                    Text("${draft.bands.size} bands · preamp ${Parameter.Gain.format(draft.preampTenths)} dB. Restore it, discard it, or decide later — it stays saved until you choose.")
-                    Spacer(Modifier.height(20.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { draftDialogDismissed = true }) { Text(appString(R.string.later)) }
-                        TextButton(onClick = { editor.discardPendingDraft() }) { Text(appString(R.string.discard)) }
-                        TextButton(onClick = { editor.restorePendingDraft() }) { Text(appString(R.string.restore)) }
-                    }
-                }
-            }
-        }
-    }
-
-    if (resetConfirm) {
-        val flatBands = flatBands(dac?.numBands ?: editor.bands.size)
-        ConfirmDialog(
-            title = "Reset EQ to flat?",
-            body = "Every band goes to 0 dB and the preamp to 0 dB. Undo can bring the current EQ back.",
-            confirmLabel = "Reset EQ",
-            onDismiss = { resetConfirm = false },
-            onConfirm = {
-                resetConfirm = false
-                editor.resetAll(flatBands)
-                editor.updateMessage("EQ reset to flat in the editor.")
-            },
-        )
-    }
-    if (importDialog) {
-        ImportEqDialog(
-            onDismiss = { importDialog = false },
-            onImport = { text ->
-                importDialog = false
-                scope.launch(Dispatchers.IO) {
-                    val parsed = runCatching { AppStores.core.parseAutoEqText(text) }
-                    withContext(Dispatchers.Main) {
-                        parsed.onSuccess { (reading, name, warnings) ->
-                            editor.load(reading.bands, reading.preampTenths, name?.takeIf { it.isNotBlank() })
-                            editor.updateMessage(
-                                "Imported EQ${name?.let { " (${it})" } ?: ""}" +
-                                    if (warnings.isNotEmpty()) " — " + warnings.joinToString(" ") else "",
-                            )
-                        }.onFailure { editor.updateMessage("Could not import EQ: ${it.message}") }
-                    }
-                }
-            },
-        )
-    }
     incomingReading?.let { reading ->
         ConfirmDialog(
             title = "Use the DAC's EQ?",
@@ -734,57 +208,391 @@ val connected = session ?: return
             },
         )
     }
-    if (curvesDialog) {
-        AlertDialog(
-            onDismissRequest = { curvesDialog = false },
-            title = { Text(appString(R.string.graph_curves)) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (editor.curves.isEmpty()) {
-                        Text(appString(R.string.no_curves_loaded_import_a_measurement_or_target_),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    editor.curves.forEachIndexed { index, curve ->
-                        Row(verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.weight(1f)) {
-                                Text(curve.name)
-                                Text(
-                                    "${if (curve.kind == CurveKind.MEASUREMENT) "Measurement" else "Target"} · ${curve.points.size} points",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+    if (curvesOpen) {
+        CurvesSheet(
+            editor, onDismiss = { curvesOpen = false },
+            onAddMeasurement = { curvesOpen = false; onOpenTuningSearch() },
+        )
+    }
+}
+
+/** An EQ left over from last time, until it is restored or discarded. */
+@Composable
+private fun DraftBanner(editor: EditorModel) {
+    val draft = editor.pendingDraft ?: return
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(LocalGlacierColors.current.card)
+            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Heading(appString(R.string.unfinished_eq_from_last_session))
+            Text(
+                bandSummary(draft.bands, draft.preampTenths), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        SecondaryButton(onClick = { editor.restorePendingDraft() }) { Text(appString(R.string.restore)) }
+        AppIconButton("x", appString(R.string.discard), { editor.discardPendingDraft() })
+    }
+}
+
+@Composable
+internal fun bandSummary(bands: List<Band>, preampTenths: Int): String =
+    appString(R.string.band_summary, bands.count { it.enabled }, Parameter.Gain.format(preampTenths) + " dB")
+
+/** Whole-EQ A/B: bypasses every filter on the DAC while held. */
+@Composable
+private fun CompareButton(
+    usb: UsbModel, session: Connection, editor: EditorModel, livePlaying: Boolean, held: Boolean,
+    onHeld: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    val canCompare = !session.writing && (livePlaying || session.reading != null)
+    val heldState by rememberUpdatedState(held)
+    DisposableEffect(session.id) {
+        onDispose {
+            if (heldState) {
+                onHeld(false)
+                usb.endCompare(session)
+            }
+        }
+    }
+    Box(
+        Modifier.height(CONTROL_HEIGHT).widthIn(min = TOUCH_HEIGHT).alpha(if (canCompare || held) 1f else 0.4f)
+            .clip(MaterialTheme.shapes.small)
+            .background(if (held) LocalGlacierColors.current.selected else Color.Transparent)
+            .semantics { contentDescription = resString(context, R.string.compare_hint) }
+            .pointerInput(session.id, canCompare) {
+                // Manual press tracking: consume the gesture until
+                // release so sheet scrolling cannot cancel the hold
+                // and strand the DAC bypassed.
+                awaitPointerEventScope {
+                    while (true) {
+                        val down = awaitPointerEvent(PointerEventPass.Initial)
+                            .changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
+                        down.consume()
+                        val playing = if (livePlaying) {
+                            editor.toJson()
+                        } else {
+                            session.reading?.let { it.encode(it.bands, it.preampTenths) }
+                        }
+                        if (canCompare && !heldState && playing != null) {
+                            onHeld(true)
+                            usb.startCompare(session, playing)
+                            try {
+                                while (true) {
+                                    val change = awaitPointerEvent(PointerEventPass.Initial)
+                                        .changes.firstOrNull { it.id == down.id }
+                                    if (change == null || (!change.pressed && change.previousPressed)) {
+                                        change?.consume()
+                                        break
+                                    }
+                                    change.consume()
+                                }
+                            } finally {
+                                onHeld(false)
+                                usb.endCompare(session)
                             }
-                            Switch(
-                                checked = curve.visible,
-                                onCheckedChange = { editor.setCurveVisible(index, it) },
-                                modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_show_curve, curve.name) },
-                            )
-                            IconButton(onClick = { editor.removeCurve(index) }) {
-                                Icon(Icons.Filled.Delete, contentDescription = resString(context, R.string.sem_delete_curve, curve.name))
+                        } else {
+                            while (true) {
+                                val up = awaitPointerEvent(PointerEventPass.Initial)
+                                    .changes.firstOrNull { it.id == down.id }
+                                if (up == null || (!up.pressed && up.previousPressed)) break
                             }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    // Measurements come from the search screen, which also owns
-                    // the online database download (as in the original modal).
-                    OutlinedButton(
-                        onClick = { curvesDialog = false; onOpenTuningSearch() },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Text(appString(R.string.add_measurement_file))
+                }
+            }
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(appString(if (held) R.string.compare_held else R.string.compare), style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** The bands, the selected band's values, and the preamp. */
+@Composable
+private fun EqInspector(editor: EditorModel, dac: Dac?, wide: Boolean, modifier: Modifier) {
+    val settings = AppStores.settingsOrNull()
+    val maxBands = dac?.numBands ?: 10
+    val enabled = editor.bands.indices.filter { editor.bands[it].enabled }
+    val selected = editor.selected.coerceIn(0, editor.bands.lastIndex)
+    val band = editor.bands[selected]
+    val canAdd = enabled.size < editor.bands.size || editor.bands.size < maxBands
+
+    Inspector(wide, modifier.then(if (wide) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
+        Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp)) {
+            Row(Modifier.height(TOUCH_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
+                Heading(appString(R.string.filter_bands))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "${enabled.size}/${maxOf(maxBands, editor.bands.size)}",
+                    style = MaterialTheme.typography.bodySmall.tabular,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.weight(1f))
+                if (enabled.isNotEmpty() && canAdd) {
+                    AppIconButton("plus", appString(R.string.sem_add_band), { editor.addNextBand(maxBands, dac?.frequency) })
+                }
+            }
+        }
+        if (enabled.isEmpty()) {
+            EmptyState("sliders-horizontal", appString(R.string.bands_empty)) {
+                SecondaryButton(onClick = { editor.addNextBand(maxBands, dac?.frequency) }) {
+                    IconLabel("plus", appString(R.string.add_band))
+                }
+            }
+        } else if (wide) {
+            Column(Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp)) {
+                enabled.forEach { index ->
+                    BandListRow(index, editor.bands[index], index == selected) { editor.select(index) }
+                }
+            }
+        } else {
+            BandChips(editor.bands, enabled, selected, editor::select)
+        }
+
+        if (band.enabled) {
+            InspectorDivider()
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Row(Modifier.height(TOUCH_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(LocalGlacierColors.current.band(selected), CircleShape))
+                    Spacer(Modifier.width(8.dp))
+                    Heading(appString(R.string.band_number, selected + 1), Modifier.weight(1f))
+                    AppIconButton(
+                        "trash", appString(R.string.remove_band), { editor.disableBand(selected) },
+                        Modifier.offset(x = 12.dp),
+                    )
+                }
+                val types = filterTypesFor(dac)
+                Row(Modifier.height(TOUCH_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
+                    ParameterLabel(appString(R.string.filter))
+                    SelectField(
+                        label = appString(R.string.sem_filter_type) + ", " + filterTypeLabel(band.type),
+                        options = types.map(::filterTypeLabel),
+                        selectedIndex = types.indexOf(band.type),
+                        onSelect = { editor.editBand(selected, band.copy(type = types[it])) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                BandControls(
+                    band, dac, snapFrequency = settings?.snapIso != false,
+                    onChange = { editor.editBand(selected, it) },
+                    onBeginEdit = editor::beginTransientEdit,
+                    onLiveEdit = { editor.editBandLive(selected, it) },
+                    onEndEdit = editor::endTransientEdit,
+                )
+            }
+        }
+
+        val preamp = dac?.preamp ?: (-160..60)
+        if (preamp.first != preamp.last) {
+            InspectorDivider()
+            PreampRow(editor, preamp, integer = dac?.integerPreamp == true)
+        }
+    }
+}
+
+@Composable
+internal fun InspectorDivider() {
+    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+}
+
+private fun filterTypesFor(dac: Dac?): List<String> {
+    val all = filterTypeLabels.map { it.first }
+    val supported = dac?.filterTypes?.map(::filterTypeCode).orEmpty()
+    return all.filter { it in supported }.ifEmpty { all }
+}
+
+/** All bands with their values, one per line, for windows with room beside the graph. */
+@Composable
+private fun BandListRow(index: Int, band: Band, active: Boolean, onSelect: () -> Unit) {
+    val description = bandDescription(index, band)
+    val color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    val style = MaterialTheme.typography.bodySmall.tabular
+    Row(
+        Modifier.fillMaxWidth().height(38.dp).clip(MaterialTheme.shapes.small)
+            .background(if (active) LocalGlacierColors.current.selected else Color.Transparent)
+            .selectable(active, role = Role.RadioButton, onClick = onSelect)
+            .semantics { contentDescription = description }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("${index + 1}", Modifier.width(24.dp), style = style, fontWeight = FontWeight.SemiBold, color = LocalGlacierColors.current.band(index))
+        Text(filterTypeLabel(band.type), Modifier.weight(1f), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("${band.hz} Hz", Modifier.width(74.dp), style = style, color = color, textAlign = TextAlign.End)
+        Text(signedGain(band) + " dB", Modifier.width(74.dp), style = style, color = color, textAlign = TextAlign.End)
+        Text("Q " + Parameter.Quality.format(band.hundredthsQ), Modifier.width(58.dp), style = style, color = color, textAlign = TextAlign.End)
+    }
+}
+
+private fun signedGain(band: Band): String =
+    (if (band.tenthsDb > 0) "+" else "") + Parameter.Gain.format(band.tenthsDb)
+
+@Composable
+private fun bandDescription(index: Int, band: Band): String =
+    appString(R.string.sem_band_desc, index + 1, band.hz, Parameter.Gain.format(band.tenthsDb))
+
+/** All bands side by side, for windows without room for a list. */
+@Composable
+private fun BandChips(bands: List<Band>, shown: List<Int>, selected: Int, onSelect: (Int) -> Unit) {
+    val state = rememberLazyListState()
+    LaunchedEffect(selected, shown.size) {
+        val position = shown.indexOf(selected)
+        val visible = state.layoutInfo.visibleItemsInfo
+        // The chips at the edges may be cut off, so bring those in too.
+        if (position >= 0 && visible.none { it.index == position && it.offset >= 0 && it.offset + it.size <= state.layoutInfo.viewportEndOffset }) {
+            state.animateScrollToItem(position)
+        }
+    }
+    LazyRow(
+        state = state, contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+    ) {
+        items(shown, key = { it }) { index ->
+            val active = index == selected
+            val description = bandDescription(index, bands[index])
+            Column(
+                Modifier.height(48.dp).widthIn(min = 52.dp).clip(MaterialTheme.shapes.small)
+                    .background(if (active) LocalGlacierColors.current.selected else Color.Transparent)
+                    .selectable(active, role = Role.RadioButton) { onSelect(index) }
+                    .semantics { contentDescription = description }
+                    .padding(horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    "${index + 1}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                    color = LocalGlacierColors.current.band(index),
+                )
+                Text(
+                    shortFrequency(bands[index].hz), style = MaterialTheme.typography.labelMedium.tabular,
+                    color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** The gain before all bands, with the switch that keeps it at the clip-free level. */
+@Composable
+private fun PreampRow(editor: EditorModel, limits: IntRange, integer: Boolean) {
+    val context = LocalContext.current
+    val auto = AppStores.settingsOrNull()?.autoPreamp == true
+    val label = appString(R.string.preamp)
+    fun rounded(tenths: Int): Int =
+        (if (integer) kotlin.math.round(tenths / 10.0).toInt() * 10 else tenths).coerceIn(limits)
+    Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        ParameterRow(
+            Parameter.Gain, editor.preampTenths.coerceIn(limits), limits, label = label, sliderEnabled = !auto,
+            onChange = {}, onDragStart = editor::beginTransientEdit, onDragEnd = editor::endTransientEdit,
+            onDragLive = { editor.editPreampLive(rounded(it)) }, modifier = Modifier.weight(1f),
+            valueDialog = { dismiss ->
+                ValueDialog(Parameter.Gain, editor.preampTenths, limits, dismiss, label, if (integer) 10 else 1) { raw ->
+                    // Typing a preamp takes over from the automatic one.
+                    if (auto) AppStores.settingsOrNull()?.updateAutoPreamp(false)
+                    val applied = rounded(raw)
+                    editor.setPreamp(applied)
+                    if (applied != raw) {
+                        val wholeDb = (applied / 10).toString().replaceFirst("-", "−")
+                        editor.updateMessage(resString(context, R.string.preamp_rounded_whole_db, wholeDb))
                     }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = { importKind = CurveKind.TARGET; importFile() },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Text(appString(R.string.add_target_file))
-                    }
+                    dismiss()
                 }
             },
-            confirmButton = { TextButton(onClick = { curvesDialog = false }) { Text(appString(R.string.close)) } },
         )
+        Spacer(Modifier.width(4.dp))
+        Box(
+            Modifier.height(CONTROL_HEIGHT).widthIn(min = 48.dp).clip(MaterialTheme.shapes.small)
+                .background(if (auto) LocalGlacierColors.current.selected else Color.Transparent)
+                .toggleable(auto, role = Role.Switch) {
+                    AppStores.settingsOrNull()?.updateAutoPreamp(it)
+                    if (it) editor.applyAutoPreamp()
+                }
+                .semantics { contentDescription = resString(context, R.string.sem_auto_preamp) }
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(appString(R.string.auto_preamp), style = MaterialTheme.typography.labelLarge, maxLines = 1) }
+    }
+}
+
+/** Which measurements and targets the graph shows. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CurvesSheet(editor: EditorModel, onDismiss: () -> Unit, onAddMeasurement: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var query by rememberSaveable { mutableStateOf("") }
+    val importTarget = rememberImportLauncher { text, name ->
+        scope.launch(Dispatchers.IO) {
+            val curve = runCatching {
+                val title = name?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "Imported curve"
+                Curve(
+                    uniqueCurveName(title, editor.curves), CurveKind.TARGET,
+                    normalizeCurveAt1k(AppStores.core.parseCurvePoints(text)),
+                )
+            }
+            withContext(Dispatchers.Main) {
+                curve.onSuccess(editor::addCurve)
+                    .onFailure { editor.updateMessage("Could not import curve: ${it.message}") }
+            }
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = LocalGlacierColors.current.popover) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            SearchField(query, { query = it }, appString(R.string.search_curves))
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                val matches = editor.curves.withIndex().filter { it.value.name.contains(query.trim(), ignoreCase = true) }
+                if (matches.isEmpty()) {
+                    Text(
+                        appString(if (query.isBlank()) R.string.curves_empty else R.string.curves_no_match),
+                        Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                for ((kind, title) in listOf(CurveKind.MEASUREMENT to R.string.measurements, CurveKind.TARGET to R.string.targets)) {
+                    val rows = matches.filter { it.value.kind == kind }
+                    if (rows.isEmpty()) continue
+                    Text(
+                        appString(title), Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    rows.forEach { (index, curve) -> CurveRow(editor, index, curve) }
+                }
+            }
+            InspectorDivider()
+            GhostButton(onClick = onAddMeasurement, Modifier.padding(top = 8.dp)) {
+                IconLabel("plus", appString(R.string.sem_add_measurement))
+            }
+            GhostButton(onClick = importTarget, Modifier.padding(bottom = 16.dp)) {
+                IconLabel("upload", appString(R.string.import_target_file))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CurveRow(editor: EditorModel, index: Int, curve: Curve) {
+    val colors = MaterialTheme.colorScheme
+    val dot = if (curve.kind == CurveKind.TARGET) colors.onSurfaceVariant else LocalGlacierColors.current.band(curve.colorIndex)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).height(TOUCH_HEIGHT).clip(MaterialTheme.shapes.small)
+                .toggleable(curve.visible, role = Role.Checkbox) { editor.setCurveVisible(index, it) }
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                Modifier.size(20.dp).background(
+                    if (curve.visible) colors.primaryContainer else LocalGlacierColors.current.field, RoundedCornerShape(5.dp),
+                ),
+                contentAlignment = Alignment.Center,
+            ) { if (curve.visible) AppIcon("check", size = 14.dp, tint = colors.onPrimaryContainer) }
+            Box(Modifier.size(7.dp).background(dot, CircleShape))
+            Text(curve.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (!editor.isBuiltIn(curve)) {
+            AppIconButton("trash", appString(R.string.sem_delete_curve, curve.name), { editor.removeCurve(index) })
+        }
     }
 }
 
@@ -793,7 +601,7 @@ internal fun SaveToDacDialog(
     dac: Dac, verify: Boolean, onDismiss: () -> Unit, onConfirm: (Int) -> Unit,
 ) {
     var slot by remember { mutableStateOf(-1) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text("Overwrite EQ on ${dac.name}?") },
         text = {
@@ -826,34 +634,10 @@ internal fun SaveToDacDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = dac.slots.isEmpty() || slot in dac.slots, onClick = { onConfirm(slot) }) {
+            PrimaryButton(enabled = dac.slots.isEmpty() || slot in dac.slots, onClick = { onConfirm(slot) }) {
                 Text(appString(R.string.save))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(appString(R.string.cancel)) } },
-    )
-}
-
-@Composable
-private fun ImportEqDialog(onDismiss: () -> Unit, onImport: (String) -> Unit) {
-    var text by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(appString(R.string.import_eq)) },
-        text = {
-            Column {
-                Text(appString(R.string.paste_autoeq_style_eq_text_importing_replaces_th))
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = text, onValueChange = { text = it },
-                    label = { Text(appString(R.string.eq_text)) }, minLines = 4, maxLines = 8,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = text.isNotBlank(), onClick = { onImport(text) }) { Text(appString(R.string.import_action)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(appString(R.string.cancel)) } },
+        dismissButton = { SecondaryButton(onClick = onDismiss) { Text(appString(R.string.cancel)) } },
     )
 }

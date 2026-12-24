@@ -85,6 +85,8 @@ tasks.withType<Test>().configureEach {
     dependsOn(hostBridge)
     inputs.files(fileTree("bridge/target/debug") { include("libglacier_android.*") })
     systemProperty("java.library.path", file("bridge/target/debug").absolutePath)
+    // A JVM loads the bridge into one classloader only; Robolectric adds its own.
+    setForkEvery(1)
 }
 
 android {
@@ -133,7 +135,11 @@ android {
         jniLibs.directories.add("build/generated/jniLibs")
         // Target curves are shared with the GPUI app (repo-root data/).
         assets.directories.add("../data")
+        // So are the font and the Phosphor icons.
+        assets.directories.add("../src-gpui/assets")
     }
+    // The desktop's fallback font; Android has its own.
+    androidResources.ignoreAssetsPatterns.add("DejaVuSans.ttf")
     buildFeatures {
         compose = true
         buildConfig = true
@@ -149,8 +155,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel:2.10.0")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.animation:animation")
-    implementation("androidx.compose.material:material-icons-core")
-    implementation("androidx.compose.material:material-icons-extended")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("androidx.compose.ui:ui-test-junit4")

@@ -12,44 +12,30 @@ EQ read/write/verify, device controls, response calculation and AutoEQ.
 
 ## Screens and navigation
 
-Three top-level destinations (EQ, Library, Device) in a floating pill
-navigation bar on phones, switching to a rail on wider windows. Only
-the active destination shows its label; the others are icon-only.
-Settings sits behind the gear in the header. Library holds Profiles
-and Tuning behind a segmented control. Switching destinations
-animates; re-tapping the active destination resets its scroll
-position; system Back returns to EQ.
+The app follows the desktop's design (src-gpui) in its compact layout. The
+five pages are the same: EQ, Tuning, Profiles, Device and Settings, in a tab
+bar on phones and in a sidebar from 840 dp. Side panels on wide windows are
+cards below the page on phones. Re-tapping the current tab scrolls it to the
+top; system Back returns to EQ.
 
-- EQ: a graph-first supporting-pane editor. The response graph (computed by
-  glacier-core, shape/level modes, bypass in its header) stays on top with
-  draggable band points, preamp and band strip; the selected-band inspector
-  below it (beside it on wide windows) edits one parameter at a time
-  (Frequency/Gain/Q) with slider and exact-value dialog, plus
-  type/enable in the inspector header and reset/remove in its menu.
-  Undo/redo, import, export and reset also live in that menu; Save is
-  a FAB above the navigation bar. A quiet restore banner appears when
-  an unfinished draft exists, and curve overlays are managed from the
-  Curves dialog.
-- Library/Tuning: measurement and target pickers (file import), online measurement
-  database download and search (Squig-Rank curves), band count, treble
-  smoothing, optimizer steps, sample rate, generate EQ with glacier-core,
-  review before applying to the editor.
-- Library/Profiles: current-EQ card with save/save-as, library stored on-device
-  with search, import file or paste, rename, delete, export/copy/share,
-  built-in flat profile, load into editor (with discard confirmation),
-  apply temporarily to DAC RAM, save profile directly to DAC.
-- Device: scan/connect/disconnect, simulated TRN Black Pearl for trying
-  read/edit/save without hardware, searchable supported-device catalog
-  (80 models from glacier-core), overview (published specs, EQ limits,
-  USB ids), sound controls per family (Walkplay utility, SNOWSKY Melody
-  presets/banks, FiiO JA11, Cayin RU3, original Dawn Pro), maintenance
-  (reset EQ, reset controls, factory reset).
-- Settings: behavior (auto-read, verify after writing, live apply in RAM,
-  ISO frequency snapping, graph visibility, open-on-attach via a USB
-  device-filter alias), appearance (Material You system theme plus the
-  named themes from the previous app, graph mode), diagnostics (in-app
-  event log with search, level filter, copy/share report), about with
-  project links and APK update note. Settings persist on-device.
+- EQ: response graph (computed by glacier-core) with draggable, numbered
+  bands; band picker, the selected band's filter, frequency, gain and Q, and
+  the preamp. A number opens a dialog to type an exact value. Removing a band
+  switches it off, and adding one switches it back on. A/B plays without EQ
+  while held. Curves lists measurements and targets.
+- Tuning: headphones (file import, or the downloadable Squig-Rank database),
+  target, band count, advanced settings, and Generate EQ with glacier-core.
+- Profiles: the EQ in the editor with a preview, and the stored profiles with
+  search, import, rename, delete, export and writing to the DAC.
+- Device: scan, connect, a simulated TRN Black Pearl, the supported-device
+  catalog, and for a connected DAC its specifications, sound controls and
+  maintenance.
+- Settings: general, appearance, diagnostics (event log) and about.
+
+Design.kt holds the shared controls, named after their counterparts in
+src-gpui/src/ui.rs. Colors come from data/glacier-themes.json; the Inter font
+and the Phosphor icons from src-gpui/assets. Icons only Android needs are in
+src/main/assets/icons.
 
 ## Build and test
 
@@ -94,8 +80,8 @@ page size.
   simulated DAC connect/read/edit/save/verify end-to-end; editor
   undo/redo/add/remove; profile store round-trip; full tab navigation.
 - Manual emulator run (Android 17, Medium Phone AVD): all five tabs,
-  simulated DAC connect and 10-band read, exact-value dialog including
-  invalid-input rejection. No physical phone or DAC was involved.
+  simulated DAC connect, 10-band read and auto-save. No physical phone or DAC
+  was involved.
 
 ## Not verified yet — required before replacing the shipping app
 

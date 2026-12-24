@@ -15,36 +15,28 @@ class EditorTest {
 
     // Exact-value dialog validation is covered by DemoTest (Parameter.parse);
     // opening the dialog loops Robolectric's idle watcher at tall windows.
-    @Test fun editOnlySelectedBandAndSwitchTabs() = with(ui) {
-        if (onAllNodesWithContentDescription("Expand band controls").fetchSemanticsNodes().isNotEmpty()) onNodeWithContentDescription("Expand band controls").performClick()
-        onNodeWithText("Preamp").assertExists()
+    @Test fun editsTheSelectedBandAndOpensEveryPage() = with(ui) {
         onNodeWithContentDescription("Band 2,", substring = true).performClick().assertIsSelected()
-        onAllNodesWithText("Gain")[0].assertExists()
-        onAllNodesWithText("−2.5 dB")[0].assertExists()
+        onNodeWithContentDescription("Gain, −2.5 dB").assertExists()
         onNodeWithContentDescription("Gain slider").assertExists()
         onNodeWithContentDescription("Band 1,", substring = true).performClick().assertIsSelected()
-        onNodeWithText("4.5 dB").assertExists()
+        onNodeWithContentDescription("Gain, 4.5 dB").assertExists()
+        onNodeWithContentDescription("Remove band").performClick()
+        onNodeWithContentDescription("Band 1,", substring = true).assertDoesNotExist()
+        onNodeWithContentDescription("Undo").performClick()
+        onNodeWithContentDescription("Band 1,", substring = true).assertExists()
 
-        onNodeWithText("Library").performClick()
-        onNodeWithText("Profiles").assertExists()
-        onNodeWithText("Unsaved EQ").assertExists()
-        onNodeWithContentDescription("Settings").performClick()
+        onNodeWithText("Profiles").performClick()
+        onNodeWithText("Current editor EQ").assertExists()
+        onNodeWithText("Tuning").performClick()
+        onNodeWithText("Generate EQ").assertIsNotEnabled()
+        onNodeWithText("Settings").performClick()
         onNodeWithText("Read EQ on connection").assertExists()
-        runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
-        onNodeWithText("Profiles").assertExists()
         onNodeWithText("Device").performClick()
-        onNodeWithText("Device details").performClick()
-        onNodeWithText("Specifications").assertExists()
         onNodeWithText("EQ limits").assertExists()
+        onNodeWithText("Maintenance").performClick()
+        onNodeWithText("Factory reset").assertExists()
         runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
-        onNodeWithText("Library").performClick()
-        onNodeWithText("Tune headphones").performClick()
-        onNodeWithText("Tune headphones").assertExists()
-        onNodeWithText("Fit").assertExists()
-        runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
-        onNodeWithText("Profiles").assertExists()
-        onNodeWithText("Equalizer").performClick()
-        if (onAllNodesWithContentDescription("Expand band controls").fetchSemanticsNodes().isNotEmpty()) onNodeWithContentDescription("Expand band controls").performClick()
         onNodeWithText("Preamp").assertExists()
         Unit
     }

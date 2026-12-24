@@ -41,9 +41,25 @@ class EditorModelTest {
         assertTrue(editor.canRedo)
         editor.redo()
         assertEquals(6, editor.bands.size)
-        editor.removeBand(added)
-        assertEquals(5, editor.bands.size)
+        editor.disableBand(added)
         assertFalse(editor.canRedo)
+    }
+
+    @Test fun removedBandsKeepTheirPlaceAndComeBackFirst() {
+        val editor = model()
+        editor.select(1)
+        val band = editor.bands[1]
+        editor.disableBand(1)
+        assertEquals(5, editor.bands.size)
+        assertFalse(editor.bands[1].enabled)
+        assertEquals(0, editor.selected)
+        editor.addNextBand(10, null)
+        assertEquals(band, editor.bands[1])
+        assertEquals(1, editor.selected)
+        editor.addNextBand(10, null)
+        assertEquals(6, editor.bands.size)
+        editor.addNextBand(6, null)
+        assertEquals(6, editor.bands.size)
     }
 
     @Test fun loadReadingBecomesBaseline() {

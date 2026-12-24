@@ -1,9 +1,6 @@
 package com.bukutsu.glaciereq.dev
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -12,126 +9,138 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 @Composable
 internal fun BandControls(
-    band: Band, dac: Dac?, snapFrequency: Boolean = false, onChange: (Band) -> Unit,
-    onBeginEdit: () -> Unit = {}, onLiveEdit: (Band) -> Unit = onChange, onEndEdit: () -> Unit = {},
-    gainOnly: Boolean = false,
+    band: Band, dac: Dac?, snapFrequency: Boolean, onChange: (Band) -> Unit,
+    onBeginEdit: () -> Unit, onLiveEdit: (Band) -> Unit, onEndEdit: () -> Unit,
 ) {
-    val snap: (Int) -> Int = { if (snapFrequency) snapToIso(it) else it }
-    Column {
-        ParameterControl(Parameter.Gain, band.tenthsDb, dac?.gain ?: Parameter.Gain.range,
-            onChange = { onChange(band.copy(tenthsDb = it)) },
-            onDragStart = onBeginEdit,
-            onDragLive = { onLiveEdit(band.copy(tenthsDb = it)) },
-            onDragEnd = onEndEdit)
-        if (!gainOnly) { HorizontalDivider()
-            ParameterControl(Parameter.Frequency, band.hz, dac?.frequency ?: Parameter.Frequency.range, logScale = true,
-            onChange = { onChange(band.copy(hz = it)) },
-            onDragStart = onBeginEdit,
-            onDragLive = { onLiveEdit(band.copy(hz = snap(it).coerceIn(dac?.frequency ?: Parameter.Frequency.range))) },
-            onDragEnd = onEndEdit)
-            HorizontalDivider()
-            ParameterControl(Parameter.Quality, band.hundredthsQ, dac?.quality ?: Parameter.Quality.range, logScale = true,
-            onChange = { onChange(band.copy(hundredthsQ = it)) },
-            onDragStart = onBeginEdit,
-            onDragLive = { onLiveEdit(band.copy(hundredthsQ = it)) },
-            onDragEnd = onEndEdit)
-        }
-
-    }
+    val frequency = dac?.frequency ?: Parameter.Frequency.range
+    ParameterRow(
+        Parameter.Frequency, band.hz, frequency, logScale = true,
+        onChange = { onChange(band.copy(hz = it)) }, onDragStart = onBeginEdit, onDragEnd = onEndEdit,
+        onDragLive = { onLiveEdit(band.copy(hz = (if (snapFrequency) snapToIso(it) else it).coerceIn(frequency))) },
+    )
+    ParameterRow(
+        Parameter.Gain, band.tenthsDb, dac?.gain ?: Parameter.Gain.range,
+        onChange = { onChange(band.copy(tenthsDb = it)) }, onDragStart = onBeginEdit, onDragEnd = onEndEdit,
+        onDragLive = { onLiveEdit(band.copy(tenthsDb = it)) },
+    )
+    ParameterRow(
+        Parameter.Quality, band.hundredthsQ, dac?.quality ?: Parameter.Quality.range, logScale = true,
+        onChange = { onChange(band.copy(hundredthsQ = it)) }, onDragStart = onBeginEdit, onDragEnd = onEndEdit,
+        onDragLive = { onLiveEdit(band.copy(hundredthsQ = it)) },
+    )
 }
 
 @Composable
-internal fun ParameterControl(
-    parameter: Parameter, ticks: Int, limits: IntRange, logScale: Boolean = false, onChange: (Int) -> Unit,
-    onDragStart: () -> Unit = {}, onDragLive: (Int) -> Unit = {}, onDragEnd: () -> Unit = {},
+internal fun ParameterLabel(text: String) {
+    Text(
+        text, Modifier.width(76.dp), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** One line per value: its name, a slider, and the number, which opens a dialog to type it. */
+@Composable
+internal fun ParameterRow(
+    parameter: Parameter, ticks: Int, limits: IntRange, onChange: (Int) -> Unit, onDragStart: () -> Unit,
+    onDragLive: (Int) -> Unit, onDragEnd: () -> Unit, modifier: Modifier = Modifier, logScale: Boolean = false,
+    label: String = appString(parameter.labelRes), sliderEnabled: Boolean = true,
+    valueDialog: @Composable (onDismiss: () -> Unit) -> Unit = { dismiss ->
+        ValueDialog(parameter, ticks, limits, dismiss) { onChange(it); dismiss() }
+    },
 ) {
     val context = LocalContext.current
-    val labelText = appString(parameter.labelRes)
     var editing by rememberSaveable { mutableStateOf(false) }
-    val value = "${parameter.format(ticks)} ${parameter.unit}".trimEnd()
-    fun toFraction(v: Int): Float = if (logScale) {
-        (ln(v.toDouble() / limits.first) / ln(limits.last.toDouble() / limits.first)).toFloat()
+    fun toFraction(value: Int): Float = if (logScale) {
+        (ln(value.toDouble() / limits.first) / ln(limits.last.toDouble() / limits.first)).toFloat()
     } else {
-        (v - limits.first).toFloat() / (limits.last - limits.first)
+        (value - limits.first).toFloat() / (limits.last - limits.first)
     }
-    fun fromFraction(fraction: Float): Int {
-        val clamped = fraction.coerceIn(0f, 1f)
-        return if (logScale) {
-            (limits.first * (limits.last.toDouble() / limits.first).pow(clamped.toDouble())).roundToInt()
-        } else {
-            (limits.first + clamped * (limits.last - limits.first)).roundToInt()
-        }.coerceIn(limits)
-    }
-    var sliderValue by remember(parameter, ticks, limits) { mutableFloatStateOf(toFraction(ticks)) }
+    fun fromFraction(fraction: Float): Int = if (logScale) {
+        (limits.first * (limits.last.toDouble() / limits.first).pow(fraction.toDouble())).roundToInt()
+    } else {
+        (limits.first + fraction * (limits.last - limits.first)).roundToInt()
+    }.coerceIn(limits)
+
+    var position by remember(parameter, ticks, limits) { mutableFloatStateOf(toFraction(ticks)) }
     var dragging by remember { mutableStateOf(false) }
-    val shownTicks = if (dragging) fromFraction(sliderValue) else ticks
-    val shownValue = "${parameter.format(shownTicks)} ${parameter.unit}".trimEnd()
-    Column(Modifier.padding(vertical = 4.dp)) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .clickable(role = Role.Button, onClickLabel = appString(R.string.sem_enter_exact_value)) { editing = true },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(labelText, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Text(shownValue, style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.width(6.dp))
-            Icon(Icons.Filled.Edit, contentDescription = null, Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Slider(
-            value = sliderValue,
-            onValueChange = { if (!dragging) { dragging = true; onDragStart() }; sliderValue = it; onDragLive(fromFraction(it)) },
+    val value = parameter.format(ticks)
+    val described = "$value ${parameter.unit}".trimEnd()
+    Row(modifier.fillMaxWidth().height(TOUCH_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
+        ParameterLabel(label)
+        AppSlider(
+            value = position,
+            onValueChange = {
+                if (!dragging) { dragging = true; onDragStart() }
+                position = it
+                onDragLive(fromFraction(it))
+            },
             onValueChangeFinished = { dragging = false; onDragEnd() },
-            valueRange = 0f..1f,
-            modifier = Modifier.fillMaxWidth().semantics {
-                contentDescription = resString(context, R.string.sem_parameter_slider, labelText)
-                stateDescription = shownValue
+            enabled = sliderEnabled,
+            zeroAt = if (parameter == Parameter.Gain) toFraction(0) else null,
+            modifier = Modifier.weight(1f).semantics {
+                contentDescription = resString(context, R.string.sem_parameter_slider, label)
+                stateDescription = described
             },
         )
-    }
-    if (editing) {
-        ValueDialog(parameter, ticks, limits, onDismiss = { editing = false }) {
-            onChange(it)
-            editing = false
+        Spacer(Modifier.width(12.dp))
+        ValueField(
+            onClick = { editing = true }, label = "$label, $described", modifier = Modifier.width(88.dp),
+            onClickLabel = appString(R.string.sem_enter_exact_value),
+        ) {
+            Text(
+                value, Modifier.weight(1f), textAlign = TextAlign.End, maxLines = 1,
+                style = MaterialTheme.typography.bodySmall.tabular,
+            )
+            if (parameter.unit.isNotEmpty()) {
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    parameter.unit, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
+    if (editing) valueDialog { editing = false }
 }
 
-private fun Double.pow(exponent: Double): Double = java.lang.Math.pow(this, exponent)
-
 @Composable
-private fun ValueDialog(parameter: Parameter, ticks: Int, limits: IntRange, onDismiss: () -> Unit, apply: (Int) -> Unit) {
+internal fun ValueDialog(
+    parameter: Parameter, ticks: Int, limits: IntRange, onDismiss: () -> Unit,
+    label: String = appString(parameter.labelRes), step: Int = 1, apply: (Int) -> Unit,
+) {
     var input by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         val text = parameter.format(ticks)
         mutableStateOf(TextFieldValue(text, TextRange(0, text.length)))
     }
     val parsed = parameter.parse(input.text, limits)
     val focus = remember { FocusRequester() }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text(appString(R.string.sem_edit_parameter, appString(parameter.labelRes).lowercase())) },
+        title = { Text(appString(R.string.sem_edit_parameter, label)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
+                    colors = fieldColors(),
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.focusRequester(focus),
-                    label = { Text(appString(parameter.labelRes)) },
+                    label = { Text(label) },
                     suffix = { Text(parameter.unit) },
                     keyboardOptions = KeyboardOptions(keyboardType =
                         if (parameter.scale == 0) KeyboardType.Number else KeyboardType.Decimal),
@@ -139,12 +148,13 @@ private fun ValueDialog(parameter: Parameter, ticks: Int, limits: IntRange, onDi
                     isError = parsed == null,
                     supportingText = {
                         Text("${parameter.format(limits.first)} to " +
-                            "${parameter.format(limits.last)}, step ${parameter.format(1)}")
+                            "${parameter.format(limits.last)}, step ${parameter.format(step)}")
                     },
                 )
-                if (parameter == Parameter.Gain) {
-                    TextButton(onClick = {
-                        val text = if (input.text.startsWith("-")) input.text.drop(1) else "-${input.text}"
+                if (limits.first < 0) {
+                    GhostButton(onClick = {
+                        val unsigned = input.text.trimStart('-', '−')
+                        val text = if (unsigned.length < input.text.length) unsigned else "−$unsigned"
                         input = TextFieldValue(text, TextRange(text.length))
                     }) { Text(appString(R.string.change_sign)) }
                 }
@@ -152,8 +162,8 @@ private fun ValueDialog(parameter: Parameter, ticks: Int, limits: IntRange, onDi
             LaunchedEffect(focus) { focus.requestFocus() }
         },
         confirmButton = {
-            TextButton(enabled = parsed != null, onClick = { parsed?.let(apply) }) { Text(appString(R.string.apply)) }
+            PrimaryButton(enabled = parsed != null, onClick = { parsed?.let(apply) }) { Text(appString(R.string.apply)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(appString(R.string.cancel)) } },
+        dismissButton = { SecondaryButton(onClick = onDismiss) { Text(appString(R.string.cancel)) } },
     )
 }
