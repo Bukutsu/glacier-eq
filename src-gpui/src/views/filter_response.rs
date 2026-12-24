@@ -9,9 +9,8 @@ use std::rc::Rc;
 use glacier_core::device::DacFilterMode;
 use glacier_core::eq::dac_filter;
 use gpui_kit::assets::IconName as AssetIcon;
-use gpui_kit::base::Selectable as _;
 use gpui_kit::component::{
-    ActiveTheme, Icon, Sizable as _, StyledExt as _,
+    Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants},
     h_flex, v_flex,
 };
@@ -19,6 +18,7 @@ use gpui_kit::*;
 
 use crate::design::{self, TYPE_LABEL, TYPE_SMALL};
 use crate::i18n::{t, tr};
+use crate::ui::{self, Choice};
 
 #[derive(Default)]
 pub struct FilterResponse {
@@ -44,7 +44,7 @@ impl FilterResponse {
         let summary = Button::new("filter-response-toggle")
             .ghost()
             .w_full()
-            .h(px(44.))
+            .h(px(design::CONTROL))
             .px(px(16.))
             .rounded(px(0.))
             .accessibility_label(title.clone())
@@ -76,80 +76,31 @@ impl FilterResponse {
                         .text_color(muted),
                     ),
             );
-        let mut section = v_flex()
-            .w_full()
-            .flex_col()
-            .border_b_1()
-            .border_color(design::border_subtle())
-            .child(summary);
+        let mut section = v_flex().w_full().flex_col().child(summary);
         if !open {
             return section;
         }
         let show_freq = self.frequency;
         let is_time = !show_freq;
         let mode_name = t(meta.name_key);
-        let impulse_label = t("device:dacFilterVisual.impulse");
-        let rolloff_label = t("device:dacFilterVisual.rollOff");
-        let domain_group_label = t("device:dacFilterVisual.graphDomain");
-        let impulse_aria = t("device:dacFilterVisual.impulseTime");
-        let rolloff_aria = t("device:dacFilterVisual.rollOffFrequency");
-        let impulse_title = t("device:dacFilterVisual.impulseResponseOverTime");
-        let rolloff_title = t("device:dacFilterVisual.rollOffAcrossFrequency");
-        let time_button = Button::new("filter-domain-time")
-            .ghost()
-            .selected(is_time)
-            .h(px(32.))
-            .min_w(px(80.))
-            .px(px(12.))
-            .rounded(px(4.))
-            .accessibility_label(impulse_aria)
-            .tooltip(impulse_title)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.frequency = false;
-                this.hover = None;
-                cx.notify();
-            }))
-            .child(
-                div()
-                    .text_size(px(TYPE_LABEL))
-                    .font_weight(FontWeight(500.))
-                    .text_color(if is_time { foreground } else { muted })
-                    .child(impulse_label),
-            );
-        let freq_button = Button::new("filter-domain-freq")
-            .ghost()
-            .selected(show_freq)
-            .h(px(32.))
-            .min_w(px(80.))
-            .px(px(12.))
-            .rounded(px(4.))
-            .accessibility_label(rolloff_aria)
-            .tooltip(rolloff_title)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.frequency = true;
-                this.hover = None;
-                cx.notify();
-            }))
-            .child(
-                div()
-                    .text_size(px(TYPE_LABEL))
-                    .font_weight(FontWeight(500.))
-                    .text_color(if show_freq { foreground } else { muted })
-                    .child(rolloff_label),
-            );
-        let domain_toggle = h_flex()
-            .id("filter-domain-group")
-            .role(Role::Group)
-            .aria_label(domain_group_label)
-            .items_center()
-            .gap(px(2.))
-            .p(px(3.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(design::border())
-            .bg(design::accent())
-            .child(time_button)
-            .child(freq_button);
+        let view = cx.entity();
+        let domain_toggle = ui::segmented(
+            "filter-domain-group",
+            vec![
+                Choice::new(t("device:dacFilterVisual.impulse"), false),
+                Choice::new(t("device:dacFilterVisual.rollOff"), true),
+            ],
+            Some(show_freq),
+            false,
+            move |frequency, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.frequency = frequency;
+                    this.hover = None;
+                    cx.notify();
+                });
+            },
+        )
+        .aria_label(t("device:dacFilterVisual.graphDomain"));
 
         const HEIGHT: f32 = 136.0;
         const PAD_LEFT: f32 = 40.0;
@@ -193,7 +144,6 @@ impl FilterResponse {
         });
         let paint_curve = curve.clone();
         let hover = self.hover;
-        let mono_font = cx.theme().mono_font_family.clone();
         let chart_bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let chart_bounds_paint = chart_bounds.clone();
         let chart_bounds_move = chart_bounds.clone();
@@ -229,7 +179,7 @@ impl FilterResponse {
                     &dac_filter::FREQ_X_TICKS
                 };
                 let label_font = Font {
-                    family: mono_font.clone(),
+                    family: design::ui_font_family().into(),
                     weight: FontWeight(500.0),
                     ..Default::default()
                 };
@@ -386,10 +336,6 @@ impl FilterResponse {
             .w_full()
             .h(px(HEIGHT))
             .overflow_hidden()
-            .rounded(px(6.0))
-            .border_1()
-            .border_color(design::border_subtle())
-            .bg(panel_color)
             .child(chart_canvas)
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 let bounds = chart_bounds_move.get();
@@ -418,13 +364,9 @@ impl FilterResponse {
                 .flex()
                 .items_center()
                 .gap(px(6.0))
-                .rounded(px(2.0))
-                .border_1()
-                .border_color(design::border_subtle())
                 .bg(panel_color)
                 .px(px(6.0))
                 .py(px(2.0))
-                .font_family(cx.theme().mono_font_family.clone())
                 .text_size(px(10.0))
                 .text_color(muted)
                 .child(x_text)
@@ -455,15 +397,10 @@ impl FilterResponse {
             .role(Role::Group)
             .aria_label(tr("device:dacFilterVisual.filterMode", &[("mode", mode)]))
             .w_full()
-            .flex_col()
             .gap(px(10.0))
-            .mx(px(16.0))
-            .my(px(12.0))
-            .p(px(10.0))
-            .rounded(px(6.0))
-            .border_1()
-            .border_color(design::border_subtle())
-            .bg(panel_color)
+            .px(px(16.0))
+            .pt(px(4.0))
+            .pb(px(16.0))
             .child(
                 h_flex()
                     .w_full()
@@ -507,11 +444,10 @@ impl FilterResponse {
                             )
                             .child(
                                 div()
-                                    .font_family(cx.theme().mono_font_family.clone())
                                     .text_size(px(10.0))
                                     .font_semibold()
                                     .text_color(design::cyan())
-                                    .child(format!("· {badge}")),
+                                    .child(badge),
                             ),
                     )
                     .child(

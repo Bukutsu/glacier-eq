@@ -19,9 +19,11 @@ use gpui_kit::*;
 
 use super::actions;
 use super::choose_device::ChooseDevice;
+use super::window_frame;
 use crate::design::{self, TYPE_LABEL, TYPE_SMALL, TYPE_TITLE};
 use crate::i18n::{t, tr};
-use crate::models::{Link, Models, PULLED_NAME};
+use crate::models::{Link, Models, PULLED_NAME, Profiles};
+use crate::ui::{self, small};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -43,21 +45,22 @@ pub(super) fn eq_title(models: &Models, cx: &App) -> SharedString {
     }
 }
 
-fn connection_status(models: &Models, cx: &App) -> (Hsla, SharedString) {
+/// Whether the DAC holds the EQ in the editor, with a color for it.
+pub(super) fn connection_status(models: &Models, cx: &App) -> (Hsla, SharedString) {
     let dac = models.dac(cx);
     match dac.link() {
         Link::Reconnecting { .. } => (design::yellow(), t("device:deviceOperations.reconnecting")),
         Link::Connected(connected) => {
             if connected.is_emulated() {
-                (design::yellow(), t("shell:header.simulation"))
+                (design::yellow(), t("device:sidebarDevice.simulation"))
             } else if !connected.has_eq() {
-                (design::muted(), t("shell:header.noHardwareExport"))
+                (design::muted(), t("shell:header.noHardware"))
             } else if let Some(saved) = connected.saved.as_ref() {
                 let document = models.doc(cx);
                 if document.target().fit(saved) == *document.peq() {
-                    (design::green(), t("shell:header.matches"))
+                    (design::green(), t("shell:header.saved"))
                 } else {
-                    (design::yellow(), t("shell:header.unwritten"))
+                    (design::yellow(), t("shell:header.notSaved"))
                 }
             } else {
                 (design::muted(), t("shell:header.unknown"))
@@ -67,14 +70,16 @@ fn connection_status(models: &Models, cx: &App) -> (Hsla, SharedString) {
     }
 }
 
-fn profile_status(models: &Models, cx: &App) -> SharedString {
+/// What the user could lose, or None when the EQ is stored or untouched.
+fn unsaved_status(models: &Models, cx: &App) -> Option<SharedString> {
     let document = models.doc(cx);
-    if !models.profiles.read(cx).is_stored(document.name()) {
-        t("shell:header.profileUnsaved")
-    } else if document.is_dirty() {
-        t("shell:header.profileModified")
+    let stored = models.profiles.read(cx).is_stored(document.name());
+    if stored && document.is_dirty() {
+        Some(t("library:profilesView.unsavedChanges"))
+    } else if !stored && (document.is_dirty() || !Profiles::is_reserved(document.name())) {
+        Some(t("library:profilesView.notSaved"))
     } else {
-        t("shell:header.profileSaved")
+        None
     }
 }
 
@@ -148,37 +153,36 @@ impl HeaderView {
         }
     }
 
-    fn render_progress(&self, cx: &App) -> AnyElement {
-        let Some(step) = self.models.dac(cx).progress() else {
-            return div().into_any_element();
-        };
+    fn render_progress(&self, cx: &App) -> Option<impl IntoElement> {
+        let step = self.models.dac(cx).progress()?;
         let (label, fraction) = match step {
             Some(step) => (progress_label(step), Some(step.fraction())),
             None => (t("shell:header.operationProgress"), None),
         };
-        div()
-            .id("header-progress")
-            .test_support()
-            .absolute()
-            .bottom(px(0.))
-            .left(px(0.))
-            .w_full()
-            .h(px(2.))
-            .child(
-                ProgressBar::new("header-progress-inner")
-                    .with_size(gpui_kit::component::Size::Size(px(2.)))
-                    .value(fraction.map_or(0.0, |fraction| fraction * 100.0))
-                    .loading(fraction.is_none())
-                    .color(design::primary())
-                    .accessibility_label(label),
-            )
-            .into_any_element()
+        Some(
+            div()
+                .id("header-progress")
+                .test_support()
+                .absolute()
+                .bottom(px(0.))
+                .left(px(0.))
+                .w_full()
+                .h(px(2.))
+                .child(
+                    ProgressBar::new("header-progress-inner")
+                        .with_size(gpui_kit::component::Size::Size(px(2.)))
+                        .value(fraction.map_or(0.0, |fraction| fraction * 100.0))
+                        .loading(fraction.is_none())
+                        .color(design::primary())
+                        .accessibility_label(label),
+                ),
+        )
     }
 
-    fn render_draft_chip(&self, cx: &Context<Self>) -> AnyElement {
+    fn render_draft_chip(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
         let recovery = self.models.editor.read(cx).recovery();
         if !recovery.is_pending() {
-            return div().into_any_element();
+            return None;
         }
         let invalid = matches!(recovery, DraftRecovery::Invalid);
         let warning = design::warning_foreground();
@@ -201,10 +205,8 @@ impl HeaderView {
             .ghost()
             .h(px(22.))
             .px(px(8.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(warning.opacity(0.3))
-            .bg(warning.opacity(0.08))
+            .rounded(px(design::RADIUS))
+            .bg(warning.opacity(0.12))
             .flex_none()
             .accessibility_label(label)
             .tooltip(title)
@@ -247,314 +249,230 @@ impl HeaderView {
         let weak_restore = weak.clone();
         let weak_discard = weak.clone();
         let focus_handle = self.draft_focus.clone();
-        Popover::new("draft-recovery")
-            .open(self.draft_open)
-            .on_open_change(move |open, _, cx| {
-                let _ = weak_open.update(cx, |this, cx| {
-                    this.draft_open = *open;
-                    cx.notify();
-                });
-            })
-            .track_focus(&focus_handle)
-            .offset(px(8.))
-            .trigger(chip)
-            .content(move |_, _, _| {
-                let mut buttons = h_flex().items_center().gap(px(8.)).mt(px(12.));
-                if !invalid {
-                    let weak_restore = weak_restore.clone();
+        Some(
+            Popover::new("draft-recovery")
+                .open(self.draft_open)
+                .on_open_change(move |open, _, cx| {
+                    let _ = weak_open.update(cx, |this, cx| {
+                        this.draft_open = *open;
+                        cx.notify();
+                    });
+                })
+                .track_focus(&focus_handle)
+                .offset(px(8.))
+                .trigger(chip)
+                .content(move |_, _, _| {
+                    let mut buttons = h_flex().items_center().gap(px(8.)).mt(px(12.));
+                    if !invalid {
+                        let weak_restore = weak_restore.clone();
+                        buttons = buttons.child(
+                            ui::button("draft-restore", t("editor:draft.restore"))
+                                .secondary()
+                                .on_click(move |_, _, cx| {
+                                    let _ = weak_restore.update(cx, |this, cx| {
+                                        this.draft_open = false;
+                                        this.models
+                                            .editor
+                                            .update(cx, |editor, cx| editor.restore_draft(cx));
+                                    });
+                                }),
+                        );
+                    }
+                    let weak_discard = weak_discard.clone();
                     buttons = buttons.child(
-                        Button::new("draft-restore")
-                            .secondary()
-                            .h(px(36.))
-                            .px(px(12.))
-                            .rounded(px(6.))
-                            .accessibility_label(t("editor:draft.restore"))
+                        ui::button("draft-discard", t("editor:draft.discard"))
+                            .ghost()
                             .on_click(move |_, _, cx| {
-                                let _ = weak_restore.update(cx, |this, cx| {
+                                let _ = weak_discard.update(cx, |this, cx| {
                                     this.draft_open = false;
                                     this.models
                                         .editor
-                                        .update(cx, |editor, cx| editor.restore_draft(cx));
+                                        .update(cx, |editor, cx| editor.discard_draft(cx));
                                 });
-                            })
-                            .child(t("editor:draft.restore")),
+                            }),
                     );
-                }
-                let weak_discard = weak_discard.clone();
-                buttons = buttons.child(
-                    Button::new("draft-discard")
-                        .ghost()
-                        .h(px(36.))
-                        .px(px(12.))
-                        .rounded(px(6.))
-                        .accessibility_label(t("editor:draft.discard"))
-                        .on_click(move |_, _, cx| {
-                            let _ = weak_discard.update(cx, |this, cx| {
-                                this.draft_open = false;
-                                this.models
-                                    .editor
-                                    .update(cx, |editor, cx| editor.discard_draft(cx));
-                            });
-                        })
-                        .child(t("editor:draft.discard")),
-                );
-                v_flex()
-                    .w(px(276.))
-                    .track_focus(&focus_handle)
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_semibold()
-                            .text_color(design::popover_foreground())
-                            .child(panel_title.clone()),
-                    )
-                    .child(
-                        div()
-                            .mt(px(8.))
-                            .text_size(px(TYPE_SMALL))
-                            .line_height(relative(1.5))
-                            .text_color(design::muted())
-                            .child(panel_description.clone()),
-                    )
-                    .child(buttons)
-            })
-            .into_any_element()
+                    v_flex()
+                        .w(px(276.))
+                        .track_focus(&focus_handle)
+                        .child(
+                            div()
+                                .text_size(px(TYPE_LABEL))
+                                .font_semibold()
+                                .text_color(design::popover_foreground())
+                                .child(panel_title.clone()),
+                        )
+                        .child(
+                            div()
+                                .mt(px(8.))
+                                .text_size(px(TYPE_SMALL))
+                                .line_height(relative(1.5))
+                                .text_color(design::muted())
+                                .child(panel_description.clone()),
+                        )
+                        .child(buttons)
+                }),
+        )
+    }
+}
+
+impl HeaderView {
+    /// Undo, redo, export and the DAC actions, for the pages about an EQ.
+    fn render_toolbar(&self, tiny: bool, cx: &Context<Self>) -> Div {
+        let dac = self.models.dac(cx);
+        let busy = dac.is_busy();
+        let locked = self.models.editor.read(cx).is_locked();
+        let document = self.models.doc(cx);
+        let icon_button = |id: &'static str, key: &str, icon: AssetIcon, enabled: bool| {
+            ui::disable_if(
+                ui::icon_button(id, icon, t(key)).size(px(design::CONTROL)),
+                !enabled || busy || locked,
+            )
+        };
+        let history = h_flex()
+            .id("edit-history")
+            .role(Role::Group)
+            .aria_label(t("shell:header.editHistory"))
+            .items_center()
+            .child(
+                icon_button(
+                    "undo",
+                    "shell:actions.undo",
+                    AssetIcon::Undo2,
+                    document.can_undo(),
+                )
+                .on_click(cx.listener(|this, _, _, cx| actions::undo(&this.models, cx))),
+            )
+            .child(
+                icon_button(
+                    "redo",
+                    "shell:actions.redo",
+                    AssetIcon::Redo2,
+                    document.can_redo(),
+                )
+                .on_click(cx.listener(|this, _, _, cx| actions::redo(&this.models, cx))),
+            );
+        let export = icon_button("export", "shell:header.export", AssetIcon::Share, true).on_click(
+            cx.listener(|this, _, window, cx| actions::export_eq(&this.models, window, cx)),
+        );
+        let toolbar = h_flex()
+            .flex_none()
+            .items_center()
+            .child(history)
+            .child(export);
+        let Some(connected) = dac.connected() else {
+            return toolbar.child(
+                action(
+                    "connect-dac",
+                    AssetIcon::Link,
+                    t("shell:actions.connect"),
+                    tiny,
+                )
+                .primary()
+                .ml(px(8.))
+                .disabled(busy)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    ChooseDevice::open(&this.models, window, cx);
+                })),
+            );
+        };
+        if !connected.has_eq() {
+            return toolbar;
+        }
+        let read = action(
+            "device-read",
+            AssetIcon::Download,
+            t("shell:header.read"),
+            tiny,
+        )
+        .secondary()
+        .ml(px(8.))
+        .disabled(busy || locked)
+        .on_click(cx.listener(|this, _, window, cx| {
+            actions::read_from_dac(&this.models, window, cx);
+        }));
+        let write = (!dac.saves_automatically(cx)).then(|| {
+            action(
+                "device-write",
+                AssetIcon::Save,
+                t("shell:header.write"),
+                tiny,
+            )
+            .primary()
+            .ml(px(8.))
+            .disabled(busy || locked)
+            .on_click(cx.listener(|this, _, window, cx| {
+                actions::write_to_dac(&this.models, window, cx);
+            }))
+        });
+        toolbar.child(read).children(write)
+    }
+}
+
+/// A toolbar button that keeps only its icon where the title needs the room.
+fn action(id: &'static str, icon: AssetIcon, label: SharedString, tiny: bool) -> Button {
+    if tiny {
+        ui::icon_button(id, icon, label)
+            .size(px(design::CONTROL))
+            .text_color(design::text())
+    } else {
+        ui::labeled_button(id, icon, label)
     }
 }
 
 impl Render for HeaderView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let models = self.models.clone();
-        let dac = self.models.dac(cx);
-        let connected = dac.connected();
-        let busy = dac.is_busy();
-        let locked = self.models.editor.read(cx).is_locked();
-        let document = self.models.doc(cx);
-        let foreground = design::text();
-        let muted = design::muted();
-        let (status_color, status_text) = connection_status(&models, cx);
-        let can_undo = document.can_undo() && !busy && !locked;
-        let can_redo = document.can_redo() && !busy && !locked;
-        let icon_button =
-            |id: &'static str, label: SharedString, icon: AssetIcon, enabled: bool| {
-                Button::new(id)
-                    .ghost()
-                    .disabled(!enabled)
-                    .h(px(36.))
-                    .w(px(36.))
-                    .p(px(0.))
-                    .rounded(px(6.))
-                    .accessibility_label(label.clone())
-                    .tooltip(label)
-                    .child(Icon::new(icon).with_size(px(18.)).text_color(if enabled {
-                        foreground.opacity(0.78)
-                    } else {
-                        muted.opacity(0.45)
-                    }))
-            };
-        let mut toolbar = h_flex()
-            .items_center()
-            .gap(px(8.))
-            .child(
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let cx = &*cx;
+        let about_eq = matches!(self.tab, Tab::Eq | Tab::Tuning | Tab::Profiles);
+        // The sidebar shows the DAC's status; small windows have no sidebar.
+        let width = window.viewport_size().width;
+        let compact = super::is_compact(width);
+        let tiny = width < px(480.);
+        let status = if compact && about_eq {
+            let (color, text) = connection_status(&self.models, cx);
+            Some(
                 h_flex()
-                    .id("edit-history")
-                    .role(Role::Group)
-                    .aria_label(t("shell:header.editHistory"))
-                    .items_center()
-                    .gap(px(4.))
-                    .child(
-                        icon_button("undo", t("shell:actions.undo"), AssetIcon::Undo2, can_undo)
-                            .on_click(
-                                cx.listener(|this, _, _, cx| actions::undo(&this.models, cx)),
-                            ),
-                    )
-                    .child(
-                        icon_button("redo", t("shell:actions.redo"), AssetIcon::Redo2, can_redo)
-                            .on_click(
-                                cx.listener(|this, _, _, cx| actions::redo(&this.models, cx)),
-                            ),
-                    ),
-            )
-            .child(
-                icon_button(
-                    "export",
-                    t("shell:header.export"),
-                    AssetIcon::Download,
-                    !busy && !locked,
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    actions::export_eq(&this.models, window, cx);
-                })),
-            );
-        // The Device page owns connecting and disconnecting.
-        if self.tab == Tab::Device {
-        } else if let Some(connected) = connected {
-            if connected.has_eq() {
-                toolbar = toolbar.child(
-                    Button::new("device-read")
-                        .secondary()
-                        .h(px(36.))
-                        .px(px(12.))
-                        .rounded(px(6.))
-                        .disabled(busy || locked)
-                        .accessibility_label(t("shell:header.read"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            actions::read_from_dac(&this.models, window, cx);
-                        }))
-                        .child(t("shell:header.read")),
-                );
-                if !dac.saves_automatically(cx) {
-                    toolbar = toolbar.child(
-                        Button::new("device-write")
-                            .primary()
-                            .h(px(36.))
-                            .px(px(12.))
-                            .rounded(px(6.))
-                            .disabled(busy || locked)
-                            .accessibility_label(t("shell:header.write"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                actions::write_to_dac(&this.models, window, cx);
-                            }))
-                            .child(t("shell:header.write")),
-                    );
-                }
-            }
-            toolbar = toolbar.child(
-                Button::new("disconnect-dac")
-                    .ghost()
-                    .disabled(busy)
-                    .h(px(36.))
-                    .px(px(12.))
-                    .rounded(px(6.))
-                    .accessibility_label(t("shell:actions.disconnect"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.models.dac.update(cx, |dac, cx| dac.disconnect(cx));
-                    }))
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                Icon::new(AssetIcon::Unlink)
-                                    .with_size(px(16.))
-                                    .text_color(foreground),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_LABEL))
-                                    .font_medium()
-                                    .child(t("shell:actions.disconnect")),
-                            ),
-                    ),
-            );
-        } else {
-            toolbar = toolbar.child(
-                Button::new("connect-dac")
-                    .primary()
-                    .disabled(busy)
-                    .h(px(36.))
-                    .px(px(12.))
-                    .rounded(px(6.))
-                    .accessibility_label(t("shell:actions.connect"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        ChooseDevice::open(&this.models, window, cx);
-                    }))
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(Icon::new(AssetIcon::Link).with_size(px(16.)))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_LABEL))
-                                    .font_medium()
-                                    .child(t("shell:actions.connect")),
-                            ),
-                    ),
-            );
-        }
-        let is_reconnecting = matches!(dac.link(), Link::Reconnecting { .. });
-        let is_connected = connected.is_some();
-        let status_row = h_flex()
-            .items_center()
-            .gap(px(8.))
-            .child(
-                h_flex()
-                    .min_w(px(0.))
+                    .flex_none()
                     .items_center()
                     .gap(px(6.))
-                    .child(
-                        Icon::new(if is_reconnecting {
-                            AssetIcon::RotateCw
-                        } else if is_connected {
-                            AssetIcon::Link
-                        } else {
-                            AssetIcon::Unlink
-                        })
-                        .with_size(px(13.))
-                        .flex_none()
-                        .text_color(status_color),
-                    )
-                    .child(
-                        div()
-                            .min_w(px(0.))
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_size(px(TYPE_SMALL))
-                            .line_height(relative(1.4))
-                            .text_color(status_color)
-                            .child(status_text),
-                    ),
+                    .child(div().size(px(6.)).rounded_full().bg(color))
+                    .children((!tiny).then(|| small(text, design::muted()))),
             )
+        } else if self.tab == Tab::Eq {
+            unsaved_status(&self.models, cx).map(|text| small(text, design::muted()).flex_none())
+        } else {
+            None
+        };
+        let title = window_frame::drag_area("header-title")
+            .h_full()
+            .min_w(px(0.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
             .child(
-                h_flex()
+                div()
                     .min_w(px(0.))
-                    .items_center()
-                    .gap(px(8.))
-                    .child(div().text_size(px(TYPE_SMALL)).text_color(muted).child("·"))
-                    .child(
-                        div()
-                            .min_w(px(0.))
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_size(px(TYPE_SMALL))
-                            .line_height(relative(1.4))
-                            .text_color(muted)
-                            .child(profile_status(&models, cx)),
-                    ),
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(px(TYPE_TITLE))
+                    .font_medium()
+                    .text_color(design::text())
+                    .child(self.page_title(cx)),
             )
-            .child(self.render_draft_chip(cx));
-        v_flex()
+            .children(status);
+        h_flex()
             .relative()
             .w_full()
+            .h(px(52.))
             .flex_none()
-            .child(
-                h_flex()
-                    .w_full()
-                    .h(px(76.))
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(16.))
-                    .pb(px(16.))
-                    .border_b_1()
-                    .border_color(design::border())
-                    .child(
-                        v_flex()
-                            .min_w(px(0.))
-                            .gap(px(6.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_TITLE))
-                                    .font_semibold()
-                                    .line_height(relative(1.25))
-                                    .text_color(foreground)
-                                    .child(self.page_title(cx)),
-                            )
-                            .child(status_row),
-                    )
-                    .child(toolbar),
-            )
-            .child(self.render_progress(cx))
+            .items_center()
+            .gap(px(10.))
+            .pl(px(20.))
+            .pr(px(12.))
+            .child(title)
+            .children(self.render_draft_chip(cx))
+            .child(window_frame::drag_area("header-drag").h_full().flex_1())
+            .children(about_eq.then(|| self.render_toolbar(tiny, cx)))
+            .children(window_frame::controls())
+            .children(self.render_progress(cx))
     }
 }

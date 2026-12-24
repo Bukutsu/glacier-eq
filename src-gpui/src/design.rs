@@ -8,19 +8,24 @@
 //! read from it so switching the theme updates both GPUI Kit controls and our
 //! own elements.
 
-use std::sync::{LazyLock, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
 
 use gpui_kit::component::scroll::{Scrollable, ScrollableElement as _};
 use gpui_kit::*;
 
 use crate::palette::{self, Palette};
 
-// Typography scale (base.css).
-pub const TYPE_TITLE: f32 = 22.0;
-pub const TYPE_BODY: f32 = 16.0;
+// Typography scale.
+pub const TYPE_TITLE: f32 = 15.0;
+pub const TYPE_BODY: f32 = 14.0;
 pub const TYPE_LABEL: f32 = 13.0;
 pub const TYPE_SMALL: f32 = 12.0;
 pub const TYPE_CAPTION: f32 = 11.0;
+
+/// Height of buttons, inputs and dropdowns.
+pub const CONTROL: f32 = 32.0;
+pub const RADIUS: f32 = 8.0;
+pub const CARD_RADIUS: f32 = 12.0;
 
 static ACTIVE_PALETTE: LazyLock<RwLock<Palette>> = LazyLock::new(|| {
     RwLock::new(
@@ -74,8 +79,9 @@ pub fn text() -> Hsla {
     foreground()
 }
 
+/// A surface raised from the background just enough to need no border.
 pub fn card() -> Hsla {
-    color_rgba(palette().card)
+    background().blend(foreground().opacity(0.04))
 }
 
 pub fn popover() -> Hsla {
@@ -94,10 +100,6 @@ pub fn accent() -> Hsla {
     color_rgba(palette().accent)
 }
 
-pub fn accent_foreground() -> Hsla {
-    color_rgba(palette().accent_foreground)
-}
-
 pub fn primary() -> Hsla {
     color_rgba(palette().primary)
 }
@@ -114,10 +116,6 @@ pub fn border() -> Hsla {
     color_rgba(palette().line_soft)
 }
 
-pub fn border_medium() -> Hsla {
-    color_rgba(palette().line_medium)
-}
-
 pub fn border_subtle() -> Hsla {
     color_rgba(palette().line_subtle)
 }
@@ -126,16 +124,13 @@ pub fn input_border() -> Hsla {
     color_rgba(palette().input)
 }
 
+/// The fill of inputs and dropdowns. Translucent, so it suits any surface.
 pub fn field() -> Hsla {
-    color_rgba(palette().field_background)
+    foreground().opacity(0.07)
 }
 
 pub fn sidebar() -> Hsla {
     color_rgba(palette().sidebar)
-}
-
-pub fn destructive() -> Hsla {
-    color_rgba(palette().destructive)
 }
 
 pub fn destructive_foreground() -> Hsla {
@@ -148,10 +143,6 @@ pub fn warning_foreground() -> Hsla {
 
 pub fn on_accent() -> Hsla {
     color_rgba(palette().on_accent)
-}
-
-pub fn blue() -> Hsla {
-    color_rgba(palette().blue)
 }
 
 pub fn cyan() -> Hsla {
@@ -198,20 +189,22 @@ pub fn error() -> Hsla {
     destructive_foreground()
 }
 
-/// Match the original CSS font stack's first installed option per platform.
 pub fn ui_font_family() -> &'static str {
-    #[cfg(target_os = "macos")]
-    {
-        ".SystemUIFont"
+    "Inter Variable"
+}
+
+/// The fill of the chosen option on a field-colored track.
+pub fn chosen_segment() -> Hsla {
+    if background().l > 0.5 {
+        background()
+    } else {
+        foreground().opacity(0.14)
     }
-    #[cfg(target_os = "windows")]
-    {
-        "Segoe UI"
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        "Noto Sans"
-    }
+}
+
+/// Digits of equal width, so that changing numbers stay in place.
+pub fn tabular() -> FontFeatures {
+    FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
 }
 
 pub fn mono_font_family() -> &'static str {

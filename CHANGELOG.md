@@ -2,13 +2,25 @@
 
 ## [Unreleased]
 
+### Added
+
+- Make your own color theme: choose **Custom** under Settings > Appearance on desktop and web, or in the Android theme list. Set the accent, background and text colors, or start from one of four palettes. Thanks to @Javi-Quevedo.
+- On a DAC that uses whole-decibel preamp steps, the app tells you when it rounds the value you typed.
+- Android shows a short message when a DAC connects or disconnects.
+
 ### Changed
 
+- The desktop and web apps have a new design. The EQ page shows every band in a list beside a larger graph, with the selected band's controls below it. Tuning and Profiles use the same side panel, and **Generate EQ** always stays in view.
+- New default color themes: Glacier and Glacier (light). If you already chose a theme, it stays selected. **Auto** now switches between the two.
+- Explanations moved into tooltips, next to the setting they describe.
+- To disconnect a DAC, open the **Device** page.
+- In a number field, the up and down keys change the value one step. They replace the plus and minus buttons.
 - The desktop sidebar no longer shows the Glacier EQ logo and name above the navigation, for a calmer look.
 
 ### Fixed
 
 - The Device page re-reads a Walkplay DAC's settings when you open it, and no longer shows default settings for a DAC it hasn't read.
+- The microphone sidetone control shows its name again.
 
 ## [0.21.0] - 2026-12-20
 

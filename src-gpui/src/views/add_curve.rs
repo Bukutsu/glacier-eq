@@ -18,7 +18,7 @@ use gpui_kit::component::{
     Icon, Sizable as _, Size, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants},
     h_flex,
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
     progress::Progress,
     select::SelectEvent,
     v_flex,
@@ -26,7 +26,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::design::{self, TYPE_BODY, TYPE_LABEL};
+use crate::design::{self, TYPE_LABEL};
 use crate::i18n::{t, tr};
 use crate::models::{CurveKind, Curves, ImportError, Models, Online};
 use crate::traces_persist::validate_import_points;
@@ -357,7 +357,7 @@ impl AddCurve {
                     .px(px(10.))
                     .py(px(8.))
                     .border_b_1()
-                    .border_color(design::border_subtle())
+                    .border_color(design::border())
             });
             let rows = self
                 .results
@@ -371,10 +371,8 @@ impl AddCurve {
             .h(px(240.))
             .flex_none()
             .overflow_hidden()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(design::border_subtle())
-            .bg(design::bg_dark())
+            .rounded(px(design::CARD_RADIUS))
+            .bg(design::card())
             .child(list)
     }
 
@@ -421,7 +419,7 @@ impl AddCurve {
             .py(px(8.))
             .min_h(px(60.))
             .border_b_1()
-            .border_color(design::border_subtle())
+            .border_color(design::border())
             .child(
                 v_flex()
                     .flex_1()
@@ -438,73 +436,35 @@ impl AddCurve {
                     .child(meta),
             )
             .child(
-                Button::new(("trace-add", index))
+                ui::button(("trace-add", index), t(button))
                     .secondary()
+                    .h(px(28.))
                     .disabled(added)
-                    .h(px(36.))
-                    .px(px(10.))
-                    .rounded(px(6.))
                     .accessibility_label(tr(label, &[("name", &name)]))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.add_online(&device, window, cx);
-                    }))
-                    .child(t(button)),
+                    })),
             )
     }
 
     fn render_search(&self, cx: &Context<Self>) -> Div {
-        let label = |text| {
-            div()
-                .text_size(px(TYPE_LABEL))
-                .font_medium()
-                .text_color(design::text())
-                .child(text)
-        };
         let owner = t("library:addTraceModal.measurementOwner");
-        let field = h_flex()
-            .w_full()
-            .h(px(36.))
-            .px(px(14.))
-            .items_center()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(design::input_border())
-            .bg(design::field())
-            .child(
-                Input::new(&self.search)
-                    .aria_label(t("library:addTraceModal.headphoneOrBrand"))
-                    .disabled(!self.ready)
-                    .appearance(false)
-                    .bordered(false)
-                    .focus_bordered(false)
-                    .flex_1()
-                    .min_w(px(0.))
-                    .h_full()
-                    .p(px(0.))
-                    .text_size(px(TYPE_BODY))
-                    .text_color(design::text()),
-            );
-        let card = v_flex()
-            .w_full()
-            .gap(px(8.))
-            .p(px(14.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(design::border_subtle())
-            .bg(design::popover())
-            .child(label(t("library:addTraceModal.headphoneOrBrand")))
-            .child(field);
+        let search = ui::search_field(&self.search, t("library:addTraceModal.headphoneOrBrand"));
+        let card = v_flex().w_full().gap(px(8.));
         match self.models.online.read(cx) {
             Online::Ready(_) => card
                 .child(
-                    v_flex()
+                    h_flex()
                         .w_full()
-                        .mt(px(2.))
-                        .gap(px(6.))
-                        .child(label(owner.clone()))
-                        .child(ui::select(&self.owner, owner, false)),
+                        .gap(px(8.))
+                        .child(search.flex_1().min_w(px(0.)))
+                        .child(div().w(px(180.)).flex_none().child(ui::select(
+                            &self.owner,
+                            owner,
+                            false,
+                        ))),
                 )
-                .child(small(self.render_status(cx), design::muted()).min_h(px(28.)))
+                .child(small(self.render_status(cx), design::muted()))
                 .child(self.render_results(cx)),
             Online::Cached | Online::Reading { .. } => card.child(small(
                 t("library:addTraceModal.loadingIndex"),
@@ -536,18 +496,13 @@ impl AddCurve {
                 ))
                 .child(
                     h_flex().child(
-                        Button::new("trace-download-database")
+                        ui::labeled_button("trace-download-database", AssetIcon::Download, label)
                             .secondary()
-                            .h(px(36.))
-                            .px(px(12.))
-                            .rounded(px(6.))
-                            .accessibility_label(label.clone())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.models
                                     .online
                                     .update(cx, |online, cx| online.download(cx));
-                            }))
-                            .child(label),
+                            })),
                     ),
                 )
             }
@@ -563,36 +518,19 @@ impl AddCurve {
         h_flex()
             .w_full()
             .items_center()
-            .gap(px(16.))
-            .px(px(14.))
-            .py(px(12.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(design::border_subtle())
-            .bg(design::popover())
+            .gap(px(12.))
+            .p(px(12.))
+            .rounded(px(design::CARD_RADIUS))
+            .bg(design::card())
+            .child(ui::info_block(
+                kind,
+                t("library:addTraceModal.csvOrTxt"),
+                false,
+            ))
             .child(
-                Button::new("trace-import-file")
+                ui::labeled_button("trace-import-file", AssetIcon::Upload, label)
                     .secondary()
-                    .h(px(36.))
-                    .px(px(12.))
-                    .rounded(px(6.))
-                    .flex_none()
-                    .accessibility_label(label.clone())
-                    .on_click(cx.listener(|this, _, window, cx| this.import_file(window, cx)))
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(Icon::new(AssetIcon::Upload).with_size(px(16.)))
-                            .child(div().text_size(px(TYPE_LABEL)).font_medium().child(label)),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .child(small(kind, design::text()))
-                    .child(small(t("library:addTraceModal.csvOrTxt"), design::muted())),
+                    .on_click(cx.listener(|this, _, window, cx| this.import_file(window, cx))),
             )
     }
 
@@ -637,9 +575,6 @@ impl AddCurve {
         v_flex()
             .w_full()
             .gap(px(8.))
-            .pt(px(8.))
-            .border_t_1()
-            .border_color(design::border_subtle())
             .child(toggle)
             .when(self.show_cache, |cache| {
                 cache
@@ -649,16 +584,11 @@ impl AddCurve {
                     ))
                     .child(
                         h_flex().child(
-                            Button::new("trace-clear-cache")
-                                .ghost()
-                                .h(px(36.))
-                                .px(px(12.))
-                                .rounded(px(6.))
-                                .accessibility_label(clear.clone())
-                                .on_click(cx.listener(|this, _, window, cx| {
+                            ui::button("trace-clear-cache", clear).secondary().on_click(
+                                cx.listener(|this, _, window, cx| {
                                     this.ask_to_clear_cache(window, cx);
-                                }))
-                                .child(clear),
+                                }),
+                            ),
                         ),
                     )
             })
@@ -668,11 +598,6 @@ impl AddCurve {
 impl Render for AddCurve {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let cx = &*cx;
-        let description = div()
-            .text_size(px(TYPE_LABEL))
-            .line_height(relative(1.5))
-            .text_color(design::muted())
-            .child(t("library:addTraceModal.description"));
         let cache = self
             .database(cx)
             .map(|database| self.render_cache(database, cx));
@@ -682,9 +607,6 @@ impl Render for AddCurve {
                 v_flex()
                     .w_full()
                     .gap(px(16.))
-                    .px(px(20.))
-                    .pb(px(20.))
-                    .child(description)
                     .children(self.error.clone().map(ui::error_box))
                     .child(self.render_search(cx))
                     .child(self.render_file_row(cx))

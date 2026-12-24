@@ -12,7 +12,7 @@ use glacier_core::autoeq::{AutoEqTarget, parse_curve_text};
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::base::Disableable as _;
 use gpui_kit::component::{
-    ActiveTheme, Icon, Sizable as _, StyledExt as _,
+    Icon, Sizable as _,
     button::{Button, ButtonVariants},
     h_flex,
     input::{Input, InputEvent, InputState},
@@ -24,12 +24,14 @@ use gpui_kit::*;
 
 use super::add_curve::{AddCurve, Purpose};
 use super::curves_panel::{self, CurvesPanel};
-use crate::design::{self, TYPE_BODY, TYPE_LABEL, TYPE_SMALL};
+use crate::design::{self, TYPE_LABEL};
 use crate::diagnostics::{Level, record};
 use crate::i18n::{t, tr};
 use crate::models::{CurveKind, Curves, ImportError, Models};
 use crate::traces_persist::validate_import_points;
-use crate::ui::{self, Choice, Choices, Confirm, Notice};
+use crate::ui::{
+    self, Choice, Choices, Confirm, Notice, heading, icon_button, labeled_button, small,
+};
 
 const STEPS: [(usize, &str); 5] = [
     (500, "library:tuningPanel.fastSteps"),
@@ -490,17 +492,15 @@ impl TuningView {
             self.graph_bounds.clone(),
             cx,
         );
-        ui::card()
-            .flex_1()
+        v_flex()
+            .size_full()
             .min_w(px(0.))
             .min_h(px(0.))
-            .h_full()
-            .p(px(16.))
             .gap(px(8.))
             .child(
                 h_flex()
                     .w_full()
-                    .min_h(px(36.))
+                    .min_h(px(design::CONTROL))
                     .items_center()
                     .justify_between()
                     .gap(px(12.))
@@ -509,277 +509,124 @@ impl TuningView {
             )
             .child(div().flex_1().min_h(px(0.)).w_full().child(canvas))
     }
-    fn render_tuning_panel(&self, cx: &Context<Self>, stacked: bool) -> Div {
-        let running = self.running.is_some();
-        let muted = design::muted();
-        let foreground = design::text();
-        let heading = v_flex()
-            .w_full()
-            .flex_col()
-            .gap(px(4.))
-            .child(
-                div()
-                    .text_size(px(TYPE_BODY))
-                    .font_semibold()
-                    .line_height(relative(1.5))
-                    .text_color(foreground)
-                    .child(t("library:tuningPanel.headphoneTuning")),
-            )
-            .child(
-                div()
-                    .text_size(px(TYPE_SMALL))
-                    .line_height(relative(1.5))
-                    .text_color(muted)
-                    .child(t("library:tuningPanel.description")),
-            );
 
-        let add_measurement_label = t("library:tuningPanel.addMeasurement");
-        let measurement_field = v_flex().w_full().flex_col().gap(px(8.)).child(
-            h_flex()
+    fn render_measurement(&self, running: bool, cx: &Context<Self>) -> Div {
+        let label = t("library:tuningPanel.measurement");
+        let add = t("library:tuningPanel.addMeasurement");
+        let open = cx.listener(|this: &mut Self, _: &ClickEvent, window, cx| {
+            AddCurve::open(Purpose::Measurement, &this.models, window, cx);
+        });
+        let measurements = self.models.curves.read(cx).list(CurveKind::Measurement);
+        if measurements.is_empty() {
+            let choose = labeled_button("tuning-add-measurement", AssetIcon::Plus, add)
+                .secondary()
                 .w_full()
-                .items_center()
-                .justify_between()
-                .gap(px(12.))
-                .child(
-                    div()
-                        .text_size(px(TYPE_LABEL))
-                        .font_medium()
-                        .line_height(relative(1.5))
-                        .text_color(foreground)
-                        .child(t("library:tuningPanel.measurement")),
-                )
-                .child(
-                    Button::new("tuning-add-measurement")
-                        .ghost()
-                        .disabled(running)
-                        .min_h(px(28.))
-                        .h(px(28.))
-                        .px(px(8.))
-                        .rounded(px(6.))
-                        .accessibility_label(add_measurement_label.clone())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            AddCurve::open(Purpose::Measurement, &this.models, window, cx);
-                        }))
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap(px(6.))
-                                .child(
-                                    Icon::new(AssetIcon::Plus)
-                                        .with_size(px(14.))
-                                        .text_color(muted),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(TYPE_SMALL))
-                                        .line_height(relative(1.4))
-                                        .text_color(muted)
-                                        .child(add_measurement_label),
-                                ),
-                        ),
-                ),
-        );
-        let measurement_field = if !self
-            .models
-            .curves
-            .read(cx)
-            .list(CurveKind::Measurement)
-            .is_empty()
-        {
-            let aria = t("library:tuningPanel.measurement");
-            measurement_field.child(ui::select(&self.measurement, aria, running))
-        } else {
-            measurement_field.child(
-                div()
-                    .text_size(px(TYPE_SMALL))
-                    .line_height(relative(1.5))
-                    .text_color(muted)
-                    .child(t("library:tuningPanel.measurementHelp")),
-            )
-        };
+                .disabled(running)
+                .tooltip(t("library:tuningPanel.measurementHelp"))
+                .on_click(open);
+            return field(label, None::<Div>, choose);
+        }
+        let add = icon_button("tuning-add-measurement", AssetIcon::Plus, add)
+            .disabled(running)
+            .on_click(open);
+        let select = ui::select(&self.measurement, label.clone(), running);
+        field(label, Some(add), select)
+    }
 
-        let import_target_label = t("library:tuningPanel.importTarget");
-        let target_field = v_flex()
+    fn render_target(&self, running: bool, cx: &Context<Self>) -> Div {
+        let label = t("library:tuningPanel.targetCurve");
+        let import = icon_button(
+            "tuning-import-target",
+            AssetIcon::Upload,
+            t("library:tuningPanel.importTarget"),
+        )
+        .disabled(running)
+        .on_click(cx.listener(|this, _, window, cx| this.import_target(window, cx)));
+        let select = ui::select(&self.target, label.clone(), running);
+        field(label, Some(import), select)
+    }
+
+    fn render_bands(&self, running: bool, cx: &Context<Self>) -> Div {
+        let label = t("library:tuningPanel.filterBands");
+        let max = self.max_bands(cx);
+        let bands = self.inputs.bands;
+        let step = |id: &'static str, key: &str, icon: AssetIcon, to: usize| {
+            ui::disable_if(
+                icon_button(id, icon, tr(key, &[("label", &label)])),
+                running || to < 1 || to > max,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| this.set_bands(to, window, cx)))
+        };
+        let number = Input::new(&self.bands)
+            .disabled(running)
+            .aria_label(label.clone())
+            .appearance(false)
+            .bordered(false)
+            .focus_bordered(false)
+            .flex_1()
+            .min_w(px(0.))
+            .h_full()
+            .p(px(0.))
+            .font_features(design::tabular())
+            .text_size(px(TYPE_LABEL))
+            .text_color(design::text())
+            .text_align(TextAlign::Center);
+        let stepper = h_flex()
+            .w(px(108.))
+            .h(px(design::CONTROL))
+            .flex_none()
+            .items_center()
+            .px(px(2.))
+            .rounded(px(design::RADIUS))
+            .bg(design::field())
+            .child(step(
+                "tuning-bands-minus",
+                "shell:number.decrease",
+                AssetIcon::Minus,
+                bands.saturating_sub(1),
+            ))
+            .child(number)
+            .child(step(
+                "tuning-bands-plus",
+                "shell:number.increase",
+                AssetIcon::Plus,
+                bands + 1,
+            ));
+        let limit = tr(
+            "library:tuningPanel.bandLimit",
+            &[("count", &max.to_string())],
+        );
+        let few = (bands <= 5).then(|| {
+            small(
+                t("library:tuningPanel.limitedBandsWarning"),
+                design::muted(),
+            )
+        });
+        v_flex()
             .w_full()
-            .flex_col()
-            .gap(px(8.))
+            .gap(px(6.))
             .child(
                 h_flex()
                     .w_full()
                     .items_center()
-                    .justify_between()
                     .gap(px(12.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_medium()
-                            .line_height(relative(1.5))
-                            .text_color(foreground)
-                            .child(t("library:tuningPanel.targetCurve")),
-                    )
-                    .child(
-                        Button::new("tuning-import-target")
-                            .ghost()
-                            .disabled(running)
-                            .min_h(px(28.))
-                            .h(px(28.))
-                            .px(px(8.))
-                            .rounded(px(6.))
-                            .accessibility_label(import_target_label.clone())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.import_target(window, cx);
-                            }))
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(
-                                        Icon::new(AssetIcon::Upload)
-                                            .with_size(px(14.))
-                                            .text_color(muted),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(TYPE_SMALL))
-                                            .line_height(relative(1.4))
-                                            .text_color(muted)
-                                            .child(import_target_label),
-                                    ),
-                            ),
-                    ),
+                    .child(ui::info_block(label.clone(), limit, false))
+                    .child(stepper),
             )
-            .child(ui::select(
-                &self.target,
-                t("library:tuningPanel.targetCurve"),
-                running,
-            ));
+            .children(few)
+    }
 
-        let bands_label = t("library:tuningPanel.filterBands");
-        let max_bands = self.max_bands(cx).to_string();
-        let band_limit = tr("library:tuningPanel.bandLimit", &[("count", &max_bands)]);
-        let bands_heading = h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap(px(12.))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .gap(px(0.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL))
-                            .font_medium()
-                            .line_height(relative(1.5))
-                            .text_color(foreground)
-                            .child(bands_label.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(TYPE_SMALL))
-                            .line_height(relative(1.5))
-                            .text_color(muted)
-                            .child(band_limit),
-                    ),
-            );
-        let step_minus_disabled = self.inputs.bands <= 1 || running;
-        let step_plus_disabled = self.inputs.bands >= self.max_bands(cx) || running;
-        let stepper = h_flex()
-            .h(px(36.))
-            .w(px(112.))
-            .flex_none()
-            .items_center()
-            .p(px(2.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(design::input_border())
-            .bg(design::field())
-            .overflow_hidden()
-            .child(
-                Button::new("tuning-bands-minus")
-                    .ghost()
-                    .disabled(step_minus_disabled)
-                    .h(px(30.))
-                    .w(px(30.))
-                    .min_w(px(30.))
-                    .p(px(0.))
-                    .rounded(px(0.))
-                    .accessibility_label(tr("shell:number.decrease", &[("label", &bands_label)]))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.set_bands(this.inputs.bands.saturating_sub(1), window, cx);
-                    }))
-                    .child(
-                        Icon::new(AssetIcon::Minus)
-                            .with_size(px(16.))
-                            .text_color(muted)
-                            .opacity(if step_minus_disabled { 0.35 } else { 1.0 }),
-                    ),
-            )
-            .child(
-                Input::new(&self.bands)
-                    .disabled(running)
-                    .aria_label(bands_label.clone())
-                    .appearance(false)
-                    .bordered(false)
-                    .focus_bordered(false)
-                    .flex_1()
-                    .min_w(px(0.))
-                    .h_full()
-                    .px(px(4.))
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_size(px(TYPE_LABEL))
-                    .text_color(foreground)
-                    .text_align(TextAlign::Center),
-            )
-            .child(
-                Button::new("tuning-bands-plus")
-                    .ghost()
-                    .disabled(step_plus_disabled)
-                    .h(px(30.))
-                    .w(px(30.))
-                    .min_w(px(30.))
-                    .p(px(0.))
-                    .rounded(px(0.))
-                    .accessibility_label(tr("shell:number.increase", &[("label", &bands_label)]))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.set_bands(this.inputs.bands + 1, window, cx);
-                    }))
-                    .child(
-                        Icon::new(AssetIcon::Plus)
-                            .with_size(px(16.))
-                            .text_color(muted)
-                            .opacity(if step_plus_disabled { 0.35 } else { 1.0 }),
-                    ),
-            );
-        let bands_section = v_flex()
-            .w_full()
-            .flex_col()
-            .gap(px(8.))
-            .child(bands_heading.child(stepper));
-        let mut bands_section = bands_section;
-        if self.inputs.bands <= 5 {
-            bands_section = bands_section.child(
-                div()
-                    .text_size(px(TYPE_SMALL))
-                    .line_height(relative(1.5))
-                    .text_color(muted)
-                    .child(t("library:tuningPanel.limitedBandsWarning")),
-            );
-        }
-
-        let advanced_label = t("library:tuningPanel.advancedSettings");
-        // Negative margin + inner padding: the hover fill gets breathing
-        // room around the label while the text stays aligned with the rows
-        // below it.
-        let advanced_button = Button::new("tuning-advanced-toggle")
+    fn render_advanced(&self, running: bool, cx: &Context<Self>) -> Div {
+        let label = t("library:tuningPanel.advancedSettings");
+        // Negative margin and inner padding: the hover fill gets room around
+        // the label while the text stays aligned with the rows around it.
+        let toggle = Button::new("tuning-advanced-toggle")
             .ghost()
             .mx(px(-8.))
-            .min_h(px(34.))
-            .h(px(34.))
+            .h(px(design::CONTROL))
             .px(px(8.))
-            .rounded(px(6.))
-            .accessibility_label(advanced_label.clone())
+            .rounded(px(design::RADIUS))
+            .accessibility_label(label.clone())
             .on_click(cx.listener(|this, _, _, cx| {
                 this.show_advanced = !this.show_advanced;
                 cx.notify();
@@ -789,229 +636,137 @@ impl TuningView {
                     .w_full()
                     .items_center()
                     .justify_between()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .text_size(px(TYPE_SMALL))
-                            .line_height(relative(1.4))
-                            .text_color(muted)
-                            .child(advanced_label),
-                    )
+                    .child(heading(label).text_color(design::muted()))
                     .child(
                         Icon::new(if self.show_advanced {
                             AssetIcon::ChevronUp
                         } else {
                             AssetIcon::ChevronDown
                         })
-                        .with_size(px(16.))
-                        .text_color(muted),
+                        .with_size(px(14.))
+                        .text_color(design::muted()),
                     ),
             );
-        let mut advanced = v_flex()
-            .w_full()
-            .flex_col()
-            .gap(px(8.))
-            .child(advanced_button);
-        if self.show_advanced {
-            let smooth_label = t("library:tuningPanel.trebleSmoothing");
-            let steps_label = t("library:tuningPanel.optimizerSteps");
-            let fs_label = t("library:tuningPanel.sampleRate");
-            advanced = advanced.child(
-                v_flex()
-                    .w_full()
-                    .flex_col()
-                    .gap(px(16.))
-                    .pt(px(12.))
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .flex_col()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_LABEL))
-                                    .font_medium()
-                                    .line_height(relative(1.5))
-                                    .text_color(foreground)
-                                    .child(smooth_label.clone()),
-                            )
-                            .child(ui::select(&self.smoothing, smooth_label, running)),
-                    )
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .flex_col()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_LABEL))
-                                    .font_medium()
-                                    .line_height(relative(1.5))
-                                    .text_color(foreground)
-                                    .child(steps_label.clone()),
-                            )
-                            .child(ui::select(&self.steps, steps_label, running))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_SMALL))
-                                    .line_height(relative(1.5))
-                                    .text_color(muted)
-                                    .child(t("library:tuningPanel.stepsHelp")),
-                            ),
-                    )
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .flex_col()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_LABEL))
-                                    .font_medium()
-                                    .line_height(relative(1.5))
-                                    .text_color(foreground)
-                                    .child(fs_label.clone()),
-                            )
-                            .child(ui::select(&self.sample_rate, fs_label, running))
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_SMALL))
-                                    .line_height(relative(1.5))
-                                    .text_color(muted)
-                                    .child(t("library:tuningPanel.sampleRateHelp")),
-                            ),
-                    ),
-            );
+        let section = v_flex().w_full().gap(px(12.)).child(toggle);
+        if !self.show_advanced {
+            return section;
         }
-
-        let can_generate =
-            self.chosen_measurement(cx).is_some() && self.chosen_target(cx).is_some() && !running;
-        let generate_label = if running {
-            t("library:autoEq.generatingEQ")
-        } else {
-            t("library:tuningPanel.generateEQ")
-        };
-        let destination = if self.chosen_measurement(cx).is_none() {
-            t("library:tuningPanel.needsMeasurement")
-        } else if self.chosen_target(cx).is_none() {
-            t("library:tuningPanel.needsTarget")
-        } else {
-            t("library:tuningPanel.destinationHelp")
-        };
-        let generate = v_flex()
-            .w_full()
-            .flex_col()
-            .gap(px(8.))
-            .child(
-                Button::new("tuning-generate")
-                    .primary()
-                    .disabled(!can_generate)
-                    .w_full()
-                    .h(px(36.))
-                    .rounded(px(6.))
-                    .accessibility_label(generate_label.clone())
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.request_generate(window, cx);
-                    }))
-                    .child(generate_label),
-            )
-            .child(
-                div()
-                    .text_size(px(TYPE_SMALL))
-                    .line_height(relative(1.5))
-                    .text_color(muted)
-                    .child(destination),
-            );
-
-        let mut content = v_flex()
-            .w_full()
-            .flex_col()
-            .p(px(16.))
-            .gap(px(16.))
-            .child(heading)
-            .child(measurement_field)
-            .child(target_field)
-            .child(div().w_full().h(px(1.)).bg(design::border()))
-            .child(bands_section)
-            .child(advanced)
-            .child(generate);
-        if let Some(error) = &self.error {
-            content = content.child(
-                div()
-                    .w_full()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(design::destructive_foreground().opacity(0.4))
-                    .px(px(12.))
-                    .py(px(10.))
-                    .text_size(px(TYPE_SMALL))
-                    .line_height(relative(1.5))
-                    .text_color(design::destructive_foreground())
-                    .child(error.clone()),
-            );
-        }
-        if !self.warnings.is_empty() {
-            let mut warnings_box = v_flex()
-                .w_full()
-                .flex_col()
-                .gap(px(4.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(design::border_subtle())
-                .p(px(12.))
-                .child(
-                    div()
-                        .text_size(px(TYPE_SMALL))
-                        .font_medium()
-                        .text_color(design::text())
-                        .child(t("library:tuningPanel.reviewBeforeApplying")),
-                );
-            for warning in &self.warnings {
-                warnings_box = warnings_box.child(
-                    div()
-                        .text_size(px(TYPE_SMALL))
-                        .line_height(relative(1.5))
-                        .text_color(muted)
-                        .child(format!("• {warning}")),
-                );
-            }
-            content = content.child(warnings_box);
-        }
-        if stacked {
-            // The stacked page scroller owns scrolling; the card just clips
-            // its rounded corners to the content.
-            v_flex()
-                .w_full()
-                .flex_none()
-                .overflow_hidden()
-                .rounded(px(10.))
-                .border_1()
-                .border_color(design::border())
-                .bg(design::card())
-                .child(content)
-        } else {
-            // Bounded card: the panel owns its own scroll region so a tall
-            // panel (e.g. Advanced open) scrolls inside the card instead of
-            // overflowing the window.
-            v_flex()
-                .w(px(340.))
-                .h_full()
-                .min_h(px(0.))
-                .flex_none()
-                .flex_col()
-                .overflow_hidden()
-                .rounded(px(10.))
-                .border_1()
-                .border_color(design::border())
-                .bg(design::card())
-                .child(
-                    design::v_scroll("tuning-panel-scroll")
-                        .flex_1()
-                        .min_h(px(0.))
-                        .child(content),
-                )
-        }
+        let explained = |key: &str, help: &str| (t(key), Some(ui::help(t(help))));
+        let smoothing = t("library:tuningPanel.trebleSmoothing");
+        let (steps, steps_help) = explained(
+            "library:tuningPanel.optimizerSteps",
+            "library:tuningPanel.stepsHelp",
+        );
+        let (rate, rate_help) = explained(
+            "library:tuningPanel.sampleRate",
+            "library:tuningPanel.sampleRateHelp",
+        );
+        section
+            .child(field(
+                smoothing.clone(),
+                None::<Div>,
+                ui::select(&self.smoothing, smoothing, running),
+            ))
+            .child(field(
+                steps.clone(),
+                steps_help,
+                ui::select(&self.steps, steps, running),
+            ))
+            .child(field(
+                rate.clone(),
+                rate_help,
+                ui::select(&self.sample_rate, rate, running),
+            ))
     }
+
+    fn render_generate(&self, running: bool, cx: &Context<Self>) -> Button {
+        let label = t(if running {
+            "library:autoEq.generatingEQ"
+        } else {
+            "library:tuningPanel.generateEQ"
+        });
+        let (ready, explanation) = if self.chosen_measurement(cx).is_none() {
+            (false, "library:tuningPanel.needsMeasurement")
+        } else if self.chosen_target(cx).is_none() {
+            (false, "library:tuningPanel.needsTarget")
+        } else {
+            (true, "library:tuningPanel.destinationHelp")
+        };
+        ui::button("tuning-generate", label)
+            .primary()
+            .w_full()
+            .disabled(running || !ready)
+            .tooltip(t(explanation))
+            .on_click(cx.listener(|this, _, window, cx| this.request_generate(window, cx)))
+    }
+
+    fn render_warnings(&self) -> Option<Div> {
+        if self.warnings.is_empty() {
+            return None;
+        }
+        Some(
+            ui::card()
+                .p(px(12.))
+                .gap(px(4.))
+                .child(heading(t("library:tuningPanel.reviewBeforeApplying")))
+                .children(
+                    self.warnings
+                        .iter()
+                        .map(|warning| small(warning.clone(), design::muted())),
+                ),
+        )
+    }
+
+    fn render_tuning_panel(&self, stacked: bool, cx: &Context<Self>) -> impl IntoElement {
+        let running = self.running.is_some();
+        let content = v_flex()
+            .w_full()
+            .px(px(16.))
+            .py(px(14.))
+            .gap(px(16.))
+            .child(self.render_measurement(running, cx))
+            .child(self.render_target(running, cx))
+            .child(self.render_bands(running, cx))
+            .child(self.render_advanced(running, cx))
+            .children(self.error.clone().map(ui::error_box))
+            .children(self.render_warnings());
+        // Beside the graph, only the options scroll: the action stays put.
+        let panel = super::inspector("tuning-inspector", stacked);
+        let panel = if stacked {
+            panel.child(content)
+        } else {
+            panel.child(
+                design::v_scroll("tuning-panel-scroll")
+                    .flex_1()
+                    .min_h(px(0.))
+                    .child(content),
+            )
+        };
+        panel.child(
+            div()
+                .w_full()
+                .flex_none()
+                .p(px(16.))
+                .child(self.render_generate(running, cx)),
+        )
+    }
+}
+
+/// A labeled control, with something small at the end of the label.
+fn field(label: SharedString, extra: Option<impl IntoElement>, control: impl IntoElement) -> Div {
+    v_flex()
+        .w_full()
+        .gap(px(6.))
+        .child(
+            h_flex()
+                .w_full()
+                .min_h(px(28.))
+                .items_center()
+                .justify_between()
+                .child(heading(label))
+                .children(extra),
+        )
+        .child(control)
 }
 
 impl Render for TuningView {
@@ -1019,30 +774,39 @@ impl Render for TuningView {
         self.width = window.viewport_size().width;
         let cx = &*cx;
         let show_graph = self.models.settings(cx).show_graph;
-        if self.width >= px(880.) {
+        if !super::is_stacked(self.width) {
             return h_flex()
                 .size_full()
                 .min_h(px(0.))
-                .items_start()
-                .gap(px(16.))
-                .when(show_graph, |view| view.child(self.render_graph(cx)))
-                .child(self.render_tuning_panel(cx, false))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .h_full()
+                        .pl(px(20.))
+                        .pr(px(20.))
+                        .pb(px(12.))
+                        .when(show_graph, |view| view.child(self.render_graph(cx))),
+                )
+                .child(self.render_tuning_panel(false, cx))
                 .into_any_element();
         }
         design::v_scroll("tuning-compact-scroll")
             .size_full()
             .min_h(px(0.))
-            .gap(px(16.))
+            .px(px(16.))
+            .pb(px(16.))
+            .gap(px(12.))
             .when(show_graph, |view| {
                 view.child(
                     div()
                         .w_full()
-                        .h(px(220.))
+                        .h(px(280.))
                         .flex_none()
                         .child(self.render_graph(cx)),
                 )
             })
-            .child(self.render_tuning_panel(cx, true))
+            .child(self.render_tuning_panel(true, cx))
             .into_any_element()
     }
 }

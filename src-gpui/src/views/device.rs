@@ -3,29 +3,18 @@
 
 //! The Device tab: what is connected, its sound controls, and maintenance.
 
-use glacier_app::controls::ControlId;
-use glacier_core::device::{Controls, DacFilterMode};
+use glacier_core::device::Controls;
 use gpui_kit::assets::IconName as AssetIcon;
-use gpui_kit::base::Selectable as _;
-use gpui_kit::component::{
-    Icon, Sizable as _, StyledExt as _,
-    button::{Button, ButtonVariants},
-    h_flex,
-    select::SelectEvent,
-    v_flex,
-};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{StyledExt as _, button::ButtonVariants, h_flex, select::SelectEvent};
 use gpui_kit::*;
 
 use super::actions;
 use super::choose_device::{self, ChooseDevice};
 use super::controls::ControlsView;
-use crate::design::{self, TYPE_BODY, TYPE_LABEL, TYPE_SMALL};
+use crate::design;
 use crate::i18n::{t, tr};
-use crate::models::Models;
-use crate::ui::{
-    self, Choice, Choices, Confirm, Notice, heading, labeled_button, setting_row, small,
-};
+use crate::models::{Connected, Models};
+use crate::ui::{self, Choice, Choices, Confirm, Notice, labeled_button, setting_row, small};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Section {
@@ -44,14 +33,6 @@ impl Section {
             Self::Controls => "shell:sections.controls.label",
             Self::Maintenance => "shell:sections.maintenance.label",
         })
-    }
-
-    fn icon(self) -> AssetIcon {
-        match self {
-            Self::Overview => AssetIcon::Cpu,
-            Self::Controls => AssetIcon::SlidersVertical,
-            Self::Maintenance => AssetIcon::Wrench,
-        }
     }
 }
 
@@ -75,7 +56,6 @@ pub struct DeviceView {
     section: Section,
     controls: Entity<ControlsView>,
     preview: Entity<Choices<String>>,
-    width: Pixels,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -118,7 +98,6 @@ impl DeviceView {
             models,
             section: Section::Overview,
             preview,
-            width: window.viewport_size().width,
             _subscriptions: subscriptions,
         }
     }
@@ -139,10 +118,6 @@ impl DeviceView {
         );
     }
 
-    fn connected(&self, cx: &App) -> bool {
-        self.models.dac(cx).connected().is_some()
-    }
-
     fn select_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.section = section;
         if section == Section::Controls {
@@ -153,249 +128,101 @@ impl DeviceView {
         cx.notify();
     }
 
-    fn render_nav(&self, compact: bool, cx: &Context<Self>) -> Div {
-        let items = Section::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(index, section)| {
-                let active = self.section == section;
-                let color = if active {
-                    design::text()
-                } else {
-                    design::muted()
-                };
-                Button::new(("device-nav", index))
-                    .ghost()
-                    .selected(active)
-                    .h(px(38.))
-                    .px(px(8.))
-                    .when(!compact, |button| button.w_full())
-                    .when(compact, |button| button.flex_1())
-                    .rounded(px(6.))
-                    .accessibility_label(section.label())
-                    .on_click(cx.listener(move |this, _, _, cx| this.select_section(section, cx)))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                Icon::new(section.icon())
-                                    .with_size(px(16.))
-                                    .text_color(color),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_LABEL))
-                                    .font_weight(if active {
-                                        FontWeight(600.)
-                                    } else {
-                                        FontWeight(400.)
-                                    })
-                                    .text_color(color)
-                                    .child(section.label()),
-                            ),
-                    )
-            });
-        if compact {
-            h_flex().w_full().gap(px(4.)).children(items)
-        } else {
-            v_flex().w(px(184.)).flex_none().gap(px(4.)).children(items)
-        }
-    }
-
-    fn render_summary(&self, cx: &Context<Self>) -> Div {
-        let dac = self.models.dac(cx);
-        let connected = dac.connected();
-        let muted = design::muted();
-        let foreground = design::text();
-        let (title, description, badge_color, badge) = match connected {
-            Some(connected) => {
-                let description = if !connected.has_eq() {
-                    t("device:deviceView.noHardwareEq")
-                } else {
-                    let rate = connected.device.profile.caps.dsp_sample_rate;
-                    let khz = if (rate % 1000.0).abs() < 0.5 {
-                        format!("{}", (rate / 1000.0) as i64)
-                    } else {
-                        format!("{:.1}", rate / 1000.0)
-                    };
-                    tr(
-                        "device:deviceView.bandSummary",
-                        &[
-                            (
-                                "count",
-                                &connected.device.profile.caps.num_bands.to_string(),
-                            ),
-                            ("rate", &khz),
-                        ],
-                    )
-                };
-                (
-                    SharedString::from(connected.device.profile.name),
-                    description,
-                    if connected.is_emulated() {
-                        design::yellow()
-                    } else {
-                        design::green()
-                    },
-                    t(if connected.is_emulated() {
-                        "device:deviceView.simulation"
-                    } else {
-                        "device:deviceView.connected"
-                    }),
-                )
-            }
-            None => (
-                t("device:deviceView.offlineEditor"),
-                t("device:deviceView.offlineDescription"),
-                muted,
-                t("device:deviceView.offline"),
-            ),
-        };
-        let summary = connected.and_then(|connected| {
-            let values = &connected.controls.values;
-            let gain = values.get(&ControlId::Gain).copied();
-            let filter = values
-                .get(&ControlId::ReconstructionFilter)
-                .and_then(|index| DacFilterMode::ALL.get(*index as usize).copied());
-            match connected.family() {
-                Some(Controls::Ja11) => Some(t("device:deviceView.microphoneUsbAudioVolume")),
-                Some(Controls::Cayin) => Some(t("device:deviceView.cayinSummary")),
-                Some(Controls::Melody) => Some(t("device:deviceView.eqPresetSummary")),
-                Some(Controls::DawnPro) => Some(t("device:deviceView.volumeGainFilterLed")),
-                Some(Controls::Walkplay) => filter.map(|filter| {
-                    let key = if gain == Some(1) {
-                        "device:deviceView.highGainSummary"
-                    } else {
-                        "device:deviceView.lowGainSummary"
-                    };
-                    tr(key, &[("mode", filter.name())])
-                }),
-                None => None,
-            }
+    /// The connected DAC and the actions on the connection.
+    fn render_summary(&self, connected: &Connected, cx: &Context<Self>) -> Div {
+        let simulated = connected.is_emulated();
+        let badge = simulated.then(|| {
+            ui::badge(
+                t("device:deviceView.simulation"),
+                design::warning_foreground(),
+            )
         });
-        let badge = h_flex()
-            .items_center()
-            .gap(px(6.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(design::input_border())
-            .px(px(8.))
-            .py(px(2.))
-            .text_size(px(TYPE_SMALL))
-            .font_medium()
-            .text_color(muted)
-            .child(div().size(px(6.)).rounded_full().bg(badge_color))
-            .child(badge);
-        let mut actions_row = h_flex().flex_none().items_center().gap(px(8.));
-        if connected.is_some() {
-            actions_row = actions_row
-                .child(
-                    labeled_button(
-                        "device-disconnect",
-                        AssetIcon::Unlink,
-                        t("device:deviceView.disconnect"),
-                    )
-                    .ghost()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.models.dac.update(cx, |dac, cx| dac.disconnect(cx));
-                    })),
-                )
-                .child(
-                    labeled_button(
-                        "device-change",
-                        AssetIcon::ArrowLeftRight,
-                        t("device:deviceView.changeDevice"),
-                    )
-                    .secondary()
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        ChooseDevice::open(&this.models, window, cx);
-                    })),
-                );
-        } else {
-            actions_row = actions_row.child(
-                labeled_button(
-                    "device-connect-dac",
-                    AssetIcon::Link,
-                    t("device:deviceView.connectDac"),
-                )
-                .primary()
-                .on_click(cx.listener(|this, _, window, cx| {
-                    ChooseDevice::open(&this.models, window, cx);
-                })),
-            );
-            if cfg!(debug_assertions) {
-                actions_row = actions_row.child(
-                    ui::button(
-                        "device-connect-simulated",
-                        t("device:deviceView.connectSimulatedDac"),
-                    )
-                    .secondary()
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if let Some(device) = glacier_platform::dac::emulated::devices()
-                            .into_iter()
-                            .next()
-                        {
-                            choose_device::connect(device, &this.models, window, cx);
-                        }
-                    })),
-                );
-            }
-        }
-        ui::card()
+        let disconnect = labeled_button(
+            "device-disconnect",
+            AssetIcon::Unlink,
+            t("device:deviceView.disconnect"),
+        )
+        .ghost()
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.models.dac.update(cx, |dac, cx| dac.disconnect(cx));
+        }));
+        let change = labeled_button(
+            "device-change",
+            AssetIcon::ArrowLeftRight,
+            t("device:deviceView.changeDevice"),
+        )
+        .secondary()
+        .on_click(cx.listener(|this, _, window, cx| {
+            ChooseDevice::open(&this.models, window, cx);
+        }));
+        h_flex()
+            .w_full()
             .flex_wrap()
             .items_center()
-            .justify_between()
-            .gap(px(16.))
-            .p(px(16.))
+            .gap(px(8.))
             .child(
-                v_flex()
+                h_flex()
                     .flex_1()
-                    .min_w(px(0.))
-                    .gap(px(4.))
+                    .min_w(px(160.))
+                    .items_center()
+                    .gap(px(10.))
                     .child(
-                        h_flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .min_w(px(0.))
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .text_size(px(TYPE_BODY))
-                                    .font_semibold()
-                                    .line_height(relative(1.4))
-                                    .text_color(foreground)
-                                    .child(title),
-                            )
-                            .child(badge),
+                        div()
+                            .min_w(px(0.))
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(px(20.))
+                            .font_semibold()
+                            .text_color(design::text())
+                            .child(connected.device.profile.name),
                     )
-                    .child(small(description, muted).max_w(px(360.)))
-                    .children(summary.map(|line| small(line, muted).max_w(px(360.)))),
+                    .children(badge),
             )
-            .child(actions_row)
+            .child(disconnect)
+            .child(change)
     }
 
-    fn render_overview(&self, cx: &Context<Self>) -> Div {
-        let dac = self.models.dac(cx);
-        let connected = dac.connected();
-        let caps = connected
-            .map(|connected| connected.device.profile.caps.clone())
-            .unwrap_or_else(|| self.models.doc(cx).target().caps.clone());
-        let spec = connected.and_then(|connected| connected.device.profile.spec);
+    fn render_offline(&self, cx: &Context<Self>) -> Div {
+        let connect = labeled_button(
+            "device-connect-dac",
+            AssetIcon::Link,
+            t("device:deviceView.connectDac"),
+        )
+        .primary()
+        .on_click(cx.listener(|this, _, window, cx| {
+            ChooseDevice::open(&this.models, window, cx);
+        }));
+        let simulate = cfg!(debug_assertions).then(|| {
+            ui::button(
+                "device-connect-simulated",
+                t("device:deviceView.connectSimulatedDac"),
+            )
+            .ghost()
+            .on_click(cx.listener(|this, _, window, cx| {
+                if let Some(device) = glacier_platform::dac::emulated::devices()
+                    .into_iter()
+                    .next()
+                {
+                    choose_device::connect(device, &this.models, window, cx);
+                }
+            }))
+        });
+        ui::empty_state(AssetIcon::Usb, t("device:sidebarDevice.noDacConnected"))
+            .size_full()
+            .justify_center()
+            .pb(px(52.))
+            .child(connect)
+            .children(simulate)
+    }
+
+    fn render_overview(&self, connected: &Connected) -> Div {
+        let caps = &connected.device.profile.caps;
+        let spec = connected.device.profile.spec;
         let mut rows: Vec<(SharedString, SharedString)> = Vec::new();
-        if connected.is_some()
-            && let Some(spec) = spec
-        {
+        if let Some(spec) = spec {
             rows.push((t("device:deviceView.chip"), spec.chip.into()));
         }
-        if connected.is_some_and(|connected| !connected.has_eq()) {
-            rows.push((
-                t("device:deviceView.hardwareEq"),
-                t("device:deviceView.none"),
-            ));
-        } else {
+        if connected.has_eq() {
             rows.push((
                 t("device:deviceView.dspSampleRate"),
                 format!("{} kHz", (caps.dsp_sample_rate / 1000.0).round() as i64).into(),
@@ -414,10 +241,13 @@ impl DeviceView {
                     ],
                 ),
             ));
+        } else {
+            rows.push((
+                t("device:deviceView.hardwareEq"),
+                t("device:deviceView.none"),
+            ));
         }
-        if connected.is_some()
-            && let Some(spec) = spec
-        {
+        if let Some(spec) = spec {
             rows.push((t("device:deviceView.outputs"), spec.outputs.into()));
             if let Some(power) = spec.max_power {
                 rows.push((t("device:deviceView.outputPower"), power.into()));
@@ -426,150 +256,48 @@ impl DeviceView {
                 rows.push((t("device:deviceView.decoding"), decoding.into()));
             }
         }
-        if let Some(connected) = connected {
-            if let Some(firmware) = &connected.firmware {
-                rows.push((t("device:deviceView.firmware"), firmware.clone().into()));
-            }
-            rows.push((
-                t("device:deviceView.usbManufacturer"),
-                connected.device.manufacturer.clone().into(),
-            ));
-            rows.push((
-                t("device:deviceView.usbProduct"),
-                connected.device.product_string.clone().into(),
-            ));
-            rows.push((
-                t("device:deviceView.usbId"),
-                format!(
-                    "{:04X}:{:04X}",
-                    connected.device.vendor_id, connected.device.product_id
-                )
-                .into(),
-            ));
+        if let Some(firmware) = &connected.firmware {
+            rows.push((t("device:deviceView.firmware"), firmware.clone().into()));
         }
-        let count = rows.len();
-        let list =
-            rows.into_iter()
-                .enumerate()
-                .fold(ui::card(), |list, (index, (label, value))| {
-                    list.child(
-                        h_flex()
-                            .w_full()
-                            .items_baseline()
-                            .gap(px(16.))
-                            .py(px(12.))
-                            .px(px(16.))
-                            .text_size(px(TYPE_LABEL))
-                            .line_height(relative(1.5))
-                            .when(index + 1 < count, |row| {
-                                row.border_b_1().border_color(design::border_medium())
-                            })
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .flex_basis(px(0.))
-                                    .min_w(px(0.))
-                                    .text_color(design::muted())
-                                    .child(label),
-                            )
-                            .child(
-                                div()
-                                    .flex_basis(px(0.))
-                                    .flex_grow(1.5)
-                                    .flex_shrink(1.)
-                                    .min_w(px(0.))
-                                    .text_align(TextAlign::Right)
-                                    .text_color(design::text())
-                                    .child(value),
-                            ),
-                    )
-                });
-        let note = t(if connected.is_some() {
-            "device:deviceView.connectedSpecsNote"
+        let device = &connected.device;
+        rows.push((
+            t("device:deviceView.usbManufacturer"),
+            device.manufacturer.clone().into(),
+        ));
+        rows.push((
+            t("device:deviceView.usbProduct"),
+            device.product_string.clone().into(),
+        ));
+        rows.push((
+            t("device:deviceView.usbId"),
+            format!("{:04X}:{:04X}", device.vendor_id, device.product_id).into(),
+        ));
+        ui::facts(rows)
+    }
+
+    fn render_controls(&self, connected: &Connected) -> AnyElement {
+        if connected.family().is_some() {
+            return self.controls.clone().into_any_element();
+        }
+        let (title, description) = if connected.is_emulated() {
+            (
+                "device:deviceView.simulationMode",
+                "device:deviceView.unsupportedSimulationDescription",
+            )
         } else {
-            "device:deviceView.offlineSpecsNote"
-        });
-        v_flex()
-            .w_full()
-            .child(list)
-            .child(small(note, design::muted()).pt(px(12.)))
-    }
-
-    fn empty_card(
-        icon: AssetIcon,
-        title: SharedString,
-        description: SharedString,
-        action: Option<SharedString>,
-        cx: &Context<Self>,
-    ) -> Div {
-        let mut card = v_flex()
-            .w_full()
-            .items_center()
-            .gap(px(8.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(design::border())
-            .bg(design::card())
-            .p(px(24.))
-            .child(
-                Icon::new(icon)
-                    .with_size(px(40.))
-                    .text_color(design::muted()),
+            (
+                "device:deviceView.controlsUnavailable",
+                "device:deviceView.unsupportedControlsDescription",
             )
-            .child(
-                div()
-                    .text_size(px(TYPE_BODY))
-                    .font_semibold()
-                    .text_color(design::text())
-                    .child(title),
-            )
-            .child(
-                small(description, design::muted())
-                    .max_w(px(360.))
-                    .text_align(TextAlign::Center),
-            );
-        if let Some(label) = action {
-            card = card.child(
-                labeled_button("device-empty-connect", AssetIcon::Link, label)
-                    .primary()
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        ChooseDevice::open(&this.models, window, cx);
-                    })),
-            );
-        }
-        card
-    }
-
-    fn render_controls(&self, cx: &Context<Self>) -> AnyElement {
-        let Some(connected) = self.models.dac(cx).connected() else {
-            return Self::empty_card(
-                AssetIcon::SlidersVertical,
-                t("device:deviceView.deviceNotConnected"),
-                t("device:deviceView.connectForControls"),
-                Some(t("device:deviceView.connectDac")),
-                cx,
-            )
-            .into_any_element();
         };
-        match connected.family() {
-            Some(_) => self.controls.clone().into_any_element(),
-            None if connected.is_emulated() => Self::empty_card(
-                AssetIcon::SlidersVertical,
-                t("device:deviceView.simulationMode"),
-                t("device:deviceView.unsupportedSimulationDescription"),
-                None,
-                cx,
+        ui::empty_state(AssetIcon::SlidersVertical, t(title))
+            .py(px(48.))
+            .child(
+                small(t(description), design::muted())
+                    .max_w(px(360.))
+                    .text_center(),
             )
-            .into_any_element(),
-            None => Self::empty_card(
-                AssetIcon::SlidersVertical,
-                t("device:deviceView.controlsUnavailable"),
-                t("device:deviceView.unsupportedControlsDescription"),
-                None,
-                cx,
-            )
-            .into_any_element(),
-        }
+            .into_any_element()
     }
 
     fn reset_eq(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -655,17 +383,7 @@ impl DeviceView {
         );
     }
 
-    fn render_maintenance(&self, cx: &Context<Self>) -> AnyElement {
-        let Some(connected) = self.models.dac(cx).connected() else {
-            return Self::empty_card(
-                AssetIcon::Wrench,
-                t("device:deviceView.deviceNotConnected"),
-                t("device:deviceView.connectForMaintenance"),
-                Some(t("device:deviceView.connectDac")),
-                cx,
-            )
-            .into_any_element();
-        };
+    fn render_maintenance(&self, connected: &Connected, cx: &Context<Self>) -> AnyElement {
         let has_controls = matches!(
             connected.family(),
             Some(Controls::Walkplay | Controls::Cayin)
@@ -674,7 +392,7 @@ impl DeviceView {
             return small(t("device:deviceView.noMaintenanceActions"), design::muted())
                 .into_any_element();
         }
-        let mut card = ui::card();
+        let mut card = ui::card().px(px(16.));
         if connected.has_eq() {
             let button = ui::button("reset-eq", t("device:deviceView.resetEq"))
                 .secondary()
@@ -726,61 +444,25 @@ impl DeviceView {
             .filter(|c| c.is_emulated())?;
         let name = connected.device.profile.name;
         let status = if connected.has_eq() {
-            let rate = (connected.device.profile.caps.dsp_sample_rate / 1000.0).round() as i64;
+            let caps = &connected.device.profile.caps;
+            let rate = (caps.dsp_sample_rate / 1000.0).round() as i64;
             tr(
                 "device:devProtocolPreview.previewEq",
                 &[
                     ("name", name),
-                    (
-                        "count",
-                        &connected.device.profile.caps.num_bands.to_string(),
-                    ),
+                    ("count", &caps.num_bands.to_string()),
                     ("rate", &rate.to_string()),
                 ],
             )
         } else {
             tr("device:devProtocolPreview.previewNoEq", &[("name", name)])
         };
+        let title = t("device:devProtocolPreview.protocolModelPreview");
+        let select = ui::select(&self.preview, title.clone(), false).w(px(240.));
         Some(
-            v_flex()
-                .w_full()
-                .rounded(px(10.))
-                .border_1()
-                .border_color(design::border_subtle())
-                .bg(design::card())
+            ui::card()
                 .px(px(16.))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(16.))
-                        .py(px(12.))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .gap(px(4.))
-                                .child(heading(t("device:devProtocolPreview.protocolModelPreview")))
-                                .child(small(
-                                    t("device:devProtocolPreview.description"),
-                                    design::muted(),
-                                )),
-                        )
-                        .child(div().w(px(240.)).flex_none().child(ui::select(
-                            &self.preview,
-                            t("device:devProtocolPreview.protocolModelPreview"),
-                            false,
-                        ))),
-                )
-                .child(
-                    div()
-                        .w_full()
-                        .border_t_1()
-                        .border_color(design::border_subtle())
-                        .py(px(12.))
-                        .child(small(status, design::muted())),
-                ),
+                .child(setting_row(title, status, select, true)),
         )
     }
 }
@@ -802,84 +484,36 @@ fn emulated_choices(models: &Models, _cx: &App) -> Vec<Choice<String>> {
 }
 
 impl Render for DeviceView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.width = window.viewport_size().width;
-        let compact = super::is_compact(self.width);
-        let connected = self.connected(cx);
-        let section = if connected {
-            self.section
-        } else {
-            Section::Overview
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let cx = &*cx;
+        let Some(connected) = self.models.dac(cx).connected() else {
+            return self.render_offline(cx).into_any_element();
         };
-        let title = if connected {
-            t(match section {
-                Section::Overview => "device:deviceView.specifications",
-                Section::Controls => "device:deviceView.soundControls",
-                Section::Maintenance => "device:deviceView.resetMaintenance",
-            })
-        } else {
-            t("device:deviceView.offlineSpecifications")
-        };
-        let described = connected
-            && self.models.dac(cx).connected().is_some_and(|connected| {
-                connected.is_emulated()
-                    && matches!(
-                        connected.family(),
-                        Some(Controls::Ja11 | Controls::Melody | Controls::Cayin)
-                    )
-            });
-        let mut content = v_flex().w_full().gap(px(8.)).child(
-            div()
-                .text_size(px(TYPE_BODY))
-                .font_semibold()
-                .line_height(relative(1.4))
-                .text_color(design::text())
-                .child(title),
+        let sections = Section::ALL.map(|section| Choice::new(section.label(), section));
+        let tabs = ui::tabs(
+            "device-nav",
+            sections,
+            self.section,
+            move |section, _, cx| {
+                view.update(cx, |this, cx| this.select_section(section, cx));
+            },
         );
-        if let Some(preview) = self.render_preview(cx) {
-            content = content.child(preview);
-        }
-        if described {
-            content = content.child(small(
-                t("device:deviceView.simulatedControlsDescription"),
-                design::muted(),
-            ));
-        }
-        content = match section {
-            Section::Overview => content.child(self.render_overview(cx)),
-            Section::Controls => content.child(self.render_controls(cx)),
-            Section::Maintenance => content.child(self.render_maintenance(cx)),
+        let content = match self.section {
+            Section::Overview => self.render_overview(connected).into_any_element(),
+            Section::Controls => self.render_controls(connected),
+            Section::Maintenance => self.render_maintenance(connected, cx),
         };
-        let scroll = design::v_scroll("device-content")
-            .flex_1()
-            .min_h(px(0.))
-            .min_w(px(0.))
-            .gap(px(24.))
-            .child(self.render_summary(cx))
-            .child(content);
-        if !connected {
-            return h_flex()
-                .size_full()
-                .min_h(px(0.))
-                .child(scroll)
-                .into_any_element();
-        }
-        if compact {
-            return v_flex()
-                .size_full()
-                .min_h(px(0.))
-                .gap(px(16.))
-                .child(self.render_nav(true, cx))
-                .child(scroll)
-                .into_any_element();
-        }
-        h_flex()
+        design::v_scroll("device-content")
             .size_full()
             .min_h(px(0.))
-            .items_start()
-            .gap(px(32.))
-            .child(self.render_nav(false, cx))
-            .child(scroll)
+            .child(
+                super::reading_column()
+                    .child(self.render_summary(connected, cx))
+                    .child(tabs)
+                    .children(self.render_preview(cx))
+                    .child(content),
+            )
             .into_any_element()
     }
 }

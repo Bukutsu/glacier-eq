@@ -3,10 +3,8 @@
 
 //! GPU-painted EQ response graph and pointer hit testing.
 //!
-//! Mirrors `EqGraph.tsx`'s canvas drawing: pastel plot palette, flat 0.15
-//! curve fill, band curves at 0.22/0.6 alpha, 24 px numbered HTML-style handles
-//! with a 3 px active halo, mono axis labels in the gutters, and no glyph
-//! crossing the plot.
+//! A tinted response curve over faint band curves, with numbered handles and
+//! axis labels kept in the gutters so that no glyph crosses the plot.
 
 use glacier_core::PEQData;
 use gpui_kit::*;
@@ -32,7 +30,6 @@ pub const AXIS_BOTTOM: f32 = 20.0;
 
 #[derive(Clone, Copy)]
 pub struct GraphColors {
-    pub canvas: Hsla,
     pub grid: Hsla,
     pub grid_strong: Hsla,
     pub curve: Hsla,
@@ -46,12 +43,11 @@ pub struct GraphColors {
 impl GraphColors {
     pub fn from_app(_cx: &App) -> Self {
         Self {
-            canvas: design::card(),
             grid: design::canvas_grid(),
             grid_strong: design::canvas_grid_strong(),
             curve: design::plot_curve(),
-            fill: design::plot_curve().opacity(0.15),
-            dot_border: design::card(),
+            fill: design::plot_curve().opacity(0.12),
+            dot_border: design::background(),
             on_accent: design::on_accent(),
             axis_text: design::muted(),
             palette: design::plot_colors(),
@@ -75,7 +71,6 @@ pub struct GraphScene<'a> {
     pub active_band: usize,
     pub show_handles: bool,
     pub colors: GraphColors,
-    pub mono_font: SharedString,
 }
 
 pub fn plot_bounds(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
@@ -145,16 +140,6 @@ pub fn paint_graph(
         return;
     }
 
-    // Canvas background (same as the card panel).
-    window.paint_quad(quad(
-        plot,
-        px(0.0),
-        scene.colors.canvas,
-        px(0.0),
-        transparent_black(),
-        Default::default(),
-    ));
-
     // Grid: log frequency lines, linear dB lines, strong at 1 kHz and 0 dB.
     for freq in GRID_FREQS {
         let x = plot.left() + plot.size.width * freq_to_norm(freq);
@@ -182,9 +167,6 @@ pub fn paint_graph(
             window,
         );
     }
-    // Border rectangle around the plot (strokeRect in EqGraph).
-    paint_border(plot, scene.colors.grid_strong, window);
-
     // Measurement and target traces sit behind the live EQ response.
     for trace in scene.traces {
         if trace.points.len() < 2 {
@@ -213,7 +195,7 @@ pub fn paint_graph(
         );
     }
 
-    // Combined response: fill to the 0 dB line, then a 3 px curve.
+    // Combined response: fill to the 0 dB line, then the curve.
     if scene.curve.len() >= 2 {
         let zero_y = plot.top() + plot.size.height * db_to_norm(0.0);
         let mut area = PathBuilder::fill();
@@ -227,7 +209,7 @@ pub fn paint_graph(
             window.paint_path(path, scene.colors.fill);
         }
     }
-    stroke_curve(scene.curve, plot, px(3.0), scene.colors.curve, window);
+    stroke_curve(scene.curve, plot, px(2.5), scene.colors.curve, window);
 
     // Handles: inactive first, active last so a neighbour never covers it.
     if scene.show_handles {
@@ -240,10 +222,6 @@ pub fn paint_graph(
             .collect();
         enabled.sort_by_key(|&index| index == scene.active_band);
 
-        let mono = Font {
-            family: scene.mono_font.clone(),
-            ..Default::default()
-        };
         for &index in &enabled {
             let filter = &scene.peq.filters[index];
             let active = index == scene.active_band;
@@ -282,8 +260,8 @@ pub fn paint_graph(
 
             let label = (index + 1).to_string();
             let number_font = Font {
-                weight: FontWeight(700.0),
-                ..mono.clone()
+                weight: FontWeight(600.0),
+                ..font(design::ui_font_family())
             };
             let font_size = px(10.0);
             let shaped = shape_label(
@@ -298,12 +276,8 @@ pub fn paint_graph(
         }
     }
 
-    // Axis labels live in the gutters in mono 11 px medium.
-    let mut axis_font = Font {
-        family: scene.mono_font.clone(),
-        ..Default::default()
-    };
-    axis_font.weight = FontWeight(500.0);
+    // Axis labels live in the gutters at 11 px.
+    let axis_font = font(design::ui_font_family());
     let axis_size = px(11.0);
     let axis_line = px(11.0);
     let axis_color = scene.colors.axis_text;
@@ -335,7 +309,13 @@ pub fn paint_graph(
         cx,
     );
 
+    let last_label = plot.right() - px(40.0);
     for (index, freq) in AXIS_FREQS.into_iter().enumerate() {
+        // The last label is right-aligned: leave it room on narrow plots.
+        let crowds_last = graph_point(plot, freq, 0.0).x > last_label;
+        if crowds_last && index + 1 < AXIS_FREQS.len() {
+            continue;
+        }
         let text = if freq >= 1_000.0 {
             format!("{}k", (freq / 1_000.0) as u32)
         } else {
@@ -387,33 +367,6 @@ fn paint_line(origin: Point<Pixels>, line_size: Size<Pixels>, color: Hsla, windo
         transparent_black(),
         Default::default(),
     ));
-}
-
-fn paint_border(plot: Bounds<Pixels>, color: Hsla, window: &mut Window) {
-    paint_line(
-        point(plot.left(), plot.top()),
-        size(plot.size.width, px(1.0)),
-        color,
-        window,
-    );
-    paint_line(
-        point(plot.left(), plot.bottom() - px(1.0)),
-        size(plot.size.width, px(1.0)),
-        color,
-        window,
-    );
-    paint_line(
-        point(plot.left(), plot.top()),
-        size(px(1.0), plot.size.height),
-        color,
-        window,
-    );
-    paint_line(
-        point(plot.right() - px(1.0), plot.top()),
-        size(px(1.0), plot.size.height),
-        color,
-        window,
-    );
 }
 
 fn stroke_dashed_curve(

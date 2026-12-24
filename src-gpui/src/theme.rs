@@ -13,8 +13,8 @@ use crate::design;
 use crate::palette;
 
 pub const THEME_PREFERENCE_AUTO: &str = "auto";
+pub const DEFAULT_THEME: &str = "glacier";
 pub const THEME_PREFERENCE_CUSTOM: &str = "custom";
-pub const DEFAULT_THEME: &str = "tokyo-night";
 
 static ACTIVE_PREFERENCE: LazyLock<RwLock<String>> =
     LazyLock::new(|| RwLock::new(DEFAULT_THEME.to_string()));
@@ -48,8 +48,8 @@ pub fn is_dark_appearance(appearance: WindowAppearance) -> bool {
 
 pub fn resolved_theme_id(preference: &str, appearance: WindowAppearance) -> &'static str {
     match normalize_theme(preference) {
-        THEME_PREFERENCE_AUTO if is_dark_appearance(appearance) => "tokyo-night",
-        THEME_PREFERENCE_AUTO => "tokyo-night-day",
+        THEME_PREFERENCE_AUTO if is_dark_appearance(appearance) => "glacier",
+        THEME_PREFERENCE_AUTO => "glacier-light",
         resolved => resolved,
     }
 }
@@ -70,13 +70,13 @@ pub fn load_theme_registry(cx: &mut App) {
 }
 
 fn apply_typography(theme: &mut Theme) {
-    // Match the original CSS font stack and type scale.
+    // One font, scale and corner size for the kit and our own views.
     theme.font_family = design::ui_font_family().into();
     theme.mono_font_family = design::mono_font_family().into();
     theme.font_size = px(16.);
     theme.mono_font_size = px(13.);
-    theme.radius = px(6.);
-    theme.radius_lg = px(10.);
+    theme.radius = px(design::RADIUS);
+    theme.radius_lg = px(design::CARD_RADIUS);
     theme.shadow = false;
 }
 
