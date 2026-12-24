@@ -492,7 +492,11 @@ impl Dac {
         let message = if emulated {
             t("device:useDeviceSession.disconnected")
         } else if !name.is_empty() {
-            format!("{} — {name}", t("device:useDeviceSession.deviceDisconnected")).into()
+            format!(
+                "{} — {name}",
+                t("device:useDeviceSession.deviceDisconnected")
+            )
+            .into()
         } else {
             t("device:useDeviceSession.deviceDisconnected")
         };

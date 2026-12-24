@@ -155,7 +155,10 @@ fn paint_hue_bar(bounds: Bounds<Pixels>, hue: f64, window: &mut Window) {
             bottom_right: if i == 5 { cap } else { px(0.) },
         };
         window.paint_quad(quad(
-            Bounds::new(point(px(sx), px(bar_y)), size(px(seg_w + overlap), px(bar_h))),
+            Bounds::new(
+                point(px(sx), px(bar_y)),
+                size(px(seg_w + overlap), px(bar_h)),
+            ),
             corners,
             linear_gradient(
                 90.0,
@@ -168,8 +171,8 @@ fn paint_hue_bar(bounds: Bounds<Pixels>, hue: f64, window: &mut Window) {
         ));
     }
     let radius = 7.5;
-    let tx = (x0 + ((hue.rem_euclid(360.0) / 360.0) as f32) * w)
-        .clamp(x0 + radius, x0 + w - radius);
+    let tx =
+        (x0 + ((hue.rem_euclid(360.0) / 360.0) as f32) * w).clamp(x0 + radius, x0 + w - radius);
     let ty = y0 + h / 2.0;
     let thumb_hex = custom_theme::hsv_to_hex(HsvColor {
         hue,
@@ -254,9 +257,13 @@ impl ColorPickerDialog {
             .collect();
         let format_select = ui::choices(format_choices, Some(&ColorFormat::Hex), window, cx);
         let subscriptions = vec![
-            cx.subscribe_in(&value_input, window, |this, _, event: &InputEvent, window, cx| {
-                this.on_value_event(event, window, cx);
-            }),
+            cx.subscribe_in(
+                &value_input,
+                window,
+                |this, _, event: &InputEvent, window, cx| {
+                    this.on_value_event(event, window, cx);
+                },
+            ),
             cx.subscribe_in(&format_select, window, |this, _, event, window, cx| {
                 if let SelectEvent::Confirm(Some(format)) = event {
                     this.format = *format;
@@ -321,7 +328,12 @@ impl ColorPickerDialog {
         }
     }
 
-    fn update_drag(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    fn update_drag(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(kind) = self.dragging else {
             return;
         };
@@ -330,10 +342,10 @@ impl ColorPickerDialog {
                 let bounds = self.plane_bounds.get();
                 let w = bounds.size.width.as_f32().max(1.0);
                 let h = bounds.size.height.as_f32().max(1.0);
-                let s = ((position.x.as_f32() - bounds.origin.x.as_f32()) / w).clamp(0.0, 1.0)
+                let s =
+                    ((position.x.as_f32() - bounds.origin.x.as_f32()) / w).clamp(0.0, 1.0) as f64;
+                let v = (1.0 - (position.y.as_f32() - bounds.origin.y.as_f32()) / h).clamp(0.0, 1.0)
                     as f64;
-                let v = (1.0 - (position.y.as_f32() - bounds.origin.y.as_f32()) / h)
-                    .clamp(0.0, 1.0) as f64;
                 HsvColor {
                     hue: self.draft.hue,
                     saturation: s,
@@ -343,8 +355,8 @@ impl ColorPickerDialog {
             DragKind::Hue => {
                 let bounds = self.hue_bounds.get();
                 let w = bounds.size.width.as_f32().max(1.0);
-                let ratio = ((position.x.as_f32() - bounds.origin.x.as_f32()) / w).clamp(0.0, 1.0)
-                    as f64;
+                let ratio =
+                    ((position.x.as_f32() - bounds.origin.x.as_f32()) / w).clamp(0.0, 1.0) as f64;
                 HsvColor {
                     hue: ratio * 360.0,
                     saturation: self.draft.saturation,
@@ -724,14 +736,13 @@ impl CustomThemeEditor {
         let foreground_input =
             cx.new(|cx| InputState::new(window, cx).default_value(foreground.to_ascii_uppercase()));
 
-        let mut subscriptions = vec![cx.observe_in(
-            &models.settings,
-            window,
-            |this, _, window, cx| {
-                this.sync_inputs(window, cx);
-                cx.notify();
-            },
-        )];
+        let mut subscriptions =
+            vec![
+                cx.observe_in(&models.settings, window, |this, _, window, cx| {
+                    this.sync_inputs(window, cx);
+                    cx.notify();
+                }),
+            ];
         for (role, input) in [
             (ColorRole::Accent, accent_input.clone()),
             (ColorRole::Background, background_input.clone()),
@@ -1036,7 +1047,10 @@ impl Render for CustomThemeEditor {
             };
             let title = t(role_title_key(role));
             let desc = t(role_desc_key(role));
-            let choose_label = tr("settings:customTheme.chooseColor", &[("role", title.as_ref())]);
+            let choose_label = tr(
+                "settings:customTheme.chooseColor",
+                &[("role", title.as_ref())],
+            );
             let invalid = self.role_invalid(role);
             let input_entity = self.role_input(role);
             let models = self.models.clone();
