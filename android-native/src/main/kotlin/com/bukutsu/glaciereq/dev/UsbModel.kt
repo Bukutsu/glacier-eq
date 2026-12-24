@@ -66,6 +66,13 @@ internal class Connection(val dac: Dac, val id: Long) {
     }
 }
 
+internal data class ConnectionNotice(
+    val seq: Long,
+    val connected: Boolean,
+    val name: String,
+    val isError: Boolean = false,
+)
+
 internal class UsbModel @JvmOverloads constructor(
     private val app: Application,
     private val worker: ExecutorService = Executors.newSingleThreadExecutor(),
@@ -80,8 +87,19 @@ internal class UsbModel @JvmOverloads constructor(
         private set
     var notice by mutableStateOf("")
         private set
+    var connectionNotice by mutableStateOf<ConnectionNotice?>(null)
+        private set
+    private var noticeSeq = 0L
     var current by mutableStateOf<Connection?>(null)
         private set
+
+    private fun emitConnectionNotice(connected: Boolean, name: String, isError: Boolean = false) {
+        connectionNotice = ConnectionNotice(++noticeSeq, connected, name, isError)
+    }
+
+    fun consumeConnectionNotice(seq: Long) {
+        if (connectionNotice?.seq == seq) connectionNotice = null
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -165,6 +183,7 @@ internal class UsbModel @JvmOverloads constructor(
                 if (!cleared) {
                     current = session
                     AppStores.log("info", "usb", "Connected simulated ${dac.name}")
+                    emitConnectionNotice(connected = true, name = dac.name)
                 }
             }
             if (AppStores.settingsOrNull()?.autoRead == false) {
@@ -306,13 +325,19 @@ internal class UsbModel @JvmOverloads constructor(
         // are the point, and reading an EQ from it would fail.
         if (!session.dac.hardwareEq) {
             main.post {
-                if (current === session) session.status = "Connected. This device has no hardware EQ."
+                if (current === session) {
+                    session.status = "Connected. This device has no hardware EQ."
+                    emitConnectionNotice(connected = true, name = session.dac.name)
+                }
             }
             return@run
         }
         if (AppStores.settingsOrNull()?.autoRead == false) {
             main.post {
-                if (current === session) session.status = "Connected. Tap Read EQ to load its settings."
+                if (current === session) {
+                    session.status = "Connected. Tap Read EQ to load its settings."
+                    emitConnectionNotice(connected = true, name = session.dac.name)
+                }
             }
             return@run
         }
@@ -329,6 +354,7 @@ internal class UsbModel @JvmOverloads constructor(
                 session.edited = reading.bands
                 session.reading = reading
                 session.status = ""
+                emitConnectionNotice(connected = true, name = session.dac.name)
             }
         }
     }
@@ -454,7 +480,7 @@ internal class UsbModel @JvmOverloads constructor(
         worker.execute {
             try {
                 val command = JSONObject().put("command", "live_apply_eq_state")
-                    .put("peq", JSONObject(bypassed))
+                    .put("peq", JSONObject(bypassed)).put("melody_slot", JSONObject.NULL)
                 core.execute(session.dac, session.port(), command)
             } catch (e: Exception) {
                 AppStores.log("error", "usb", "Compare apply failed: ${e.message}")
@@ -471,7 +497,7 @@ internal class UsbModel @JvmOverloads constructor(
         worker.execute {
             try {
                 val command = JSONObject().put("command", "live_apply_eq_state")
-                    .put("peq", JSONObject(restore))
+                    .put("peq", JSONObject(restore)).put("melody_slot", JSONObject.NULL)
                 core.execute(session.dac, session.port(), command)
             } catch (e: Exception) {
                 AppStores.log("error", "usb", "Compare restore failed: ${e.message}")
@@ -485,6 +511,7 @@ internal class UsbModel @JvmOverloads constructor(
             try {
                 val command = JSONObject().put("command", "live_apply_eq_state")
                     .put("peq", JSONObject(eqJson))
+                    .put("melody_slot", JSONObject.NULL)
                 core.execute(session.dac, session.port(), command)
                 main.post { if (current === session) session.lastRamApplied = applied }
             } catch (e: Exception) {
@@ -520,11 +547,32 @@ internal class UsbModel @JvmOverloads constructor(
         }
     }
 
+    fun dawnControl(
+        session: Connection, command: JSONObject, onOutcome: (JSONObject) -> Unit,
+    ) {
+        if (current !== session || session.cancelled) return
+        if (session.hid == null && session.simIo == null) return
+        worker.execute {
+            try {
+                val outcome = core.dawnCommand(session.dac, session.port(), command)
+                main.post { if (current === session) onOutcome(outcome) }
+            } catch (e: Exception) {
+                controlFailed(session, e)
+            }
+        }
+    }
+
     fun resetEq(session: Connection, slot: Int) {
         if (current !== session || session.writing) return
         session.controlMessage = "Resetting device EQ…"
         val command = JSONObject().put("command", "reset_device_eq")
-        if (slot >= 0) command.put("bank", slot)
+        if (session.dac.controls == "melody") {
+            command.put("melody_slot", slot)
+            command.put("fiio_slot", JSONObject.NULL)
+        } else {
+            command.put("melody_slot", JSONObject.NULL)
+            if (slot >= 0) command.put("fiio_slot", slot) else command.put("fiio_slot", JSONObject.NULL)
+        }
         executeControl(session, command) { outcome ->
             if (outcome == "true" || session.dac.restart) {
                 reconnectAfterRestart(session.dac, "Device EQ reset to flat and read back.")
@@ -538,7 +586,11 @@ internal class UsbModel @JvmOverloads constructor(
     fun resetControls(session: Connection, onDone: () -> Unit) {
         if (current !== session || session.writing) return
         session.controlMessage = "Resetting device controls…"
-        val command = JSONObject().put("command", "reset_device_controls")
+        val command = if (session.dac.controls == "cayin") {
+            JSONObject().put("command", "cayin_reset").put("factory", false)
+        } else {
+            JSONObject().put("command", "reset_device_controls")
+        }
         executeControl(session, command) {
             session.controlMessage = "Device controls reset to defaults."
             onDone()
@@ -548,7 +600,11 @@ internal class UsbModel @JvmOverloads constructor(
     fun factoryReset(session: Connection) {
         if (current !== session || session.writing) return
         session.controlMessage = "Restoring factory defaults…"
-        val command = JSONObject().put("command", "execute_factory_reset")
+        val command = if (session.dac.controls == "cayin") {
+            JSONObject().put("command", "cayin_reset").put("factory", true)
+        } else {
+            JSONObject().put("command", "execute_factory_reset")
+        }
         executeControl(session, command) {
             disconnect("Factory defaults restored. Reconnect the DAC to read its EQ.")
         }
@@ -557,7 +613,7 @@ internal class UsbModel @JvmOverloads constructor(
     fun setUserBank(session: Connection, slot: Int) {
         if (current !== session || session.writing) return
         session.controlMessage = "Selecting EQ bank $slot…"
-        executeControl(session, JSONObject().put("command", "set_user_eq_bank").put("bank", slot)) {
+        executeControl(session, JSONObject().put("command", "set_user_eq_bank").put("slot", slot)) {
             session.controlMessage = "Reading bank $slot…"
             reread(session)
         }
@@ -638,6 +694,7 @@ internal class UsbModel @JvmOverloads constructor(
         session.cancelled = true
         current = null
         notice = message
+        emitConnectionNotice(connected = false, name = session.dac.name, isError = message.isNotEmpty())
         AppStores.log("info", "usb", "Disconnected ${session.dac.name}: $message")
         worker.execute { session.hid?.closeConnection() }
         scan()

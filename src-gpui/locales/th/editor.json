@@ -33,7 +33,8 @@
     "autoPreamp": "ปรีแอมป์อัตโนมัติ",
     "showGain": "แสดงเกนปรีแอมป์",
     "hideGain": "ซ่อนเกนปรีแอมป์",
-    "manual": "ด้วยตนเอง"
+    "manual": "ด้วยตนเอง",
+    "roundedToWholeDb": "DAC นี้ปรับทีละ 1 dB ค่าที่ตั้งในตัวแก้ไขคือ {{value, number}} dB"
   },
   "debug": {
     "warning": "คำเตือนการทิ้งการแก้ไข EQ อัตโนมัติ",

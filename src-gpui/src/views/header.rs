@@ -473,6 +473,8 @@ impl Render for HeaderView {
                     ),
             );
         }
+        let is_reconnecting = matches!(dac.link(), Link::Reconnecting { .. });
+        let is_connected = connected.is_some();
         let status_row = h_flex()
             .items_center()
             .gap(px(8.))
@@ -480,8 +482,19 @@ impl Render for HeaderView {
                 h_flex()
                     .min_w(px(0.))
                     .items_center()
-                    .gap(px(8.))
-                    .child(div().size(px(5.)).rounded_full().bg(status_color))
+                    .gap(px(6.))
+                    .child(
+                        Icon::new(if is_reconnecting {
+                            AssetIcon::RotateCw
+                        } else if is_connected {
+                            AssetIcon::Link
+                        } else {
+                            AssetIcon::Unlink
+                        })
+                        .with_size(px(13.))
+                        .flex_none()
+                        .text_color(status_color),
+                    )
                     .child(
                         div()
                             .min_w(px(0.))

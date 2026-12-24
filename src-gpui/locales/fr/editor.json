@@ -33,7 +33,8 @@
     "autoPreamp": "Préampli automatique",
     "showGain": "Afficher le gain du préampli",
     "hideGain": "Masquer le gain du préampli",
-    "manual": "Manuel"
+    "manual": "Manuel",
+    "roundedToWholeDb": "Ce DAC utilise des pas de 1 dB. Le réglage dans l’éditeur est de {{value, number}} dB."
   },
   "debug": {
     "warning": "Avertissement de suppression automatique des modifications d’égalisation",

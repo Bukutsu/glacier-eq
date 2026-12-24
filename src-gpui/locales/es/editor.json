@@ -33,7 +33,8 @@
     "autoPreamp": "Preamplificación automática",
     "showGain": "Mostrar ganancia del preamplificador",
     "hideGain": "Ocultar ganancia del preamplificador",
-    "manual": "Manual"
+    "manual": "Manual",
+    "roundedToWholeDb": "Este DAC usa pasos de 1 dB. El ajuste queda en {{value, number}} dB."
   },
   "debug": {
     "warning": "Advertencia de descarte automático de EQ",

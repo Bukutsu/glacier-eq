@@ -2,6 +2,7 @@ package com.bukutsu.glaciereq.dev
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Redo
 import androidx.compose.material.icons.filled.Save
@@ -85,8 +88,19 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings = AppStores.settingsOrNull()
             val theme = settings?.theme ?: "system"
-            val scheme = glacierScheme(theme)
+            val customTheme = settings?.customTheme
+            val scheme = glacierScheme(theme, customTheme)
             val context = LocalContext.current
+            val isDark = scheme.background.luminance() < 0.5f
+            LaunchedEffect(isDark, scheme.background) {
+                val barStyle = if (isDark) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+                window.decorView.setBackgroundColor(scheme.background.toArgb())
+            }
             LaunchedEffect(theme, scheme.primary) {
                 AppStores.logs.add("INFO", "theme", themeDiagnostics(context, theme, scheme))
             }
@@ -175,6 +189,24 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
         }
     }
 
+    LaunchedEffect(usb.connectionNotice) {
+        val event = usb.connectionNotice ?: return@LaunchedEffect
+        usb.consumeConnectionNotice(event.seq)
+        // Let error notices take priority over transient connection info.
+        if (!event.isError && usb.notice.isNotEmpty()) return@LaunchedEffect
+        val text = if (event.connected) {
+            if (event.name.isNotEmpty()) resString(context, R.string.dac_connected_name, event.name)
+            else resString(context, R.string.dac_connected_notice)
+        } else {
+            if (event.name.isNotEmpty()) resString(context, R.string.dac_disconnected_name, event.name)
+            else resString(context, R.string.dac_disconnected_notice)
+        }
+        snackbar.showSnackbar(
+            message = text,
+            duration = SnackbarDuration.Short,
+        )
+    }
+
     val liveSuffix = if (settings?.liveApply == true && session?.dac?.supportsRamApply == true) " · Live" else ""
     val statusLine = when {
         session == null -> "Editing offline"
@@ -204,7 +236,13 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                 session.dac.simulated -> MaterialTheme.colorScheme.tertiary
                 else -> MaterialTheme.colorScheme.primary
             }
-            Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+            val statusIcon = if (session == null) Icons.Filled.LinkOff else Icons.Filled.Link
+            Icon(
+                statusIcon,
+                contentDescription = null,
+                tint = dotColor,
+                modifier = Modifier.size(18.dp),
+            )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(

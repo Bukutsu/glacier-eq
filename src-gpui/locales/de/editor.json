@@ -33,7 +33,8 @@
     "autoPreamp": "Automatische Vorverstärkung",
     "showGain": "Vorverstärker-Pegel anzeigen",
     "hideGain": "Vorverstärker-Pegel ausblenden",
-    "manual": "Manuell"
+    "manual": "Manuell",
+    "roundedToWholeDb": "Dieser DAC verwendet Schritte von 1 dB. Im Editor sind {{value, number}} dB eingestellt."
   },
   "debug": {
     "warning": "Warnung zum automatischen Verwerfen des EQ",

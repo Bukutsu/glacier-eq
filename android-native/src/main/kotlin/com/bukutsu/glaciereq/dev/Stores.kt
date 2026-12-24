@@ -103,6 +103,9 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
     private val languageState = mutableStateOf(prefs.getString("language", "system") ?: "system")
     private val autoPreampState = mutableStateOf(prefs.getBoolean("auto_preamp", true))
     private val autoSaveState = mutableStateOf(prefs.getBoolean("auto_save", true))
+    private val customThemeState = mutableStateOf(
+        CustomThemeData.fromJsonString(prefs.getString("custom_theme_json", null)),
+    )
 
     var autoRead by autoReadState
         private set
@@ -123,6 +126,8 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
     var autoPreamp by autoPreampState
     var autoSave by autoSaveState
         private set
+    var customTheme by customThemeState
+        private set
 
     fun updateAutoRead(value: Boolean) { autoReadState.value = value; prefs.edit().putBoolean("auto_read", value).apply() }
     fun updateVerifyWrites(value: Boolean) { verifyState.value = value; prefs.edit().putBoolean("verify_writes", value).apply() }
@@ -135,6 +140,11 @@ internal class SettingsStore(private val prefs: SharedPreferences) {
     fun updateLanguage(value: String) { languageState.value = value; prefs.edit().putString("language", value).apply() }
     fun updateAutoPreamp(value: Boolean) { autoPreampState.value = value; prefs.edit().putBoolean("auto_preamp", value).apply() }
     fun updateAutoSave(value: Boolean) { autoSaveState.value = value; prefs.edit().putBoolean("auto_save", value).apply() }
+    fun updateCustomTheme(value: CustomThemeData?) {
+        customThemeState.value = value
+        if (value == null) prefs.edit().remove("custom_theme_json").apply()
+        else prefs.edit().putString("custom_theme_json", value.toJsonString()).apply()
+    }
 }
 
 internal data class LogEntry(val time: Long, val level: String, val source: String, val message: String)
