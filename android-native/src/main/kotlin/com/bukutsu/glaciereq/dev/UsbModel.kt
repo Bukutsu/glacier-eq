@@ -480,7 +480,7 @@ internal class UsbModel @JvmOverloads constructor(
         worker.execute {
             try {
                 val command = JSONObject().put("command", "live_apply_eq_state")
-                    .put("peq", JSONObject(bypassed)).put("melody_slot", JSONObject.NULL)
+                    .put("peq", JSONObject(bypassed))
                 core.execute(session.dac, session.port(), command)
             } catch (e: Exception) {
                 AppStores.log("error", "usb", "Compare apply failed: ${e.message}")
@@ -497,7 +497,7 @@ internal class UsbModel @JvmOverloads constructor(
         worker.execute {
             try {
                 val command = JSONObject().put("command", "live_apply_eq_state")
-                    .put("peq", JSONObject(restore)).put("melody_slot", JSONObject.NULL)
+                    .put("peq", JSONObject(restore))
                 core.execute(session.dac, session.port(), command)
             } catch (e: Exception) {
                 AppStores.log("error", "usb", "Compare restore failed: ${e.message}")
@@ -511,7 +511,6 @@ internal class UsbModel @JvmOverloads constructor(
             try {
                 val command = JSONObject().put("command", "live_apply_eq_state")
                     .put("peq", JSONObject(eqJson))
-                    .put("melody_slot", JSONObject.NULL)
                 core.execute(session.dac, session.port(), command)
                 main.post { if (current === session) session.lastRamApplied = applied }
             } catch (e: Exception) {
@@ -547,32 +546,11 @@ internal class UsbModel @JvmOverloads constructor(
         }
     }
 
-    fun dawnControl(
-        session: Connection, command: JSONObject, onOutcome: (JSONObject) -> Unit,
-    ) {
-        if (current !== session || session.cancelled) return
-        if (session.hid == null && session.simIo == null) return
-        worker.execute {
-            try {
-                val outcome = core.dawnCommand(session.dac, session.port(), command)
-                main.post { if (current === session) onOutcome(outcome) }
-            } catch (e: Exception) {
-                controlFailed(session, e)
-            }
-        }
-    }
-
     fun resetEq(session: Connection, slot: Int) {
         if (current !== session || session.writing) return
         session.controlMessage = "Resetting device EQ…"
         val command = JSONObject().put("command", "reset_device_eq")
-        if (session.dac.controls == "melody") {
-            command.put("melody_slot", slot)
-            command.put("fiio_slot", JSONObject.NULL)
-        } else {
-            command.put("melody_slot", JSONObject.NULL)
-            if (slot >= 0) command.put("fiio_slot", slot) else command.put("fiio_slot", JSONObject.NULL)
-        }
+        if (slot >= 0) command.put("bank", slot)
         executeControl(session, command) { outcome ->
             if (outcome == "true" || session.dac.restart) {
                 reconnectAfterRestart(session.dac, "Device EQ reset to flat and read back.")
@@ -586,11 +564,7 @@ internal class UsbModel @JvmOverloads constructor(
     fun resetControls(session: Connection, onDone: () -> Unit) {
         if (current !== session || session.writing) return
         session.controlMessage = "Resetting device controls…"
-        val command = if (session.dac.controls == "cayin") {
-            JSONObject().put("command", "cayin_reset").put("factory", false)
-        } else {
-            JSONObject().put("command", "reset_device_controls")
-        }
+        val command = JSONObject().put("command", "reset_device_controls")
         executeControl(session, command) {
             session.controlMessage = "Device controls reset to defaults."
             onDone()
@@ -600,11 +574,7 @@ internal class UsbModel @JvmOverloads constructor(
     fun factoryReset(session: Connection) {
         if (current !== session || session.writing) return
         session.controlMessage = "Restoring factory defaults…"
-        val command = if (session.dac.controls == "cayin") {
-            JSONObject().put("command", "cayin_reset").put("factory", true)
-        } else {
-            JSONObject().put("command", "execute_factory_reset")
-        }
+        val command = JSONObject().put("command", "execute_factory_reset")
         executeControl(session, command) {
             disconnect("Factory defaults restored. Reconnect the DAC to read its EQ.")
         }
@@ -613,7 +583,7 @@ internal class UsbModel @JvmOverloads constructor(
     fun setUserBank(session: Connection, slot: Int) {
         if (current !== session || session.writing) return
         session.controlMessage = "Selecting EQ bank $slot…"
-        executeControl(session, JSONObject().put("command", "set_user_eq_bank").put("slot", slot)) {
+        executeControl(session, JSONObject().put("command", "set_user_eq_bank").put("bank", slot)) {
             session.controlMessage = "Reading bank $slot…"
             reread(session)
         }
