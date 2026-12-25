@@ -1,13 +1,16 @@
 package com.bukutsu.glaciereq.dev
 
+import android.content.res.AssetManager
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.lerp
 import org.json.JSONArray
@@ -15,7 +18,11 @@ import org.json.JSONObject
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -23,25 +30,29 @@ import androidx.compose.ui.unit.sp
 internal data class ThemeOption(
     val id: String,
     @androidx.annotation.StringRes val labelRes: Int,
-    @androidx.annotation.StringRes val descriptionRes: Int,
 )
 
 internal val themeOptions = listOf(
-    ThemeOption("system", R.string.theme_system, R.string.theme_system_desc),
-    ThemeOption("auto", R.string.theme_auto, R.string.theme_auto_desc),
-    ThemeOption("tokyo-night", R.string.theme_tokyo_night, R.string.theme_tokyo_night_desc),
-    ThemeOption("tokyo-night-storm", R.string.theme_tokyo_night_storm, R.string.theme_tokyo_night_storm_desc),
-    ThemeOption("tokyo-night-day", R.string.theme_tokyo_night_day, R.string.theme_tokyo_night_day_desc),
-    ThemeOption("nord", R.string.theme_nord, R.string.theme_nord_desc),
-    ThemeOption("dracula", R.string.theme_dracula, R.string.theme_dracula_desc),
-    ThemeOption("gruvbox-dark", R.string.theme_gruvbox_dark, R.string.theme_gruvbox_dark_desc),
-    ThemeOption("catppuccin-mocha", R.string.theme_catppuccin_mocha, R.string.theme_catppuccin_mocha_desc),
-    ThemeOption("catppuccin-latte", R.string.theme_catppuccin_latte, R.string.theme_catppuccin_latte_desc),
-    ThemeOption("custom", R.string.theme_custom, R.string.theme_custom_desc),
+    ThemeOption("auto", R.string.theme_auto),
+    ThemeOption("system", R.string.theme_system),
+    ThemeOption("glacier", R.string.theme_glacier),
+    ThemeOption("glacier-light", R.string.theme_glacier_light),
+    ThemeOption("tokyo-night", R.string.theme_tokyo_night),
+    ThemeOption("tokyo-night-storm", R.string.theme_tokyo_night_storm),
+    ThemeOption("tokyo-night-day", R.string.theme_tokyo_night_day),
+    ThemeOption("nord", R.string.theme_nord),
+    ThemeOption("dracula", R.string.theme_dracula),
+    ThemeOption("gruvbox-dark", R.string.theme_gruvbox_dark),
+    ThemeOption("catppuccin-mocha", R.string.theme_catppuccin_mocha),
+    ThemeOption("catppuccin-latte", R.string.theme_catppuccin_latte),
+    ThemeOption("custom", R.string.theme_custom),
 )
 
+/** What new installs use: Glacier, following the system's light or dark mode. */
+internal const val DEFAULT_THEME = "auto"
+
 /**
- * Desktop design tokens (src/styles/colors.css + base.css), mapped onto
+ * Desktop design tokens (data/glacier-themes.json), mapped onto
  * Material roles following the desktop's own architecture: the desktop
  * primary is a fill color, so it becomes primaryContainer; the desktop
  * ring (its emphasis/focus tone, light enough for text) becomes primary;
@@ -64,6 +75,11 @@ private data class DesktopTheme(
     val errorRed: Color,
     val warning: Color,
     val tertiary: Color,
+    val curve: Color,
+    val grid: Color,
+    val gridStrong: Color,
+    val onPlot: Color,
+    val plotColors: List<Color>,
     val dark: Boolean,
 )
 
@@ -167,35 +183,91 @@ private fun loadDesktopThemes(context: android.content.Context): Map<String, Des
             errorRed = color(entry, "errorRed"),
             warning = color(entry, "warning"),
             tertiary = color(entry, "tertiary"),
+            curve = color(entry, "curve"),
+            grid = color(entry, "grid"),
+            gridStrong = color(entry, "gridStrong"),
+            onPlot = color(entry, "onPlot"),
+            plotColors = entry.getJSONArray("plotColors").let { array ->
+                List(array.length()) { Color(android.graphics.Color.parseColor(array.getString(it))) }
+            },
             dark = entry.getBoolean("dark"),
         )
     }
 }
 
 /**
- * Curve colors for the response graph. Desktop themes keep the design
- * palette; the System (Material You) theme derives its hues from the device
- * palette so overlays follow the wallpaper like everything else.
+ * What Material's color roles cannot say, named as in the desktop's design.rs.
+ * Fields are translucent, so they suit any surface.
  */
-internal val LocalCurvePalette = staticCompositionLocalOf<List<Color>> { emptyList() }
+internal class GlacierColors(
+    val card: Color,
+    val field: Color,
+    val chosenSegment: Color,
+    val sidebar: Color,
+    val popover: Color,
+    val selected: Color,
+    val curve: Color,
+    val grid: Color,
+    val gridStrong: Color,
+    val onPlot: Color,
+    val plotColors: List<Color>,
+) {
+    fun band(index: Int): Color = plotColors[index % plotColors.size]
+}
 
-internal fun curvePalette(theme: String, scheme: ColorScheme): List<Color> {
-    val dark = scheme.background.luminance() < 0.5f
-    val desktop = if (dark) listOf(
-        Color(0xFFEE8794), Color(0xFFEAB065), Color(0xFFD9D66F), Color(0xFF82C58C),
-        Color(0xFF4CB1AA), Color(0xFF77D4EF), Color(0xFF8498ED), Color(0xFFBB8CDE),
-    ) else listOf(
-        Color(0xFFB52E4A), Color(0xFFA85817), Color(0xFF84700C), Color(0xFF347C3D),
-        Color(0xFF16736E), Color(0xFF087E9C), Color(0xFF405CC4), Color(0xFF8543AF),
+internal val LocalGlacierColors = staticCompositionLocalOf<GlacierColors> { error("No Glacier theme") }
+
+internal class GlacierTheme(val scheme: ColorScheme, val colors: GlacierColors)
+
+private fun themeOf(t: DesktopTheme): GlacierTheme {
+    val scheme = desktopPalette(t)
+    return GlacierTheme(scheme, glacierColors(scheme, t.sidebar, t.popover, t.curve, t.grid, t.gridStrong, t.onPlot, t.plotColors))
+}
+
+private fun glacierColors(
+    scheme: ColorScheme, sidebar: Color, popover: Color, curve: Color, grid: Color, gridStrong: Color,
+    onPlot: Color, plotColors: List<Color>,
+): GlacierColors {
+    val foreground = scheme.onBackground
+    val light = scheme.background.luminance() > 0.5f
+    return GlacierColors(
+        card = foreground.copy(alpha = 0.04f).compositeOver(scheme.background),
+        field = foreground.copy(alpha = 0.07f),
+        chosenSegment = if (light) scheme.background else foreground.copy(alpha = 0.14f),
+        sidebar = sidebar,
+        popover = popover,
+        selected = scheme.secondaryContainer,
+        curve = curve,
+        grid = grid,
+        gridStrong = gridStrong,
+        onPlot = onPlot,
+        plotColors = plotColors,
     )
-    if (theme != "system") return desktop
+}
+
+/** Themes without tokens of their own: a custom one and the wallpaper's. */
+private fun derivedTheme(scheme: ColorScheme, base: DesktopTheme, plotColors: List<Color>) = GlacierTheme(
+    scheme,
+    glacierColors(
+        scheme,
+        sidebar = if (base.dark) scheme.surfaceContainerLowest else scheme.surfaceContainer,
+        popover = scheme.surfaceContainerHigh,
+        curve = scheme.primary,
+        grid = scheme.onBackground.copy(alpha = 0.06f),
+        gridStrong = scheme.onBackground.copy(alpha = 0.16f),
+        onPlot = base.onPlot,
+        plotColors = plotColors,
+    ),
+)
+
+/** Band hues spread out from the wallpaper's own accent. */
+private fun wallpaperPlotColors(scheme: ColorScheme, dark: Boolean): List<Color> {
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(scheme.primary.toArgb(), hsv)
     val saturation = if (dark) hsv[1].coerceIn(0.35f, 0.62f) else hsv[1].coerceIn(0.45f, 0.72f)
     val value = if (dark) 0.92f else 0.55f
-    return List(8) { index ->
-        val hue = (hsv[0] + index * 45f) % 360f
-        Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, value)))
+    return List(10) { index ->
+        Color(android.graphics.Color.HSVToColor(floatArrayOf((hsv[0] + index * 36f) % 360f, saturation, value)))
     }
 }
 
@@ -309,51 +381,62 @@ internal fun systemScheme(context: android.content.Context, dark: Boolean): Colo
 }
 
 @Composable
-internal fun glacierScheme(theme: String, customTheme: CustomThemeData? = null): ColorScheme {
+internal fun glacierTheme(theme: String, customTheme: CustomThemeData? = null): GlacierTheme {
     val systemDark = isSystemInDarkTheme()
     val context = LocalContext.current
     val themes = remember(context) { loadDesktopThemes(context) }
-    fun palette(id: String): DesktopTheme =
-        themes[id] ?: themes.getValue(if (systemDark) "tokyo-night" else "tokyo-night-day")
-    return when (theme) {
-        "system" -> {
-            if (Build.VERSION.SDK_INT >= 31) {
-                systemScheme(context, systemDark)
-            } else {
-                desktopPalette(palette(if (systemDark) "tokyo-night" else "tokyo-night-day"))
+    fun glacier(dark: Boolean) = themes.getValue(if (dark) "glacier" else "glacier-light")
+    return remember(theme, customTheme, systemDark, themes) {
+        when {
+            theme == "system" && Build.VERSION.SDK_INT >= 31 -> {
+                val scheme = systemScheme(context, systemDark)
+                derivedTheme(scheme, glacier(systemDark), wallpaperPlotColors(scheme, systemDark))
             }
+            theme == "custom" -> {
+                val custom = resolveCustomColorScheme(customTheme)
+                val base = glacier(custom.isDark)
+                derivedTheme(custom.scheme, base, base.plotColors)
+            }
+            theme == "gruvbox-dark" -> themeOf(themes.getValue("gruvbox"))
+            else -> themeOf(themes[theme] ?: glacier(systemDark))
         }
-        "auto" -> desktopPalette(palette(if (systemDark) "tokyo-night" else "tokyo-night-day"))
-        "gruvbox-dark" -> desktopPalette(palette("gruvbox"))
-        "custom" -> resolveCustomColorScheme(customTheme).scheme
-        else -> desktopPalette(palette(theme))
     }
 }
 
-/**
- * Desktop type scale (base.css): title 22, subtitle 18, body 16, label 13,
- * small 12, caption 11. Sans is the platform UI font on both (Roboto on
- * Android, system sans on desktop); numeric/mono surfaces use Monospace.
- */
-internal val glacierTypography = Typography(
-    headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 22.sp, lineHeight = 28.sp),
-    headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 22.sp, lineHeight = 28.sp),
-    headlineSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 22.sp, lineHeight = 28.sp),
-    titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 22.sp, lineHeight = 28.sp),
-    titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 18.sp, lineHeight = 24.sp),
-    labelLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif, fontSize = 13.sp, lineHeight = 16.sp,
-        fontWeight = FontWeight.Medium,
-    ),
-    labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.sp, lineHeight = 16.sp),
-    labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 11.sp, lineHeight = 16.sp),
+/** Inter, the desktop's font, from the same file. */
+@OptIn(ExperimentalTextApi::class)
+private fun interFamily(assets: AssetManager) = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold).map { weight ->
+        Font("fonts/InterVariable.ttf", assets, weight, variationSettings = FontVariation.Settings(weight, FontStyle.Normal))
+    },
 )
 
-/** Desktop radii: controls 6dp, cards 10dp (tokens.css). */
+/** The desktop's type scale, one step larger where a phone is read from further away. */
+internal fun glacierTypography(assets: AssetManager): Typography {
+    val inter = interFamily(assets)
+    fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
+        TextStyle(fontFamily = inter, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp)
+    val title = style(17, 24, FontWeight.Medium)
+    return Typography(
+        displayLarge = title, displayMedium = title, displaySmall = title,
+        headlineLarge = style(20, 28, FontWeight.SemiBold), headlineMedium = title, headlineSmall = title,
+        titleLarge = title,
+        titleMedium = style(16, 22, FontWeight.Medium),
+        titleSmall = style(14, 20, FontWeight.Medium),
+        bodyLarge = style(14, 20), bodyMedium = style(14, 20), bodySmall = style(13, 19),
+        labelLarge = style(14, 20, FontWeight.Medium),
+        labelMedium = style(12, 16), labelSmall = style(11, 14),
+    )
+}
+
+/** Digits of equal width, so that changing numbers stay in place. */
+internal val TextStyle.tabular: TextStyle get() = copy(fontFeatureSettings = "tnum")
+
+/** Desktop radii: controls 8, cards 12. */
 internal val glacierShapes = Shapes(
-    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
-    small = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-    medium = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-    large = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(16.dp),
 )

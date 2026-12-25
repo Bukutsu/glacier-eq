@@ -1,19 +1,17 @@
 package com.bukutsu.glaciereq.dev
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
-private fun outcomeString(outcome: String): String {
+internal fun outcomeString(outcome: String): String {
     if (outcome == "null") return ""
     return runCatching { JSONObject("{\"v\":" + outcome + "}").optString("v") }
         .getOrElse { outcome.trim('"') }
@@ -29,13 +27,12 @@ private fun PresetSlider(
     var local by remember(value) { mutableFloatStateOf(value) }
     var dragging by remember { mutableStateOf(false) }
     val shownText = valueText(if (dragging) local else value)
-    Column(Modifier.padding(vertical = 4.dp)) {
+    Column(Modifier.padding(top = 14.dp, bottom = 4.dp)) {
         Row {
-            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(shownText, style = MaterialTheme.typography.titleMedium)
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            Text(shownText, style = MaterialTheme.typography.bodyMedium.tabular)
         }
-        Slider(
+        AppSlider(
             value = local,
             onValueChange = { local = it; dragging = true },
             onValueChangeFinished = { dragging = false; onCommit(local) },
@@ -67,16 +64,16 @@ private fun SimulatedControls(session: Connection) {
         "Fast roll-off, low latency", "Fast roll-off, phase compensated",
         "Slow roll-off, low latency", "Slow roll-off, phase compensated", "Non-oversampling",
     )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AdaptiveChoice(
+    AppCard {
+        ChoiceRow(
             "Reconstruction filter", filterLabels,
             filterModes.indexOf(filterMode).coerceAtLeast(0),
         ) { filterMode = filterModes[it] }
         FilterModeVisual(filterMode)
-        AdaptiveChoice("Amplifier", listOf("Class H", "Class AB"), if (classAb) 1 else 0) {
+        ChoiceRow("Amplifier", listOf("Class H", "Class AB"), if (classAb) 1 else 0) {
             classAb = it == 1
         }
-        AdaptiveChoice("Gain", listOf("Low", "High"), if (highGain) 1 else 0) {
+        ChoiceRow("Gain", listOf("Low", "High"), if (highGain) 1 else 0) {
             highGain = it == 1
         }
         PresetSlider(
@@ -106,76 +103,55 @@ private fun SimulatedControls(session: Connection) {
 internal fun DeviceControlsSection(
     usb: UsbModel, session: Connection,
     refreshSignal: Int = 0,
-    onFirmware: (String) -> Unit = {},
 ) {
     val dac = session.dac
     var utility by remember(session.id) { mutableStateOf<JSONObject?>(null) }
-    var firmware by remember(session.id) { mutableStateOf("") }
     var melodyNames by remember(session.id) { mutableStateOf(emptyMap<Int, String>()) }
     var ja11Values by remember(session.id) { mutableStateOf(emptyMap<String, Int>()) }
     var cayinValues by remember(session.id) { mutableStateOf(emptyMap<String, Int>()) }
     var dawnState by remember(session.id) { mutableStateOf<JSONObject?>(null) }
-    var loading by remember(session.id) { mutableStateOf(false) }
 
     fun refreshUtility() {
-        loading = true
         usb.executeControl(session, JSONObject().put("command", "get_dac_utility_state")) { outcome ->
-            loading = false
             runCatching { utility = JSONObject(outcome) }
-        }
-        usb.executeControl(session, JSONObject().put("command", "get_firmware_version")) { outcome ->
-            firmware = outcomeString(outcome)
-            onFirmware(firmware)
         }
     }
 
     fun refreshMelodyNames() {
-        loading = true
         for (slot in listOf(160, 161, 162)) {
             usb.executeControl(
                 session,
                 JSONObject().put("command", "melody_name").put("slot", slot).put("name", JSONObject.NULL),
             ) { outcome ->
-                loading = false
                 melodyNames = melodyNames + (slot to outcomeString(outcome))
             }
-        }
-        usb.executeControl(session, JSONObject().put("command", "get_firmware_version")) { outcome ->
-            firmware = outcomeString(outcome)
-            onFirmware(firmware)
         }
     }
 
     fun refreshJa11() {
-        loading = true
         for (control in listOf("volume", "microphone", "uac")) {
             usb.executeControl(
                 session,
                 JSONObject().put("command", "ja11_control").put("control", control).put("value", JSONObject.NULL),
             ) { outcome ->
-                loading = false
                 outcomeInt(outcome)?.let { ja11Values = ja11Values + (control to it) }
             }
         }
     }
 
     fun refreshCayin() {
-        loading = true
         for (control in listOf("eq_mode", "volume", "output_mode", "gain", "balance", "filter", "brightness", "auto_off", "theme", "uac")) {
             usb.executeControl(
                 session,
                 JSONObject().put("command", "cayin_control").put("control", control).put("value", JSONObject.NULL),
             ) { outcome ->
-                loading = false
                 outcomeInt(outcome)?.let { cayinValues = cayinValues + (control to it) }
             }
         }
     }
 
     fun refreshDawn() {
-        loading = true
         usb.executeControl(session, JSONObject().put("command", "dawn_pro")) { outcome ->
-            loading = false
             dawnState = JSONObject(outcome)
         }
     }
@@ -198,33 +174,32 @@ internal fun DeviceControlsSection(
         return
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-
+    AppCard {
         when (dac.controls) {
             "walkplay" -> {
                 val state = utility
                 if (state == null) {
-                    Text(appString(R.string.reading_device_settings), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(appString(R.string.reading_device_settings), Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     val filterModes = listOf("FAST-LL", "FAST-PC", "Slow-LL", "Slow-PC", "NON-OS")
                     val filterLabels = listOf(
                         "Fast roll-off, low latency", "Fast roll-off, phase compensated",
                         "Slow roll-off, low latency", "Slow roll-off, phase compensated", "Non-oversampling",
                     )
-                    AdaptiveChoice("Reconstruction filter", filterLabels, filterModes.indexOf(state.optString("filter_mode")).coerceAtLeast(0)) { index ->
+                    ChoiceRow("Reconstruction filter", filterLabels, filterModes.indexOf(state.optString("filter_mode")).coerceAtLeast(0)) { index ->
                         usb.executeControl(
                             session,
                             JSONObject().put("command", "set_dac_filter_mode").put("mode", filterModes[index]),
                         ) { outcome -> runCatching { utility = JSONObject(outcome) } }
                     }
                     FilterModeVisual(state.optString("filter_mode"))
-                    AdaptiveChoice("Amplifier", listOf("Class H", "Class AB"), if (state.optBoolean("amp_mode_class_ab")) 1 else 0) { index ->
+                    ChoiceRow("Amplifier", listOf("Class H", "Class AB"), if (state.optBoolean("amp_mode_class_ab")) 1 else 0) { index ->
                         usb.executeControl(
                             session,
                             JSONObject().put("command", "set_dac_work_mode").put("isClassAb", index == 1),
                         ) { outcome -> runCatching { utility = JSONObject(outcome) } }
                     }
-                    AdaptiveChoice("Gain", listOf("Low", "High"), if (state.optBoolean("high_gain_mode")) 1 else 0) { index ->
+                    ChoiceRow("Gain", listOf("Low", "High"), if (state.optBoolean("high_gain_mode")) 1 else 0) { index ->
                         usb.executeControl(
                             session,
                             JSONObject().put("command", "set_dac_output_gain").put("isHighGain", index == 1),
@@ -300,24 +275,24 @@ internal fun DeviceControlsSection(
             "dawn_pro" -> {
                 val state = dawnState
                 if (state == null) {
-                    Text(appString(R.string.reading_settings), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(appString(R.string.reading_settings), Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     fun set(control: String, value: Any) {
                         val command = JSONObject().put("command", "dawn_pro")
                             .put("change", JSONObject().put(control, value))
                         usb.executeControl(session, command) { dawnState = JSONObject(it) }
                     }
-                    AdaptiveChoice(
+                    ChoiceRow(
                         "Reconstruction filter",
                         listOf("Fast, low latency", "Fast, phase compensated", "Slow, low latency",
                             "Slow, phase compensated", "Non-oversampling"),
                         state.optInt("filter"),
                     ) { set("filter", it) }
                     FilterModeVisual(listOf("FAST-LL", "FAST-PC", "Slow-LL", "Slow-PC", "NON-OS")[state.optInt("filter").coerceIn(0, 4)])
-                    AdaptiveChoice("Gain", listOf("Low", "High"), if (state.optBoolean("high_gain")) 1 else 0) { index ->
+                    ChoiceRow("Gain", listOf("Low", "High"), if (state.optBoolean("high_gain")) 1 else 0) { index ->
                         set("high_gain", index == 1)
                     }
-                    AdaptiveChoice("Indicator LED", listOf("On", "Temporarily off", "Off"), state.optInt("led")) { set("led", it) }
+                    ChoiceRow("Indicator LED", listOf("On", "Temporarily off", "Off"), state.optInt("led")) { set("led", it) }
                     val step = state.optInt("volume_step")
                     PresetSlider(
                         label = "DAC volume",
@@ -331,6 +306,7 @@ internal fun DeviceControlsSection(
             }
             else -> Text(
                 "This DAC has no extra sound controls. Its EQ is edited in the EQ tab.",
+                Modifier.padding(vertical = 16.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -342,55 +318,37 @@ private fun MelodyControls(
     usb: UsbModel, session: Connection, names: Map<Int, String>,
     onRename: (Int, String) -> Unit,
 ) {
-    val context = LocalContext.current
     val presets = listOf(
         0 to "Jazz", 1 to "Pop", 2 to "Rock", 3 to "Dance", 4 to "R&B", 5 to "Classic",
         6 to "Hip-hop", 160 to "User 1", 161 to "User 2", 162 to "User 3", 240 to "EQ off",
     )
     var renameSlot by remember { mutableStateOf<Int?>(null) }
     var resetSlot by remember { mutableStateOf<Int?>(null) }
-    Text(appString(R.string.eq_preset), style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(
-        "Switches playback immediately and keeps the editor unchanged. The device cannot reliably report its current preset.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        presets.forEach { (value, label) ->
-            AssistChip(
-                onClick = {
-                    usb.executeControl(
-                        session,
-                        JSONObject().put("command", "melody_control").put("value", value),
-                    ) { }
-                },
-                label = { Text(label) },
-            )
+    Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Heading(appString(R.string.eq_preset))
+            HelpIcon("Switches playback immediately and keeps the editor unchanged. The device cannot reliably report its current preset.")
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            presets.forEach { (value, label) ->
+                SecondaryButton(
+                    onClick = {
+                        usb.executeControl(
+                            session,
+                            JSONObject().put("command", "melody_control").put("value", value),
+                        ) { }
+                    },
+                ) { Text(label) }
+            }
         }
     }
-    SectionTitle("User banks")
-    Text(appString(R.string.names_are_stored_on_the_dac_1_8_letters_or_digit),
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     for (slot in listOf(160, 161, 162)) {
-        val userIndex = slot - 159
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(appString(R.string.sem_user_number, userIndex))
-                Text(names[slot]?.takeIf { it.isNotBlank() } ?: "No name read yet",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        val user = appString(R.string.sem_user_number, slot - 159)
+        SettingRow(user, note = names[slot]?.takeIf { it.isNotBlank() } ?: "No name read yet") {
             var bankMenu by remember(slot) { mutableStateOf(false) }
             Box {
-                IconButton(onClick = { bankMenu = true },
-                    modifier = Modifier.semantics {
-                        contentDescription = resString(context, R.string.sem_actions_for, resString(context, R.string.sem_user_number, slot - 159))
-                    }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = null)
-                }
-                DropdownMenu(expanded = bankMenu, onDismissRequest = { bankMenu = false }) {
+                AppIconButton("dots-three-vertical", appString(R.string.sem_actions_for, user), { bankMenu = true })
+                AppMenu(expanded = bankMenu, onDismissRequest = { bankMenu = false }) {
                     DropdownMenuItem(
                         text = { Text(appString(R.string.rename)) },
                         onClick = { bankMenu = false; renameSlot = slot },
@@ -406,23 +364,24 @@ private fun MelodyControls(
     renameSlot?.let { slot ->
         var name by remember(slot) { mutableStateOf(names[slot].orEmpty()) }
         val valid = name.matches(Regex("[A-Za-z0-9]{1,8}"))
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { renameSlot = null },
             title = { Text("Rename User ${slot - 159}") },
             text = {
                 OutlinedTextField(
+                    colors = fieldColors(),
                     value = name, onValueChange = { name = it },
                     label = { Text(appString(R.string.slot_name)) }, singleLine = true, isError = !valid,
                     supportingText = { Text(appString(R.string.s_1_8_letters_or_digits_a_z_0_9)) },
                 )
             },
             confirmButton = {
-                TextButton(enabled = valid, onClick = {
+                PrimaryButton(enabled = valid, onClick = {
                     onRename(slot, name)
                     renameSlot = null
                 }) { Text(appString(R.string.rename)) }
             },
-            dismissButton = { TextButton(onClick = { renameSlot = null }) { Text(appString(R.string.cancel)) } },
+            dismissButton = { SecondaryButton(onClick = { renameSlot = null }) { Text(appString(R.string.cancel)) } },
         )
     }
     resetSlot?.let { slot ->
@@ -449,14 +408,14 @@ private fun Ja11Controls(
     val volume = values["volume"]
     SettingSwitchRow(
         title = "Inline microphone",
-        description = "May briefly disconnect the DAC while it switches.",
+        help = "May briefly disconnect the DAC while it switches.",
         checked = values["microphone"] == 1,
         enabled = values.containsKey("microphone"),
         onChange = { onSet("microphone", if (it) 1 else 0) },
     )
     SettingSwitchRow(
         title = "USB audio mode",
-        description = "On means USB audio mode is enabled.",
+        help = "On means USB audio mode is enabled.",
         checked = values["uac"] == 1,
         enabled = values.containsKey("uac"),
         onChange = { onSet("uac", if (it) 1 else 0) },
@@ -502,14 +461,11 @@ private fun CayinControls(
 
     fun value(control: String, fallback: Int = 0) = values[control] ?: fallback
 
-    SectionTitle("Sound")
-    AdaptiveChoice(
+    ChoiceRow(
         "EQ mode",
         listOf("Off", "Jazz", "Pop", "Rock", "Dance", "R&B", "Classical", "Hip-hop", "Custom GEQ", "Custom PEQ"),
-        value("eq_mode"),
+        value("eq_mode"), help = appString(R.string.glacier_s_eq_is_custom_peq_saving_it_selects_tha),
     ) { onSet("eq_mode", it) }
-    Text(appString(R.string.glacier_s_eq_is_custom_peq_saving_it_selects_tha),
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
     val volume = value("volume")
     PresetSlider(
@@ -521,15 +477,15 @@ private fun CayinControls(
         if (target > volume) pendingVolume = target else onSet("volume", target)
     }
 
-    AdaptiveChoice("Amp mode", listOf("STD", "HYP"), value("work_mode")) { onSet("work_mode", it) }
-    Text(appString(R.string.the_dac_cannot_report_this_setting_so_it_shows_t),
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    ChoiceRow("Amp mode", listOf("STD", "HYP"), value("work_mode"),
+        help = appString(R.string.the_dac_cannot_report_this_setting_so_it_shows_t),
+    ) { onSet("work_mode", it) }
 
-    AdaptiveChoice("Output", listOf("PO (headphones)", "LO (line out)"), value("output_mode")) { index ->
+    ChoiceRow("Output", listOf("PO (headphones)", "LO (line out)"), value("output_mode")) { index ->
         if (index == 1) pendingOutput = true else onSet("output_mode", 0)
     }
 
-    AdaptiveChoice("Gain", listOf("Low", "High"), value("gain")) { onSet("gain", it) }
+    ChoiceRow("Gain", listOf("Low", "High"), value("gain")) { onSet("gain", it) }
 
     val balance = value("balance")
     PresetSlider(
@@ -543,14 +499,13 @@ private fun CayinControls(
         enabled = values.containsKey("balance"),
     ) { onSet("balance", it.toInt()) }
 
-    AdaptiveChoice(
+    ChoiceRow(
         "DAC filter",
         listOf("Minimum phase", "Linear apodizing fast", "Linear fast", "Linear fast low ripple",
             "Linear slow", "Minimum fast", "Minimum slow", "Minimum low dispersion"),
         value("filter"),
     ) { onSet("filter", it) }
 
-    SectionTitle("Display")
     val brightness = value("brightness", 1)
     PresetSlider(
         label = "Screen brightness",
@@ -558,20 +513,19 @@ private fun CayinControls(
         valueText = { v -> v.toInt().toString() }, enabled = values.containsKey("brightness"),
     ) { onSet("brightness", it.toInt()) }
 
-    AdaptiveChoice("Screen timeout", listOf("10 s", "20 s", "30 s", "40 s", "50 s", "60 s", "Never"), value("auto_off")) {
+    ChoiceRow("Screen timeout", listOf("10 s", "20 s", "30 s", "40 s", "50 s", "60 s", "Never"), value("auto_off")) {
         onSet("auto_off", it)
     }
 
-    AdaptiveChoice("Screen theme", listOf("Theme 1", "Theme 2"), if (value("theme") == 2) 1 else 0) { index ->
+    ChoiceRow("Screen theme", listOf("Theme 1", "Theme 2"), if (value("theme") == 2) 1 else 0) { index ->
         onSet("theme", if (index == 1) 2 else 0)
     }
 
-    SectionTitle("Connection")
-    AdaptiveChoice("USB audio mode", listOf("UAC 1.0", "UAC 2.0"), value("uac")) { index ->
+    ChoiceRow("USB audio mode", listOf("UAC 1.0", "UAC 2.0"), value("uac"),
+        help = appString(R.string.uac_1_0_is_for_consoles_and_older_systems_up_to_),
+    ) { index ->
         if (index != value("uac")) pendingUac = index
     }
-    Text(appString(R.string.uac_1_0_is_for_consoles_and_older_systems_up_to_),
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
     pendingVolume?.let { target ->
         ConfirmDialog(

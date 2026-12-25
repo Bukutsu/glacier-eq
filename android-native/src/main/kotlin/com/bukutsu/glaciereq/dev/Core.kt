@@ -6,6 +6,9 @@ import org.json.JSONObject
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
+/** Points of a computed response, spaced evenly from 20 Hz to 20 kHz on a log axis. */
+internal const val RESPONSE_POINTS = 160
+
 internal interface ReportIo {
     fun read(timeout: Int): ByteArray
     fun write(reportId: Int, payload: ByteArray)
@@ -80,6 +83,19 @@ internal class Reading(result: JSONObject) {
         return copy.toString()
     }
 }
+
+/** Filters that shape the sound even at 0 dB. */
+internal val cutTypes = setOf("HP", "LP")
+
+/**
+ * Whether a DAC that reported [stored] already holds the EQ in the editor.
+ * One without per-band enable stores a disabled band as 0 dB.
+ */
+internal fun Dac.holds(stored: Reading, bands: List<Band>, preampTenths: Int): Boolean =
+    stored.preampTenths == preampTenths && stored.bands.size == bands.size &&
+        stored.bands.zip(bands).all { (on, wanted) ->
+            on == wanted || !perBand && !wanted.enabled && on.tenthsDb == 0 && on.type !in cutTypes
+        }
 
 internal typealias EqData = Reading
 
@@ -229,9 +245,8 @@ internal class Core {
         bands: List<Band>, preampTenths: Int, sampleRate: Double, model: String,
     ): FloatArray {
         val freqs = JSONArray()
-        val points = 96
-        for (i in 0 until points) {
-            freqs.put(20.0 * 1000.0.pow(i.toDouble() / (points - 1)))
+        for (i in 0 until RESPONSE_POINTS) {
+            freqs.put(20.0 * 1000.0.pow(i.toDouble() / (RESPONSE_POINTS - 1)))
         }
         val text = checked(
             response(bandsToJson(bands, preampTenths).toString(), sampleRate, model, freqs.toString()),

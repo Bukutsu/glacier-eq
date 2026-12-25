@@ -17,7 +17,7 @@ internal val isoFrequencies = listOf(
 internal fun snapToIso(hz: Int): Int = isoFrequencies.minByOrNull { kotlin.math.abs(it - hz) } ?: hz
 
 internal val filterTypeLabels = listOf(
-    "PK" to "Peak",
+    "PK" to "Bell",
     "LSQ" to "Low shelf",
     "HSQ" to "High shelf",
     "HP" to "High pass",

@@ -1,68 +1,52 @@
 package com.bukutsu.glaciereq.dev
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
+@Composable
 private fun profileSummary(profile: StoredProfile): String {
-    val (bands, preamp) = try {
-        bandsFromJson(JSONObject(profile.json))
-    } catch (_: Exception) {
-        return "Unreadable profile"
-    }
-    val active = bands.count { it.enabled }
-    val on = if (active != bands.size) " · $active of ${bands.size} bands on" else ""
-    return "${bands.size} bands · preamp ${Parameter.Gain.format(preamp)} dB$on"
+    val eq = remember(profile.json) { runCatching { bandsFromJson(JSONObject(profile.json)) }.getOrNull() }
+    return eq?.let { (bands, preamp) -> bandSummary(bands, preamp) } ?: "Unreadable profile"
 }
 
 @Composable
 internal fun ProfilesScreen(
     usb: UsbModel, editor: EditorModel, onOpenEq: () -> Unit,
-    bottomInset: androidx.compose.ui.unit.Dp = 0.dp, resetCounter: Int = 0,
-    onOpenTuning: () -> Unit = {},
-    importRequest: Int = 0, pasteRequest: Int = 0,
+    resetCounter: Int = 0,
 ) {
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val store = remember { AppStores.profiles() }
     var profiles by remember { mutableStateOf(store.load()) }
-    val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var nameDialog by remember { mutableStateOf(false) }
     var overwriteName by remember { mutableStateOf<String?>(null) }
-    var cardPreview by rememberSaveable { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<StoredProfile?>(null) }
     var deleteTarget by remember { mutableStateOf<StoredProfile?>(null) }
     var loadTarget by remember { mutableStateOf<StoredProfile?>(null) }
@@ -114,234 +98,168 @@ internal fun ProfilesScreen(
             }
         }
     }
-    LaunchedEffect(importRequest) { if (importRequest > 0) importFile() }
-    LaunchedEffect(pasteRequest) { if (pasteRequest > 0) pasteDialog = true }
 
     val shown = profiles.filter {
         query.isBlank() || it.name.contains(query, ignoreCase = true)
     }
     val flatBands = flatBands(session?.dac?.numBands ?: 10)
-    val cardState = when {
-        editor.profileName == null -> "Unsaved"
-        editor.dirty -> "Modified"
-        else -> "Saved"
-    }
-    val transparent = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+    val stored = profiles.any { it.name.equals(editor.profileName, ignoreCase = true) }
 
-    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
-    LaunchedEffect(resetCounter) { if (resetCounter > 0) listState.animateScrollToItem(0) }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            Modifier.widthIn(max = 640.dp).fillMaxSize(),
-            state = listState,
-            contentPadding = PaddingValues(bottom = bottomInset + 16.dp),
-        ) {
-            item {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = MaterialTheme.shapes.large,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                        .clickable { onOpenEq() },
-                ) {
-                    Column {
-                        Row(
-                            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    editor.profileName ?: "Unsaved EQ",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold, maxLines = 1,
-                                )
-                                Text(
-                                    "$cardState · ${editor.bands.size} bands · preamp ${Parameter.Gain.format(editor.preampTenths)} dB",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                                )
-                            }
-                            IconButton(onClick = { cardPreview = !cardPreview },
-                                modifier = Modifier.semantics {
-                                    contentDescription = if (cardPreview) resString(context, R.string.sem_hide_eq_preview) else resString(context, R.string.sem_show_eq_preview)
-                                }) {
-                                Icon(if (cardPreview) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                    contentDescription = null)
-                            }
-                            if (editor.profileName == null || editor.dirty) {
-                                TextButton(onClick = { nameDialog = true }) {
-                                    Text(if (editor.profileName != null) "Save changes" else "Save")
-                                }
-                            }
+    @Composable
+    fun CurrentEq(wide: Boolean, modifier: Modifier) {
+        Inspector(wide, modifier.then(if (wide) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            editor.profileName ?: appString(R.string.current_eq), maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            bandSummary(editor.bands, editor.preampTenths), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!stored || editor.dirty) {
+                        Badge(appString(if (stored) R.string.unsaved_changes else R.string.not_saved))
+                    }
+                }
+                ResponseGraph(
+                    bands = editor.bands, preampTenths = editor.preampTenths,
+                    graphMode = AppStores.settingsOrNull()?.graphMode ?: "shape", curves = emptyList(),
+                    dac = session?.dac, modifier = Modifier.fillMaxWidth().height(if (wide) 200.dp else 148.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val name = editor.profileName
+                    if (stored && name != null) {
+                        if (editor.dirty) {
+                            PrimaryButton(onClick = { saveCurrentProfile(name) }) { Text(appString(R.string.save_changes)) }
                         }
-                        if (cardPreview) {
-                            Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
-                                ResponseGraph(
-                                    bands = editor.bands,
-                                    preampTenths = editor.preampTenths,
-                                    bypassed = false,
-                                    graphMode = AppStores.settingsOrNull()?.graphMode ?: "shape",
-                                    curves = editor.curves.filter { it.visible },
-                                    dac = session?.dac,
-                                    selected = -1,
-                                    canvasModifier = Modifier.fillMaxWidth().height(140.dp),
-                                    interactive = false,
-                                    useCurveColors = true,
-                                    onSelectBand = {},
-                                )
-                            }
-                        }
+                        SecondaryButton(onClick = { nameDialog = true }) { Text(appString(R.string.save_as_copy)) }
+                    } else {
+                        PrimaryButton(onClick = { nameDialog = true }) { Text(appString(R.string.save_as_new_profile)) }
                     }
                 }
             }
+        }
+    }
+
+    val wide = isWideWindow(LocalConfiguration.current)
+    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    LaunchedEffect(resetCounter) { if (resetCounter > 0) listState.animateScrollToItem(0) }
+    Row(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.weight(1f).fillMaxHeight(),
+            state = listState,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            if (!wide) item { CurrentEq(wide = false, Modifier.fillMaxWidth().padding(bottom = 10.dp)) }
             item {
-                ListItem(
-                    headlineContent = { Text(appString(R.string.tune_headphones)) },
-                    supportingContent = { Text(appString(R.string.generate_an_eq_from_a_headphone_measurement)) },
-                    leadingContent = { Icon(Icons.Outlined.Headphones, contentDescription = null) },
-                    colors = transparent,
-                    modifier = Modifier.clickable { onOpenTuning() },
-                )
+                Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SearchField(query, { query = it }, appString(R.string.search_profiles), Modifier.weight(1f))
+                    Spacer(Modifier.width(4.dp))
+                    AppIconButton("clipboard-paste", appString(R.string.paste_eq_text), { pasteDialog = true })
+                    SecondaryButton(onClick = importFile) { IconLabel("upload", appString(R.string.import_action)) }
+                }
             }
-            item { SectionTitle("Profiles") }
-            if (profiles.size > 5) {
+            if (query.isBlank()) {
                 item {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
-                        FilterField(query, { query = it }, "Search profiles")
-                        if (query.isNotBlank()) {
-                            Text(
-                                "${shown.size} matching profiles",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 4.dp)
-                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                    ProfileRow(
+                        appString(R.string.flat), appString(R.string.built_in),
+                        current = editor.profileName.equals("Flat", ignoreCase = true),
+                        onLoad = { loadTarget = StoredProfile("Flat", 0, bandsToJson(flatBands, 0).toString()) },
+                    )
+                }
+            }
+            if (shown.isEmpty() && query.isNotBlank()) {
+                item {
+                    EmptyState("search", appString(R.string.no_matching_profiles)) {
+                        SecondaryButton(onClick = { query = "" }) { Text(appString(R.string.clear_search)) }
+                    }
+                }
+            }
+            itemsIndexed(shown, key = { index, profile -> profile.name + "#" + index }) { _, profile ->
+                ProfileRow(
+                    profile.name, profileSummary(profile),
+                    current = editor.profileName.equals(profile.name, ignoreCase = true),
+                    onLoad = { loadTarget = profile },
+                ) {
+                    Box {
+                        AppIconButton(
+                            "dots-three-vertical", appString(R.string.sem_actions_for, profile.name),
+                            { menuFor = profile.name },
+                        )
+                        AppMenu(
+                            expanded = menuFor == profile.name,
+                            onDismissRequest = { menuFor = null },
+                        ) {
+                            if (session != null) {
+                                DropdownMenuItem(
+                                    text = { Text(appString(R.string.save_to_dac)) },
+                                    onClick = { menuFor = null; saveToDacTarget = profile },
+                                )
+                                if (session.dac.supportsRamApply) {
+                                    DropdownMenuItem(
+                                        text = { Text(appString(R.string.apply_temporarily_to_dac)) },
+                                        onClick = {
+                                            menuFor = null
+                                            usb.applyTemporary(session, profile.json) { reading ->
+                                                if (session.reading != null &&
+                                                    reading.bands.size == session.reading!!.bands.size) {
+                                                    editor.loadReading(reading)
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                                HorizontalDivider()
+                            }
+                            DropdownMenuItem(
+                                text = { Text(appString(R.string.rename)) },
+                                onClick = { menuFor = null; renameTarget = profile },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(appString(R.string.copy_eq_text)) },
+                                onClick = {
+                                    menuFor = null
+                                    runCatching {
+                                        val (bands, preamp) = bandsFromJson(JSONObject(profile.json))
+                                        clipboard.setText(AnnotatedString(AppStores.core.autoEqText(bands, preamp)))
+                                        editor.updateMessage("Copied ${profile.name}.")
+                                    }.onFailure {
+                                        editor.updateMessage("Could not copy ${profile.name}: ${it.message}")
+                                    }
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(appString(R.string.export_file)) },
+                                onClick = {
+                                    menuFor = null
+                                    runCatching {
+                                        val (bands, preamp) = bandsFromJson(JSONObject(profile.json))
+                                        exportFile(AppStores.core.autoEqText(bands, preamp))
+                                    }.onFailure {
+                                        editor.updateMessage("Could not export ${profile.name}: ${it.message}")
+                                    }
+                                },
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text(appString(R.string.delete)) },
+                                onClick = { menuFor = null; deleteTarget = profile },
                             )
                         }
                     }
                 }
             }
-            item {
-                ListItem(
-                    headlineContent = { Text(appString(R.string.flat)) },
-                    supportingContent = { Text(appString(R.string.built_in_all_bands_0_db)) },
-                    colors = transparent,
-                    modifier = Modifier.clickable(onClickLabel = appString(R.string.sem_load_into_editor)) {
-                        loadTarget = StoredProfile("Flat", 0, bandsToJson(flatBands, 0).toString())
-                    },
-                )
-            }
-            if (shown.isEmpty()) {
-                item {
-                    if (profiles.isEmpty()) {
-                        EmptyState(
-                            title = "No saved profiles",
-                            body = "Save the EQ in the editor, or import a file.",
-                            icon = Icons.Outlined.FolderOpen,
-                        ) {
-                            TextButton(onClick = { importFile() }) { Text(appString(R.string.import_file)) }
-                            TextButton(onClick = { pasteDialog = true }) { Text(appString(R.string.paste_eq_text)) }
-                        }
-                    } else {
-                        EmptyState(
-                            title = "No matching profiles",
-                            body = "Try another name.",
-                        ) {
-                            TextButton(onClick = { query = "" }) { Text(appString(R.string.clear_search)) }
-                        }
-                    }
-                }
-            }
-            itemsIndexed(shown, key = { index, profile -> profile.name + "#" + index }) { _, profile ->
-                val isCurrent = editor.profileName.equals(profile.name, ignoreCase = true)
-                ListItem(
-                    headlineContent = { Text(profile.name, maxLines = 1) },
-                    supportingContent = {
-                        Text(
-                            (if (isCurrent) "In the editor · " else "") + profileSummary(profile),
-                            maxLines = 1,
-                        )
-                    },
-                    trailingContent = {
-                        Box {
-                            IconButton(onClick = { menuFor = profile.name },
-                                modifier = Modifier.semantics {
-                                    contentDescription = resString(context, R.string.sem_actions_for, profile.name)
-                                }) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = null)
-                            }
-                            DropdownMenu(
-                                expanded = menuFor == profile.name,
-                                onDismissRequest = { menuFor = null },
-                            ) {
-                                if (session != null) {
-                                    DropdownMenuItem(
-                                        text = { Text(appString(R.string.save_to_dac)) },
-                                        onClick = { menuFor = null; saveToDacTarget = profile },
-                                    )
-                                    if (session.dac.supportsRamApply) {
-                                        DropdownMenuItem(
-                                            text = { Text(appString(R.string.apply_temporarily_to_dac)) },
-                                            onClick = {
-                                                menuFor = null
-                                                usb.applyTemporary(session, profile.json) { reading ->
-                                                    if (session.reading != null &&
-                                                        reading.bands.size == session.reading!!.bands.size) {
-                                                        editor.loadReading(reading)
-                                                    }
-                                                }
-                                            },
-                                        )
-                                    }
-                                    HorizontalDivider()
-                                }
-                                DropdownMenuItem(
-                                    text = { Text(appString(R.string.rename)) },
-                                    onClick = { menuFor = null; renameTarget = profile },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(appString(R.string.copy_eq_text)) },
-                                    onClick = {
-                                        menuFor = null
-                                        runCatching {
-                                            val (bands, preamp) = bandsFromJson(JSONObject(profile.json))
-                                            clipboard.setText(AnnotatedString(AppStores.core.autoEqText(bands, preamp)))
-                                            editor.updateMessage("Copied ${profile.name}.")
-                                        }.onFailure {
-                                            editor.updateMessage("Could not copy ${profile.name}: ${it.message}")
-                                        }
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(appString(R.string.export_file)) },
-                                    onClick = {
-                                        menuFor = null
-                                        runCatching {
-                                            val (bands, preamp) = bandsFromJson(JSONObject(profile.json))
-                                            exportFile(AppStores.core.autoEqText(bands, preamp))
-                                        }.onFailure {
-                                            editor.updateMessage("Could not export ${profile.name}: ${it.message}")
-                                        }
-                                    },
-                                )
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text(appString(R.string.delete)) },
-                                    onClick = { menuFor = null; deleteTarget = profile },
-                                )
-                            }
-                        }
-                    },
-                    colors = transparent,
-                    modifier = Modifier.clickable(onClickLabel = appString(R.string.sem_load_into_editor)) {
-                        loadTarget = profile
-                    },
-                )
-            }
         }
+        if (wide) CurrentEq(wide = true, Modifier.width(INSPECTOR_WIDTH).fillMaxHeight())
     }
 
     if (nameDialog) {
         ProfileNameDialog(
-            title = if (editor.profileName != null) "Save changes" else "Save EQ as profile",
+            title = appString(if (stored) R.string.save_as_copy else R.string.save_as_new_profile),
             initial = editor.profileName ?: "",
             help = "Profiles are stored on this device. Saving with the name of the profile in the editor updates it.",
             onDismiss = { nameDialog = false },
@@ -395,7 +313,7 @@ internal fun ProfilesScreen(
                 reload()
                 editor.updateMessage("Deleted ${target.name}.")
             },
-            confirmColor = MaterialTheme.colorScheme.error,
+            danger = true,
         )
     }
     loadTarget?.let { target ->
@@ -459,36 +377,64 @@ internal fun ProfilesScreen(
     }
 }
 
+/** A profile in the list. Tapping it loads it into the editor. */
+@Composable
+private fun ProfileRow(
+    name: String, summary: String, current: Boolean, onLoad: () -> Unit, actions: @Composable () -> Unit = {},
+) {
+    Row(
+        Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.small)
+            .background(if (current) LocalGlacierColors.current.selected else Color.Transparent)
+            .clickable(onClickLabel = appString(R.string.sem_load_into_editor), onClick = onLoad)
+            .padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                summary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        actions()
+    }
+}
+
 @Composable
 internal fun ProfileNameDialog(
     title: String, initial: String, help: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit,
 ) {
-    var name by rememberSaveable { mutableStateOf(initial) }
-    val trimmed = name.trim()
+    var name by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length)))
+    }
+    val focus = remember { FocusRequester() }
+    val trimmed = name.text.trim()
     val invalid = trimmed.isEmpty() || trimmed.contains('/') || trimmed.contains("\\")
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column {
                 OutlinedTextField(
+                    colors = fieldColors(),
                     value = name,
                     onValueChange = { name = it },
                     label = { Text(appString(R.string.profile_name)) },
                     placeholder = { Text(appString(R.string.for_example_hd_600_vocal)) },
                     singleLine = true,
-                    isError = invalid && name.isNotEmpty(),
+                    isError = invalid && name.text.isNotEmpty(),
                     supportingText = {
                         Text(if (invalid) "Enter a name without slash or backslash." else help)
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
             }
+            LaunchedEffect(focus) { focus.requestFocus() }
         },
         confirmButton = {
-            TextButton(enabled = !invalid, onClick = { onConfirm(trimmed) }) { Text(appString(R.string.save_profile)) }
+            PrimaryButton(enabled = !invalid, onClick = { onConfirm(trimmed) }) { Text(appString(R.string.save_profile)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(appString(R.string.cancel)) } },
+        dismissButton = { SecondaryButton(onClick = onDismiss) { Text(appString(R.string.cancel)) } },
     )
 }
 
@@ -496,7 +442,7 @@ internal fun ProfileNameDialog(
 internal fun PasteEqDialog(onDismiss: () -> Unit, onImport: (String, String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(appString(R.string.paste_eq)) },
         text = {
@@ -504,12 +450,14 @@ internal fun PasteEqDialog(onDismiss: () -> Unit, onImport: (String, String) -> 
                 Text(appString(R.string.paste_autoeq_style_eq_text_to_save_it_as_a_profi))
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
+                    colors = fieldColors(),
                     value = name, onValueChange = { name = it },
                     label = { Text(appString(R.string.profile_name_optional)) }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
+                    colors = fieldColors(),
                     value = text, onValueChange = { text = it },
                     label = { Text(appString(R.string.eq_text)) }, minLines = 4, maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
@@ -517,8 +465,8 @@ internal fun PasteEqDialog(onDismiss: () -> Unit, onImport: (String, String) -> 
             }
         },
         confirmButton = {
-            TextButton(enabled = text.isNotBlank(), onClick = { onImport(text, name) }) { Text(appString(R.string.import_action)) }
+            PrimaryButton(enabled = text.isNotBlank(), onClick = { onImport(text, name) }) { Text(appString(R.string.import_action)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(appString(R.string.cancel)) } },
+        dismissButton = { SecondaryButton(onClick = onDismiss) { Text(appString(R.string.cancel)) } },
     )
 }

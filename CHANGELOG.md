@@ -11,6 +11,8 @@
 ### Changed
 
 - The desktop and web apps have a new design. The EQ page shows every band in a list beside a larger graph, with the selected band's controls below it. Tuning and Profiles use the same side panel, and **Generate EQ** always stays in view.
+- The Android app now matches the desktop's design: the same five pages, graph, controls, font, icons and themes. Tuning and Settings have their own tabs, and the whole band editor fits on one screen without opening a panel.
+- On Android, new installs start with the Glacier theme and **Auto** switches between Glacier's dark and light themes. To use your wallpaper's colors, choose **System (Material You)**. A theme you already chose stays selected.
 - New default color themes: Glacier and Glacier (light). If you already chose a theme, it stays selected. **Auto** now switches between the two.
 - Explanations moved into tooltips, next to the setting they describe.
 - To disconnect a DAC, open the **Device** page.
@@ -19,6 +21,8 @@
 
 ### Fixed
 
+- On Android, edits made while an EQ is being saved to the DAC are no longer lost, and saving no longer jumps back to the first band.
+- On Android, the built-in target curves can no longer be deleted by accident.
 - The Device page re-reads a Walkplay DAC's settings when you open it, and no longer shows default settings for a DAC it hasn't read.
 - The microphone sidetone control shows its name again.
 

@@ -8,52 +8,38 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.LinkOff
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Redo
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Undo
-import androidx.compose.material.icons.filled.Usb
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.Usb
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
@@ -87,10 +73,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val settings = AppStores.settingsOrNull()
-            val theme = settings?.theme ?: "system"
+            val theme = settings?.theme ?: DEFAULT_THEME
             val customTheme = settings?.customTheme
-            val scheme = glacierScheme(theme, customTheme)
+            val glacier = glacierTheme(theme, customTheme)
+            val scheme = glacier.scheme
             val context = LocalContext.current
+            val typography = remember(context) { glacierTypography(context.assets) }
             val isDark = scheme.background.luminance() < 0.5f
             LaunchedEffect(isDark, scheme.background) {
                 val barStyle = if (isDark) {
@@ -106,10 +94,10 @@ class MainActivity : ComponentActivity() {
             }
             MaterialTheme(
                 colorScheme = scheme,
-                typography = glacierTypography,
+                typography = typography,
                 shapes = glacierShapes,
             ) {
-                CompositionLocalProvider(LocalCurvePalette provides curvePalette(theme, scheme)) {
+                CompositionLocalProvider(LocalGlacierColors provides glacier.colors) {
                     GlacierShell(usb, editor)
                 }
             }
@@ -117,72 +105,71 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class Destination(
-    val id: String,
-    @androidx.annotation.StringRes val labelRes: Int,
-    val filled: ImageVector,
-    val outlined: ImageVector,
-)
+private class Destination(val id: String, @androidx.annotation.StringRes val label: Int, val icon: String)
 
-// Three top-level destinations. Settings lives behind the header gear.
+// The desktop's pages, in its order. The sidebar leaves a gap before Device.
 private val destinations = listOf(
-    Destination("eq", R.string.nav_equalizer, Icons.Filled.Tune, Icons.Outlined.Tune),
-    Destination("library", R.string.nav_library, Icons.Filled.Folder, Icons.Outlined.Folder),
-    Destination("device", R.string.nav_device, Icons.Filled.Usb, Icons.Outlined.Usb),
+    Destination("eq", R.string.nav_eq, "sliders-horizontal"),
+    Destination("tuning", R.string.nav_tuning, "target"),
+    Destination("profiles", R.string.nav_profiles, "folder"),
+    Destination("device", R.string.nav_device, "cpu"),
+    Destination("settings", R.string.settings, "settings"),
 )
 
-/** Wide windows get the rail and two-pane editor; everything else stacks. */
+/** Wide windows get the sidebar and a side panel; everything else stacks. */
 internal fun isWideWindow(config: android.content.res.Configuration): Boolean =
-    config.screenWidthDp >= 700
+    config.screenWidthDp >= 840
 
-
+/** Whether the DAC holds the EQ in the editor, with a color for it. */
+@Composable
+private fun connectionStatus(session: Connection?, unsaved: Boolean): Pair<Color, String> {
+    val good = LocalGlacierColors.current.band(3)
+    val attention = MaterialTheme.colorScheme.secondary
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    return when {
+        session == null -> quiet to appString(R.string.status_offline)
+        session.writing -> attention to appString(R.string.status_working)
+        session.dac.simulated -> attention to appString(R.string.simulation)
+        session.reading == null -> quiet to appString(R.string.status_unknown)
+        unsaved -> attention to appString(R.string.status_not_saved)
+        else -> good to appString(R.string.status_saved)
+    }
+}
 
 @Composable
 private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     var tab by rememberSaveable { mutableStateOf("eq") }
-    var lastMainTab by rememberSaveable { mutableStateOf("eq") }
-    var tuningFrom by rememberSaveable { mutableStateOf("library") }
+    // A full-screen page over the tabs: "catalog", "log" or none.
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
     var tuningStartSearch by rememberSaveable { mutableStateOf(false) }
-    var catalogFrom by rememberSaveable { mutableStateOf("device") }
-    var importRequest by rememberSaveable { mutableIntStateOfCompat(0) }
-    var pasteRequest by rememberSaveable { mutableIntStateOfCompat(0) }
-    var libraryMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var resetCounter by rememberSaveable { mutableIntStateOfCompat(0) }
-    var eqMenu by remember { mutableStateOf(false) }
     var resetEqConfirm by remember { mutableStateOf(false) }
     var saveConfirm by remember { mutableStateOf(false) }
     var profileDialog by remember { mutableStateOf(false) }
     var pendingProfileSave by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val stateHolder = rememberSaveableStateHolder()
-    val clipboard = LocalClipboardManager.current
-    val exportFile = rememberExportLauncher()
     val session = usb.current
     val settings = AppStores.settingsOrNull()
-    val config = LocalConfiguration.current
-    val wideWindow = isWideWindow(config)
+    val wide = isWideWindow(LocalConfiguration.current)
 
-    fun selectMain(id: String) {
-        if (tab == id) {
-            resetCounter++
-        } else {
-            tab = id
-            lastMainTab = id
+    fun selectTab(id: String) {
+        if (tab == id) resetCounter++ else tab = id
+    }
+
+    fun write(session: Connection, slot: Int) {
+        val reading = session.reading ?: return
+        val written = EditorSnapshot(editor.bands, editor.preampTenths)
+        usb.save(session, reading, written.bands, written.preampTenths, slot) { verified ->
+            editor.markWritten(session.dac, written, verified)
         }
     }
 
-    BackHandler(enabled = tab != "eq") {
-        when (tab) {
-            "settings" -> tab = lastMainTab
-            "tuning" -> tab = tuningFrom
-            "catalog" -> tab = catalogFrom
-            else -> selectMain("eq")
-        }
-    }
+    BackHandler(enabled = tab != "eq") { tab = "eq" }
 
-    LaunchedEffect(editor.message, tab) {
-        if (editor.message.isNotEmpty() && (tab == "eq" || tab == "library" || tab == "device")) {
+    LaunchedEffect(editor.message) {
+        if (editor.message.isNotEmpty()) {
             val text = editor.message
             editor.updateMessage("")
             snackbar.showSnackbar(text)
@@ -207,207 +194,87 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
         )
     }
 
-    val liveSuffix = if (settings?.liveApply == true && session?.dac?.supportsRamApply == true) " · Live" else ""
-    val statusLine = when {
-        session == null -> "Editing offline"
-        session.dac.simulated -> "Simulated"
-        session.writing -> "Working"
-        session.reading != null &&
-            (editor.bands != session.reading!!.bands ||
-                editor.preampTenths != session.reading!!.preampTenths) -> "Changes not written"
-        session.reading != null -> "Matches DAC"
-        else -> "Connected"
-    } + liveSuffix
-
-    val unsaved = session?.reading?.let { reading ->
-        editor.bands != reading.bands || editor.preampTenths != reading.preampTenths
-    } ?: false
-    val fabVisible = tab == "eq" && (session == null || unsaved || session.writing == true)
+    val unsaved = session?.reading?.let { !session.dac.holds(it, editor.bands, editor.preampTenths) } ?: false
+    val (statusColor, statusText) = connectionStatus(session, unsaved)
 
     @Composable
     fun Header() {
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 64.dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().height(HEADER_HEIGHT).padding(start = if (wide) 20.dp else 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val dotColor = when {
-                session == null -> MaterialTheme.colorScheme.outline
-                session.dac.simulated -> MaterialTheme.colorScheme.tertiary
-                else -> MaterialTheme.colorScheme.primary
+            val name = when (tab) {
+                "eq" -> editor.profileName ?: appString(R.string.nav_eq)
+                else -> appString(destinations.first { it.id == tab }.label)
             }
-            val statusIcon = if (session == null) Icons.Filled.LinkOff else Icons.Filled.Link
-            Icon(
-                statusIcon,
-                contentDescription = null,
-                tint = dotColor,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    when (tab) {
-                        "library" -> appString(R.string.nav_library)
-                        "device" -> session?.dac?.name ?: appString(R.string.nav_device)
-                        else -> editor.profileName ?: appString(R.string.nav_equalizer)
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    name, Modifier.weight(1f, fill = false).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    if (tab == "device" && session == null) "Not connected" else statusLine,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+                // The sidebar says this in words.
+                if (tab == "eq" && !wide) {
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        Modifier.size(7.dp).background(statusColor, CircleShape)
+                            .semantics { contentDescription = statusText },
+                    )
+                }
             }
             if (tab == "eq") {
-                if (session == null) {
-                    if (!wideWindow) TextButton(onClick = { profileDialog = true }) { Text(appString(R.string.save_profile)) }
-                } else if (!wideWindow && unsaved && !session.writing) {
-                    // With live apply on, edits are already playing from RAM;
-                    // the header action persists them to flash instead.
-                    val liveOn = settings?.liveApply == true && session.dac.supportsRamApply
-                    TextButton(onClick = { saveConfirm = true }) {
-                        Text(appString(if (liveOn) R.string.save_to_dac else R.string.write_to_dac))
-                    }
-                } else if (!wideWindow && session.writing) {
-                    TextButton(onClick = {}, enabled = false) { Text(appString(R.string.saving)) }
-                }
-                if (editor.canUndo) IconButton(onClick = { editor.undo() },
-                    modifier = Modifier.semantics { contentDescription = resString(context, R.string.undo) }) {
-                    Icon(Icons.Filled.Undo, contentDescription = null)
-                }
-                Box {
-                    IconButton(onClick = { eqMenu = true },
-                        modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_eq_actions) }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = null)
-                    }
-                    DropdownMenu(expanded = eqMenu, onDismissRequest = { eqMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(appString(R.string.undo)) },
-                            enabled = editor.canUndo,
-                            onClick = { eqMenu = false; editor.undo() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(appString(R.string.redo)) },
-                            enabled = editor.canRedo,
-                            onClick = { eqMenu = false; editor.redo() },
-                        )
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text(appString(R.string.tune_headphones)) },
-                            onClick = { eqMenu = false; tuningFrom = "eq"; tab = "tuning" },
-                        )
-                        if (session != null) {
-                            DropdownMenuItem(
-                                text = { Text(appString(R.string.read_eq_from_dac)) },
-                                enabled = !session.writing,
-                                onClick = { eqMenu = false; usb.reread(session) },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(appString(R.string.copy_eq_text)) },
-                            onClick = {
-                                eqMenu = false
-                                clipboard.setText(AnnotatedString(editor.autoEqText()))
-                                editor.updateMessage("EQ text copied to the clipboard.")
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(appString(R.string.save_eq_file)) },
-                            onClick = { eqMenu = false; exportFile(editor.autoEqText()) },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(appString(R.string.share_eq_text)) },
-                            onClick = { eqMenu = false; shareText(context, editor.autoEqText(), "Glacier EQ") },
-                        )
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text(appString(R.string.reset_eq)) },
-                            onClick = { eqMenu = false; resetEqConfirm = true },
-                        )
-                    }
-                }
-            }
-            if (tab == "library") {
-                Box {
-                    IconButton(onClick = { libraryMenu = true },
-                        modifier = Modifier.semantics { contentDescription = resString(context, R.string.sem_library_actions) }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = null)
-                    }
-                    DropdownMenu(expanded = libraryMenu, onDismissRequest = { libraryMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(appString(R.string.import_file)) },
-                            onClick = { libraryMenu = false; importRequest++ },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(appString(R.string.paste_eq_text)) },
-                            onClick = { libraryMenu = false; pasteRequest++ },
-                        )
-                    }
-                }
-            }
-            IconButton(
-                onClick = { tab = "settings" },
-                modifier = Modifier.semantics { contentDescription = resString(context, R.string.settings) },
-            ) {
-                Icon(
-                    Icons.Outlined.Settings,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                AppIconButton("undo-2", appString(R.string.undo), editor::undo, enabled = editor.canUndo)
+                AppIconButton("redo-2", appString(R.string.redo), editor::redo, enabled = editor.canRedo)
+                EqMenu(
+                    usb, editor, onSaveProfile = { profileDialog = true }, onReset = { resetEqConfirm = true },
                 )
+                if (session == null) {
+                    Spacer(Modifier.width(4.dp))
+                    PrimaryButton(onClick = { usb.scan(); tab = "device" }) {
+                        IconLabel("link", appString(R.string.connect))
+                    }
+                } else {
+                    AppIconButton(
+                        "save", appString(R.string.write_to_dac), { saveConfirm = true },
+                        enabled = unsaved && !session.writing, primary = true,
+                    )
+                }
             }
         }
     }
 
     @Composable
-    fun TabContent(bottomInset: Dp) {
+    fun Page() {
         AnimatedContent(
             targetState = tab,
-            transitionSpec = {
-                (fadeIn(tween(210, delayMillis = 90)) +
-                    scaleIn(initialScale = 0.92f, animationSpec = tween(210, delayMillis = 90))) togetherWith
-                    fadeOut(tween(90))
-            },
-            label = "destination",
-        ) { destination ->
-            stateHolder.SaveableStateProvider(destination) {
-                when (destination) {
-                    "library" -> LibraryScreen(
+            transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(60)) },
+            label = "page",
+        ) { shown ->
+            stateHolder.SaveableStateProvider(shown) {
+                when (shown) {
+                    "tuning" -> TuningScreen(
                         usb = usb,
                         editor = editor,
-                        onOpenEq = { selectMain("eq") },
-                        onOpenTuning = { tuningFrom = "library"; tab = "tuning" },
-                        bottomInset = bottomInset,
-                        resetCounter = resetCounter,
-                        importRequest = importRequest,
-                        pasteRequest = pasteRequest,
+                        onUseInEditor = { tab = "eq" },
+                        startInSearch = tuningStartSearch,
+                        onConsumeStartSearch = { tuningStartSearch = false },
                     )
-                    "device" -> DeviceScreen(
-                        usb, bottomInset = bottomInset, resetCounter = resetCounter,
-                        onOpenCatalog = { catalogFrom = "device"; tab = "catalog" },
+                    "profiles" -> ProfilesScreen(
+                        usb = usb, editor = editor, onOpenEq = { tab = "eq" }, resetCounter = resetCounter,
+                    )
+                    "device" -> DeviceScreen(usb, resetCounter = resetCounter, onOpenCatalog = { page = "catalog" })
+                    "settings" -> SettingsScreen(
+                        usb = usb, onMessage = editor::updateMessage,
+                        onOpenCatalog = { page = "catalog" }, onOpenLog = { page = "log" },
                     )
                     else -> EqScreen(
                         usb = usb,
                         editor = editor,
-                        bottomInset = bottomInset,
                         resetCounter = resetCounter,
                         onOpenTuningSearch = {
-                            tuningFrom = "eq"
                             tuningStartSearch = true
                             tab = "tuning"
                         },
-                        onAutoSave = {
-                            val s = session
-                            val reading = s?.reading
-                            if (s != null && reading != null && !s.writing && !s.compareHeld) {
-                                usb.save(s, reading, editor.bands, editor.preampTenths, -1) { success ->
-                                    if (success) editor.markSaved(editor.profileName)
-                                }
-                            }
-                        },
+                        onAutoSave = { if (session != null && !session.compareHeld) write(session, -1) },
                     )
                 }
             }
@@ -415,133 +282,47 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
     }
 
     Surface(Modifier.fillMaxSize()) {
-        if (tab == "settings") {
-            SettingsScreen(
-                usb = usb,
-                onOpenDeviceTab = { selectMain("device") },
-                onClose = { tab = lastMainTab },
-                onOpenCatalog = { catalogFrom = "settings"; tab = "catalog" },
-            )
-        } else if (tab == "catalog") {
-            CatalogScreen(onBack = { tab = catalogFrom })
-        } else if (tab == "tuning") {
-            stateHolder.SaveableStateProvider("tuning") {
-                TuningScreen(
-                    usb = usb,
-                    editor = editor,
-                    onBack = { tab = tuningFrom },
-                    onUseInEditor = { selectMain("eq") },
-                    startInSearch = tuningStartSearch,
-                    onConsumeStartSearch = { tuningStartSearch = false },
-                )
-            }
-        } else if (wideWindow) {
-            Row(Modifier.fillMaxSize()) {
-                NavigationRail(
-                    header = {
-                        AnimatedVisibility(
-                            visible = fabVisible,
-                            enter = fadeIn(tween(180)) + scaleIn(tween(180)),
-                            exit = fadeOut(tween(120)) + scaleOut(tween(120)),
-                        ) {
-                            FloatingActionButton(
-                                onClick = {
-                                    if (session != null) {
-                                        if (unsaved && !session.writing) saveConfirm = true
-                                    } else {
-                                        profileDialog = true
-                                    }
-                                },
-                                modifier = Modifier.semantics {
-                                    contentDescription = if (session != null) resString(context, R.string.write_to_dac) else resString(context, R.string.save_profile)
-                                },
-                            ) {
-                                Icon(Icons.Filled.Save, contentDescription = null)
-                            }
-                        }
-                    },
-                ) {
-                    destinations.forEach { destination ->
-                        val selected = tab == destination.id
-                        NavigationRailItem(
-                            selected = selected,
-                            onClick = { selectMain(destination.id) },
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.onSurface,
-                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+        Box {
+            when (page) {
+                "catalog" -> CatalogScreen(onBack = { page = null })
+                "log" -> DiagnosticsLogScreen(usb, onBack = { page = null })
+                else -> if (wide) {
+                    Row(Modifier.fillMaxSize()) {
+                        Sidebar(tab, ::selectTab, session, statusColor, statusText)
+                        Column(
+                            Modifier.weight(1f).windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End),
                             ),
-                            icon = {
-                                Icon(
-                                    if (selected) destination.filled else destination.outlined,
-                                    contentDescription = null,
-                                )
-                            },
-                            label = { Text(appString(destination.labelRes)) },
-                        )
+                        ) {
+                            Header()
+                            Box(Modifier.weight(1f)) { Page() }
+                        }
                     }
-                }
-                Box(Modifier.weight(1f)) {
-                    Column(
-                        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-                    ) {
-                        Header()
-                        Box(Modifier.weight(1f)) { TabContent(0.dp) }
-                    }
-                    SnackbarHost(
-                        snackbar,
-                        Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-                    ) { data ->
-                        Snackbar(
-                            snackbarData = data,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        )
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        Column(
+                            Modifier.weight(1f).windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                            ),
+                        ) {
+                            Header()
+                            Box(Modifier.weight(1f)) { Page() }
+                        }
+                        BottomTabs(tab, ::selectTab)
                     }
                 }
             }
-        } else {
-            Scaffold(
-                topBar = { Header() },
-                bottomBar = {
-                    NavigationBar {
-                        destinations.forEach { destination ->
-                            NavigationBarItem(
-                                selected = tab == destination.id,
-                                onClick = { selectMain(destination.id) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onSurface,
-                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                                ),
-                                icon = {
-                                    Icon(
-                                        if (tab == destination.id) destination.filled else destination.outlined,
-                                        contentDescription = null,
-                                    )
-                                },
-                                label = { Text(appString(destination.labelRes)) },
-                            )
-                        }
-                    }
-                },
-                snackbarHost = {
-                    SnackbarHost(snackbar) { data ->
-                        Snackbar(
-                            snackbarData = data,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                },
-            ) { padding ->
-                Box(Modifier.fillMaxSize().padding(padding)) {
-                    TabContent(16.dp)
-                }
+            SnackbarHost(
+                snackbar,
+                Modifier.align(if (wide) Alignment.BottomEnd else Alignment.BottomCenter).safeDrawingPadding()
+                    .padding(bottom = if (wide || page != null) 0.dp else BOTTOM_TABS_HEIGHT).widthIn(max = 420.dp),
+            ) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    shape = MaterialTheme.shapes.medium,
+                    containerColor = LocalGlacierColors.current.popover,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
     }
@@ -553,12 +334,7 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
             onDismiss = { saveConfirm = false },
             onConfirm = { slot ->
                 saveConfirm = false
-                val reading = session.reading
-                if (reading != null) {
-                    usb.save(session, reading, editor.bands, editor.preampTenths, slot) { success ->
-                        if (success) editor.markSaved(editor.profileName)
-                    }
-                }
+                write(session, slot)
             },
         )
     }
@@ -610,6 +386,127 @@ private fun GlacierShell(usb: UsbModel, editor: EditorModel) {
                 }
             },
         )
+    }
+}
+
+/** What can be done with the EQ in the editor, besides editing it. */
+@Composable
+private fun EqMenu(usb: UsbModel, editor: EditorModel, onSaveProfile: () -> Unit, onReset: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val exportFile = rememberExportLauncher()
+    var open by remember { mutableStateOf(false) }
+    val session = usb.current
+
+    @Composable
+    fun Item(icon: String, label: Int, enabled: Boolean = true, action: () -> Unit) {
+        DropdownMenuItem(
+            text = { Text(appString(label)) }, leadingIcon = { AppIcon(icon) }, enabled = enabled,
+            onClick = { open = false; action() },
+        )
+    }
+
+    Box {
+        AppIconButton("dots-three-vertical", appString(R.string.sem_eq_actions), { open = true })
+        AppMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (session != null) {
+                Item("download", R.string.read_eq_from_dac, enabled = !session.writing) { usb.reread(session) }
+            }
+            Item("folder", R.string.save_profile, action = onSaveProfile)
+            Item("copy", R.string.copy_eq_text) {
+                clipboard.setText(AnnotatedString(editor.autoEqText()))
+                editor.updateMessage("EQ text copied to the clipboard.")
+            }
+            Item("arrow-down-to-line", R.string.save_eq_file) { exportFile(editor.autoEqText()) }
+            Item("share", R.string.share_eq_text) { shareText(context, editor.autoEqText(), "Glacier EQ") }
+            Item("rotate-cw", R.string.reset_eq, action = onReset)
+        }
+    }
+}
+
+private val BOTTOM_TABS_HEIGHT = 60.dp
+
+@Composable
+private fun BottomTabs(tab: String, onSelect: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().background(LocalGlacierColors.current.sidebar)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+            .height(BOTTOM_TABS_HEIGHT).padding(horizontal = 8.dp, vertical = 5.dp).selectableGroup(),
+    ) {
+        destinations.forEach { destination ->
+            val active = tab == destination.id
+            val color = if (active) colors.onSurface else colors.onSurfaceVariant
+            Column(
+                Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.small)
+                    .background(if (active) LocalGlacierColors.current.selected else Color.Transparent)
+                    .selectable(active, role = Role.Tab) { onSelect(destination.id) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+            ) {
+                AppIcon(destination.icon, size = 20.dp, tint = color)
+                Text(
+                    appString(destination.label), style = MaterialTheme.typography.labelSmall, color = color,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Sidebar(
+    tab: String, onSelect: (String) -> Unit, session: Connection?, statusColor: Color, statusText: String,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier.background(LocalGlacierColors.current.sidebar)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
+            .width(208.dp).fillMaxHeight().padding(10.dp),
+    ) {
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            destinations.forEach { destination ->
+                if (destination.id == "device") Spacer(Modifier.height(12.dp))
+                val active = tab == destination.id
+                val color = if (active) colors.onSurface else colors.onSurfaceVariant
+                Row(
+                    Modifier.fillMaxWidth().height(CONTROL_HEIGHT).clip(MaterialTheme.shapes.small)
+                        .background(if (active) LocalGlacierColors.current.selected else Color.Transparent)
+                        .selectable(active, role = Role.Tab) { onSelect(destination.id) }
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    AppIcon(destination.icon, tint = color)
+                    Text(appString(destination.label), style = MaterialTheme.typography.labelLarge, color = color)
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { onSelect("device") }.padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text(
+                    session?.dac?.name ?: appString(R.string.no_dac_connected),
+                    style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (session == null) colors.onSurfaceVariant else colors.onSurface,
+                )
+                if (session != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(6.dp).background(statusColor, CircleShape))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            statusText, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

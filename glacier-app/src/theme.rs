@@ -26,6 +26,11 @@ pub struct ThemeTokens {
     pub error_red: u32,
     pub warning: u32,
     pub tertiary: u32,
+    pub curve: u32,
+    pub grid: u32,
+    pub grid_strong: u32,
+    pub on_plot: u32,
+    pub plot_colors: [u32; 10],
     pub dark: bool,
 }
 
@@ -58,6 +63,20 @@ fn color(theme: &str, colors: &HashMap<String, Value>, key: &str) -> Result<u32,
         .ok_or_else(|| format!("theme {theme:?} is missing color {key:?}"))?;
     parse_hex(text)
         .ok_or_else(|| format!("theme {theme:?} has an invalid color at {key:?}: {text:?}"))
+}
+
+fn plot_colors(theme: &str, colors: &HashMap<String, Value>) -> Result<[u32; 10], String> {
+    colors
+        .get("glacier.plot_colors")
+        .and_then(Value::as_array)
+        .and_then(|entries| {
+            let parsed: Option<Vec<u32>> = entries
+                .iter()
+                .map(|entry| entry.as_str().and_then(parse_hex))
+                .collect();
+            parsed?.try_into().ok()
+        })
+        .ok_or_else(|| format!("theme {theme:?} needs ten colors in glacier.plot_colors"))
 }
 
 fn color_or(
@@ -106,6 +125,11 @@ pub fn parse_themes(json: &str) -> Result<Vec<(String, ThemeTokens)>, String> {
                     error_red: color(theme, colors, "danger.background")?,
                     warning: color(theme, colors, "warning.background")?,
                     tertiary: color_or(theme, colors, "glacier.android.tertiary", "base.cyan")?,
+                    curve: color(theme, colors, "chart.1")?,
+                    grid: color(theme, colors, "chart.grid")?,
+                    grid_strong: color(theme, colors, "glacier.canvas_grid_strong")?,
+                    on_plot: color(theme, colors, "glacier.on_accent")?,
+                    plot_colors: plot_colors(theme, colors)?,
                     dark: entry.mode == "dark",
                 },
             ))
@@ -137,6 +161,12 @@ mod tests {
             .expect("day");
         assert!(!day.1.dark);
         assert_eq!(day.1.tertiary, 0xFF08_7E9C);
+        let glacier = themes
+            .iter()
+            .find(|(id, _)| id == "glacier")
+            .expect("glacier");
+        assert_eq!(glacier.1.curve, 0xFF7D_B3FB);
+        assert_eq!(glacier.1.plot_colors[0], 0xFFEE_8794);
     }
 
     #[test]

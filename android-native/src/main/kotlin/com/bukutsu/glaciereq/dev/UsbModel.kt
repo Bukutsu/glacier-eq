@@ -387,7 +387,7 @@ internal class UsbModel @JvmOverloads constructor(
 
     fun save(
         session: Connection, reading: Reading, edited: List<Band>, preampTenths: Int, slot: Int,
-        onDone: (Boolean) -> Unit = {},
+        onDone: (Reading) -> Unit = {},
     ) {
         if (current !== session || session.reading !== reading || session.writing) return
         if (session.compareHeld) {
@@ -403,7 +403,7 @@ internal class UsbModel @JvmOverloads constructor(
             )
             main.post {
                 if (current !== session) return@post
-                onDone(true)
+                onDone(verified)
                 if (verified.restarts || (session.dac.restart && !skipVerification)) {
                     reconnectAfterRestart(session.dac, "Saved and verified on the DAC. " +
                         "The DAC restarted; its EQ was read back.")
