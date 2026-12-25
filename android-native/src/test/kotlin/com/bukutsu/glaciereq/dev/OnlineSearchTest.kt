@@ -42,8 +42,8 @@ class OnlineSearchTest {
         assertTrue(filtered.isEmpty())
 
         val (blank, blankTotal, blankOwners) = findOnlineMeasurements(devices, "")
-        assertTrue(blank.isEmpty())
-        assertEquals(0, blankTotal)
+        assertEquals(devices.size, blankTotal)
+        assertEquals(devices.map { it.id }.toSet(), blank.map { it.id }.toSet())
         assertEquals(listOf("AutoEq", "SquigLink"), blankOwners)
     }
 

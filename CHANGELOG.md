@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-25
+
 ### Added
 
 - Make your own color theme: choose **Custom** under Settings > Appearance on desktop and web, or in the Android theme list. Set the accent, background and text colors, or start from one of four palettes. Thanks to @Javi-Quevedo.

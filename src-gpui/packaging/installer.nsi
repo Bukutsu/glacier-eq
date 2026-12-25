@@ -1,7 +1,7 @@
 Unicode true
 !include "FileFunc.nsh"
 !ifndef APP_VERSION
-  !define APP_VERSION "0.21.0"
+  !define APP_VERSION "0.22.0"
 !endif
 !ifndef SOURCE_EXE
   !define SOURCE_EXE "target\\release\\glacier-eq-gpui.exe"

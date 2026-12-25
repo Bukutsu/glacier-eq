@@ -103,8 +103,8 @@ android {
         targetSdk = 36
         ndk.abiFilters += androidAbis.keys
         // Must stay above the shipping APK's versionCode for an in-place upgrade.
-        versionCode = 200100
-        versionName = "0.21.0"
+        versionCode = 200101
+        versionName = "0.22.0"
     }
 
     signingConfigs {
